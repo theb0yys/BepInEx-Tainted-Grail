@@ -25,6 +25,12 @@ The current FoA Mono mod ecosystem expects the v5 assembly surface, especially `
 
 `Test-FoAMonoLoaderFailureInjection.ps1` mutates repo-local copies of the built `win_x64` package under `bin\foa-loader-failure-injection` and asserts that the validator reports the expected earliest failure stage. Covered cases include missing/corrupt `winhttp.dll`, invalid `doorstop_config.ini`, missing/stale/mixed preloader core files, and injected preloader exception diagnostics.
 
+## Phase 3 Installer Health
+
+`Test-FoAMonoLoaderDeployment.ps1` is packaged with `win_x64` and is the installer/Vortex health entry point. It reads `FoALoader.manifest.json`, verifies deployed file hashes through `Verify-FoAMonoLoaderPackage.ps1`, allows expected runtime-generated logs/configs, and reports `healthState` as structured JSON.
+
+`FoALoader.vortex.contract.json` describes the installer contract. It explicitly marks `BepInEx-directory-presence` as a disallowed health signal; installers must treat the manifest/hash/doorstop/proxy checks as the deploy signal instead.
+
 ## Failure Stage Codes
 
 Later stages are `NOT_RUN` when an earlier stage fails.
@@ -66,6 +72,12 @@ Failure-injection gate:
 
 ```powershell
 .\scripts\foa-loader\Test-FoAMonoLoaderFailureInjection.ps1 -PackageRoot .\bin\dist\win_x64
+```
+
+Installer-integration gate:
+
+```powershell
+.\scripts\foa-loader\Test-FoAMonoLoaderInstallerIntegration.ps1 -PackageRoot .\bin\dist\win_x64
 ```
 
 These checks prove only source/package structure. They do not prove live Doorstop injection, plugin load, or gameplay behavior.

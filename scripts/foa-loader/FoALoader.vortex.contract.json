@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "foa-loader-vortex-contract-v1",
+  "package": "FoA Mono Loader",
+  "version": "0.1.0",
+  "targetGame": "Tainted Grail: The Fall of Avalon",
+  "targetRuntime": "Windows x64 Unity Mono",
+  "manifest": "FoALoader.manifest.json",
+  "healthCheck": {
+    "command": "powershell",
+    "arguments": [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "Test-FoAMonoLoaderDeployment.ps1",
+      "-DeploymentRoot",
+      "{gameRoot}",
+      "-AsJson",
+      "-NoThrow"
+    ],
+    "reportField": "healthState",
+    "successStates": [
+      "DEPLOYED_VERIFIED",
+      "PRELOADER_STARTED",
+      "PRELOADER_FINISHED",
+      "CHAINLOADER_LOG_PRESENT"
+    ],
+    "failureStates": [
+      "DEPLOYMENT_INVALID",
+      "BOOTSTRAP_REPORTED_ERROR"
+    ]
+  },
+  "requiredSignals": [
+    "manifest-hash-match",
+    "winhttp-x64",
+    "doorstop-config-valid",
+    "package-file-attestation"
+  ],
+  "disallowedSignals": [
+    "BepInEx-directory-presence"
+  ]
+}

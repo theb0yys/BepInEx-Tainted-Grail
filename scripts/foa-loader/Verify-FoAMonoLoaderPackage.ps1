@@ -5,6 +5,8 @@ param(
 
     [switch] $AsJson,
 
+    [switch] $AllowRuntimeFiles,
+
     [switch] $NoThrow
 )
 
@@ -67,6 +69,9 @@ function Get-RelativePackagePath {
 $requiredFiles = @(
     [pscustomobject]@{ Path = 'winhttp.dll'; Code = 'NAT-001'; Stage = 'native-proxy'; Message = 'Required native proxy file is missing.' },
     [pscustomobject]@{ Path = 'doorstop_config.ini'; Code = 'NAT-003'; Stage = 'doorstop-config'; Message = 'Doorstop configuration file is missing.' },
+    [pscustomobject]@{ Path = 'FoALoader.vortex.contract.json'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA installer/Vortex contract is missing.' },
+    [pscustomobject]@{ Path = 'Test-FoAMonoLoaderDeployment.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA deployment health script is missing.' },
+    [pscustomobject]@{ Path = 'Verify-FoAMonoLoaderPackage.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA package validator script is missing.' },
     [pscustomobject]@{ Path = '.doorstop_version'; Code = 'PKG-001'; Stage = 'package-layout'; Message = 'Required package file is missing.' },
     [pscustomobject]@{ Path = 'changelog.txt'; Code = 'PKG-001'; Stage = 'package-layout'; Message = 'Required package file is missing.' },
     [pscustomobject]@{ Path = 'BepInEx\core\BepInEx.dll'; Code = 'BEP-001'; Stage = 'preloader-core'; Message = 'Required BepInEx core file is missing.' },
@@ -182,13 +187,15 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
             }
         }
 
-        $actualPackageFiles = Get-ChildItem -LiteralPath $root -Recurse -File |
-            Where-Object { $_.FullName -ne $manifestPath }
+        if (-not $AllowRuntimeFiles) {
+            $actualPackageFiles = Get-ChildItem -LiteralPath $root -Recurse -File |
+                Where-Object { $_.FullName -ne $manifestPath }
 
-        foreach ($file in @($actualPackageFiles)) {
-            $relativePath = Get-RelativePackagePath $file.FullName
-            if (-not $attestedPaths.Contains($relativePath)) {
-                $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Package file is not attested by FoALoader.manifest.json.' $relativePath))
+            foreach ($file in @($actualPackageFiles)) {
+                $relativePath = Get-RelativePackagePath $file.FullName
+                if (-not $attestedPaths.Contains($relativePath)) {
+                    $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Package file is not attested by FoALoader.manifest.json.' $relativePath))
+                }
             }
         }
     }

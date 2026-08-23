@@ -1,0 +1,175 @@
+[CmdletBinding()]
+param(
+    [string] $RepositoryRoot,
+    [string] $PackageRoot,
+    [string] $WorkRoot
+)
+
+$ErrorActionPreference = 'Stop'
+
+if ([string]::IsNullOrWhiteSpace($RepositoryRoot)) {
+    $RepositoryRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
+} else {
+    $RepositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
+}
+
+if ([string]::IsNullOrWhiteSpace($PackageRoot)) {
+    $PackageRoot = Join-Path $RepositoryRoot 'bin\dist\win_x64'
+}
+$PackageRoot = (Resolve-Path -LiteralPath $PackageRoot).Path
+
+if ([string]::IsNullOrWhiteSpace($WorkRoot)) {
+    $WorkRoot = Join-Path $RepositoryRoot 'bin\foa-loader-installer-integration'
+}
+$WorkRoot = [System.IO.Path]::GetFullPath($WorkRoot)
+
+$binRoot = [System.IO.Path]::GetFullPath((Join-Path $RepositoryRoot 'bin'))
+$binPrefix = $binRoot.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+if (-not $WorkRoot.StartsWith($binPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "WorkRoot must stay under the repository bin directory. WorkRoot: $WorkRoot"
+}
+
+$deploymentHealthPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderDeployment.ps1'
+$contractPath = Join-Path $RepositoryRoot 'scripts\foa-loader\FoALoader.vortex.contract.json'
+if (-not (Test-Path -LiteralPath $deploymentHealthPath -PathType Leaf)) {
+    throw "Deployment health script is missing: $deploymentHealthPath"
+}
+if (-not (Test-Path -LiteralPath $contractPath -PathType Leaf)) {
+    throw "Vortex contract is missing: $contractPath"
+}
+
+$failures = New-Object System.Collections.Generic.List[string]
+$passedCases = New-Object System.Collections.Generic.List[string]
+
+function Add-Failure {
+    param([string] $Message)
+    $failures.Add($Message)
+}
+
+function Assert-True {
+    param(
+        [bool] $Condition,
+        [string] $Message
+    )
+
+    if (-not $Condition) {
+        Add-Failure $Message
+    }
+}
+
+function Reset-CaseDeployment {
+    param([string] $Name)
+
+    $caseRoot = Join-Path $WorkRoot $Name
+    if (Test-Path -LiteralPath $caseRoot) {
+        Remove-Item -LiteralPath $caseRoot -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path $caseRoot -Force | Out-Null
+    Get-ChildItem -LiteralPath $PackageRoot -Force | Copy-Item -Destination $caseRoot -Recurse -Force
+    $caseRoot
+}
+
+function Invoke-DeploymentHealth {
+    param([string] $DeploymentRoot)
+
+    $json = & $deploymentHealthPath -DeploymentRoot $DeploymentRoot -AsJson -NoThrow
+    $json | ConvertFrom-Json
+}
+
+function Assert-Finding {
+    param(
+        [object] $Result,
+        [string] $CaseName,
+        [string] $Code,
+        [string] $Stage
+    )
+
+    $match = @($Result.findings) | Where-Object {
+        $_.code -eq $Code -and $_.stage -eq $Stage
+    } | Select-Object -First 1
+
+    Assert-True ($null -ne $match) "Case '$CaseName' did not report expected finding code=$Code stage=$Stage."
+}
+
+function Run-IntegrationCase {
+    param(
+        [string] $Name,
+        [scriptblock] $Mutation,
+        [string] $ExpectedStatus,
+        [string] $ExpectedHealthState,
+        [string] $ExpectedCode,
+        [string] $ExpectedStage
+    )
+
+    $failureCountBefore = $failures.Count
+    $caseRoot = Reset-CaseDeployment $Name
+    & $Mutation $caseRoot
+    $result = Invoke-DeploymentHealth $caseRoot
+
+    Assert-True ($result.status -eq $ExpectedStatus) "Case '$Name' expected status $ExpectedStatus, got '$($result.status)'."
+    Assert-True ($result.healthState -eq $ExpectedHealthState) "Case '$Name' expected healthState $ExpectedHealthState, got '$($result.healthState)'."
+
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedCode)) {
+        Assert-Finding $result $Name $ExpectedCode $ExpectedStage
+    }
+
+    if ($failures.Count -eq $failureCountBefore) {
+        $passedCases.Add($Name)
+    }
+}
+
+if (Test-Path -LiteralPath $WorkRoot) {
+    Remove-Item -LiteralPath $WorkRoot -Recurse -Force
+}
+New-Item -ItemType Directory -Path $WorkRoot -Force | Out-Null
+
+$contract = Get-Content -LiteralPath $contractPath -Raw | ConvertFrom-Json
+Assert-True ($contract.schemaVersion -eq 'foa-loader-vortex-contract-v1') 'Vortex contract schemaVersion is wrong.'
+Assert-True ($contract.manifest -eq 'FoALoader.manifest.json') 'Vortex contract must name FoALoader.manifest.json.'
+Assert-True (@($contract.disallowedSignals) -contains 'BepInEx-directory-presence') 'Vortex contract must disallow BepInEx directory presence as a health signal.'
+Assert-True (@($contract.healthCheck.arguments) -contains 'Test-FoAMonoLoaderDeployment.ps1') 'Vortex contract must invoke the deployment health script.'
+
+$baseline = Invoke-DeploymentHealth $PackageRoot
+Assert-True ($baseline.status -eq 'PASS') "Baseline deployment health expected PASS, got '$($baseline.status)'."
+Assert-True ($baseline.healthState -eq 'DEPLOYED_VERIFIED') "Baseline deployment health expected DEPLOYED_VERIFIED, got '$($baseline.healthState)'."
+Assert-True (@($baseline.findings).Count -eq 0) 'Baseline deployment health must not have findings.'
+
+Run-IntegrationCase 'missing-manifest-keeps-bepinex-folder' {
+    param([string] $caseRoot)
+    Remove-Item -LiteralPath (Join-Path $caseRoot 'FoALoader.manifest.json') -Force
+} 'FAIL' 'DEPLOYMENT_INVALID' 'PKG-001' 'manifest'
+
+Run-IntegrationCase 'manifest-hash-mismatch' {
+    param([string] $caseRoot)
+    Add-Content -LiteralPath (Join-Path $caseRoot 'winhttp.dll') -Value 'hash-mismatch' -NoNewline
+} 'FAIL' 'DEPLOYMENT_INVALID' 'PKG-001' 'manifest'
+
+Run-IntegrationCase 'runtime-logs-allowed' {
+    param([string] $caseRoot)
+    New-Item -ItemType Directory -Path (Join-Path $caseRoot 'BepInEx') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $caseRoot 'output_log.txt') -Value 'Doorstop output log exists.'
+    Set-Content -LiteralPath (Join-Path $caseRoot 'BepInEx\LogOutput.log') -Value 'BepInEx chainloader log exists.'
+    Set-Content -LiteralPath (Join-Path $caseRoot 'FoALoader.bootstrap.log') -Value 'severity=INFO code=FOA-BOOT-199 stage=preloader message=finished'
+} 'PASS' 'CHAINLOADER_LOG_PRESENT' $null $null
+
+Run-IntegrationCase 'bootstrap-error-health' {
+    param([string] $caseRoot)
+    Set-Content -LiteralPath (Join-Path $caseRoot 'FoALoader.bootstrap.log') -Value 'severity=ERROR code=BEP-002 stage=preloader message=injected'
+} 'FAIL' 'BOOTSTRAP_REPORTED_ERROR' 'BEP-002' 'runtime-health'
+
+if ($failures.Count -gt 0) {
+    foreach ($failure in $failures) {
+        Write-Error $failure
+    }
+
+    throw "FoA Mono Loader installer-integration test failed with $($failures.Count) finding(s)."
+}
+
+[pscustomobject]@{
+    status = 'PASS'
+    packageRoot = $PackageRoot
+    workRoot = $WorkRoot
+    passedCases = $passedCases.ToArray()
+}
+
+Write-Host "FoA Mono Loader installer-integration test passed."

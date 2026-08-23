@@ -241,7 +241,11 @@ Task("MakeDist")
         CopyFiles(doorstopFiles.ToString(), doorstopTargetDir);
         CopyFiles(doorstopVersionFiles.ToString(), doorstopTargetDir);
         if(os == "win" && arch == "x64")
+        {
+            CopyFileToDirectory(File("./scripts/foa-loader/FoALoader.vortex.contract.json"), distArchDir);
+            CopyFileToDirectory(File("./scripts/foa-loader/Test-FoAMonoLoaderDeployment.ps1"), distArchDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Verify-FoAMonoLoaderPackage.ps1"), distArchDir);
+        }
         FileWriteText(distArchDir + File("changelog.txt"), changelog);
         if(os == "win" && arch == "x64")
             WriteFoaLoaderManifest(distArchDir, os, arch);
