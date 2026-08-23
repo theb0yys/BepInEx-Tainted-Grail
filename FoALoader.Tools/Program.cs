@@ -23,6 +23,7 @@ internal static class Program
 internal sealed class MainForm : Form
 {
     private const int ActionButtonCount = 12;
+    private const int ToolbarButtonHorizontalPadding = 96;
 
     private readonly TextBox _deploymentRoot = new();
     private readonly TextBox _packageRoot = new();
@@ -425,20 +426,21 @@ internal sealed class MainForm : Form
             RowCount = 2,
             BackColor = Color.Transparent
         };
-        viewerGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        viewerGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
         viewerGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         outputPanel.Controls.Add(viewerGrid);
 
+        var refreshWidth = ReportToolbarButtonWidth("Refresh Reports");
+        var copyWidth = ReportToolbarButtonWidth("Copy Bundle Path");
         var toolbar = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 3,
+            ColumnCount = 2,
             RowCount = 1,
             BackColor = Color.Transparent
         };
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 190));
-        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 230));
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, refreshWidth + copyWidth + 18));
         viewerGrid.Controls.Add(toolbar, 0, 0);
 
         var title = new Label
@@ -452,17 +454,31 @@ internal sealed class MainForm : Form
         };
         toolbar.Controls.Add(title, 0, 0);
 
+        var actions = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 6, 0, 6)
+        };
+        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, refreshWidth));
+        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, copyWidth));
+        toolbar.Controls.Add(actions, 1, 0);
+
         var refreshButton = ActionButton("Refresh Reports", () =>
         {
             RefreshReportViewer();
             return Task.CompletedTask;
         }, compact: true);
-        refreshButton.Margin = new Padding(6, 6, 6, 6);
-        toolbar.Controls.Add(refreshButton, 1, 0);
+        refreshButton.MinimumSize = new Size(refreshWidth - 12, 38);
+        refreshButton.Margin = new Padding(0, 0, 12, 0);
+        actions.Controls.Add(refreshButton, 0, 0);
 
         var copyButton = ActionButton("Copy Bundle Path", CopySupportBundlePath, compact: true);
-        copyButton.Margin = new Padding(6, 6, 0, 6);
-        toolbar.Controls.Add(copyButton, 2, 0);
+        copyButton.MinimumSize = new Size(copyWidth - 6, 38);
+        copyButton.Margin = new Padding(0);
+        actions.Controls.Add(copyButton, 1, 0);
 
         _reportTabs.Dock = DockStyle.Fill;
         _reportTabs.Controls.Add(CreateReportPage("Command Output", _output));
@@ -472,6 +488,12 @@ internal sealed class MainForm : Form
         viewerGrid.Controls.Add(_reportTabs, 0, 1);
 
         return outputPanel;
+    }
+
+    private static int ReportToolbarButtonWidth(string text)
+    {
+        using var font = ButtonFont(compact: true);
+        return Math.Max(224, TextWidth(text, font) + ToolbarButtonHorizontalPadding);
     }
 
     private static TabPage CreateReportPage(string title, RichTextBox textBox)
@@ -1416,7 +1438,7 @@ internal sealed class FantasyButton : Button
             fittedFont,
             textBounds,
             Enabled ? ForeColor : Theme.MutedText,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
     }
 
     private static Font CreateFittingFont(string text, Font baseFont, Size bounds)
@@ -1424,7 +1446,7 @@ internal sealed class FantasyButton : Button
         for (var size = baseFont.SizeInPoints; size >= 7f; size -= 0.5f)
         {
             var candidate = new Font(baseFont.FontFamily, size, baseFont.Style, GraphicsUnit.Point);
-            var measured = TextRenderer.MeasureText(text, candidate, bounds, TextFormatFlags.NoPrefix);
+            var measured = TextRenderer.MeasureText(text, candidate, bounds, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
             if (measured.Width <= bounds.Width && measured.Height <= bounds.Height)
                 return candidate;
 
@@ -1500,7 +1522,9 @@ internal sealed class ReportTabControl : TabControl
     {
         Dock = DockStyle.Fill;
         DrawMode = TabDrawMode.OwnerDrawFixed;
-        ItemSize = new Size(176, 30);
+        Font = new Font("Segoe UI Semibold", 9f, FontStyle.Bold);
+        ItemSize = new Size(240, 34);
+        Padding = new Point(16, 4);
         SizeMode = TabSizeMode.Fixed;
         BackColor = Theme.PanelInner;
         DoubleBuffered = true;
