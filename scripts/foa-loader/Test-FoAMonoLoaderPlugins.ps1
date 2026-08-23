@@ -3,6 +3,10 @@ param(
     [Parameter(Mandatory = $true)]
     [string] $DeploymentRoot,
 
+    [string] $OutputRoot,
+
+    [switch] $WriteReport,
+
     [switch] $AsJson,
 
     [switch] $NoThrow
@@ -44,6 +48,17 @@ function Test-ZoneIdentifier {
 }
 
 $root = (Resolve-Path -LiteralPath $DeploymentRoot).Path
+$reportRoot = if ([string]::IsNullOrWhiteSpace($OutputRoot)) { Join-Path $root 'FoALoader\reports\plugin-inventory' } else { $OutputRoot }
+$jsonReportPath = $null
+$csvReportPath = $null
+
+function New-DirectorySafe {
+    param([string] $Path)
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
+        New-Item -ItemType Directory -Path $Path -Force | Out-Null
+    }
+}
 
 function Get-RelativeDeploymentPath {
     param([string] $Path)
@@ -161,6 +176,34 @@ function Get-PluginMetadata {
     [pscustomobject] $metadata
 }
 
+function Convert-PluginsToCsv {
+    param([object[]] $PluginRows)
+
+    $rows = @($PluginRows | ForEach-Object {
+        [pscustomobject]@{
+            path = $_.path
+            fileName = $_.fileName
+            sizeBytes = $_.sizeBytes
+            lastWriteTimeUtc = $_.lastWriteTimeUtc
+            sha256 = $_.sha256
+            zoneIdentifierBlocked = $_.zoneIdentifierBlocked
+            managedAssembly = $_.managedAssembly
+            assemblyName = $_.assemblyName
+            assemblyVersion = $_.assemblyVersion
+            pluginGuids = (@($_.pluginGuids) -join ';')
+            references = (@($_.references) -join ';')
+            missingReferences = (@($_.missingReferences) -join ';')
+            metadataError = $_.metadataError
+        }
+    })
+
+    if ($rows.Count -eq 0) {
+        return @('"path","fileName","sizeBytes","lastWriteTimeUtc","sha256","zoneIdentifierBlocked","managedAssembly","assemblyName","assemblyVersion","pluginGuids","references","missingReferences","metadataError"')
+    }
+
+    @($rows | ConvertTo-Csv -NoTypeInformation)
+}
+
 $findings = New-Object System.Collections.Generic.List[object]
 $pluginRoot = Join-Path $root 'BepInEx\plugins'
 $plugins = @()
@@ -230,10 +273,33 @@ $result = [pscustomobject]@{
     pluginState = $pluginState
     deploymentRoot = $root
     pluginRoot = $pluginRoot
+    reportRoot = if ($WriteReport) { $reportRoot } else { $null }
+    jsonReportPath = $null
+    csvReportPath = $null
     checkedAtUtc = [DateTime]::UtcNow.ToString('o')
     pluginCount = @($plugins).Count
     plugins = @($plugins)
     findings = $findings.ToArray()
+}
+
+if ($WriteReport) {
+    New-DirectorySafe $reportRoot
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $jsonReportPath = Join-Path $reportRoot "FoALoaderPluginInventory_$stamp.json"
+    $csvReportPath = Join-Path $reportRoot "FoALoaderPluginInventory_$stamp.csv"
+    $latestJsonReportPath = Join-Path $reportRoot 'FoALoaderPluginInventory_latest.json'
+    $latestCsvReportPath = Join-Path $reportRoot 'FoALoaderPluginInventory_latest.csv'
+
+    $result.jsonReportPath = $jsonReportPath
+    $result.csvReportPath = $csvReportPath
+
+    $jsonText = $result | ConvertTo-Json -Depth 12
+    Set-Content -LiteralPath $jsonReportPath -Value $jsonText -Encoding UTF8
+    Set-Content -LiteralPath $latestJsonReportPath -Value $jsonText -Encoding UTF8
+
+    $csvRows = Convert-PluginsToCsv -PluginRows @($plugins)
+    Set-Content -LiteralPath $csvReportPath -Value $csvRows -Encoding UTF8
+    Set-Content -LiteralPath $latestCsvReportPath -Value $csvRows -Encoding UTF8
 }
 
 if ($AsJson) {

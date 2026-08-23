@@ -1,7 +1,7 @@
 {
   "schemaVersion": "foa-loader-vortex-contract-v1",
   "package": "FoA Mono Loader",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "targetGame": "Tainted Grail: The Fall of Avalon",
   "targetRuntime": "Windows x64 Unity Mono",
   "manifest": "FoALoader.manifest.json",
@@ -104,6 +104,19 @@
       "-AsJson",
       "-NoThrow"
     ],
+    "diagnosticsArguments": [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "Invoke-FoAMonoLoaderDiagnostics.ps1",
+      "-DeploymentRoot",
+      "{gameRoot}",
+      "-PackageRoot",
+      "{packageRoot}",
+      "-AsJson",
+      "-NoThrow"
+    ],
     "pluginInventoryArguments": [
       "-NoProfile",
       "-ExecutionPolicy",
@@ -112,6 +125,7 @@
       "Test-FoAMonoLoaderPlugins.ps1",
       "-DeploymentRoot",
       "{gameRoot}",
+      "-WriteReport",
       "-AsJson",
       "-NoThrow"
     ],
@@ -130,6 +144,9 @@
     ],
     "log": "FoALoader\\logs\\installer\\FoALoader.installer.log",
     "logRoot": "FoALoader\\logs",
+    "reportRoot": "FoALoader\\reports",
+    "pluginInventoryReportRoot": "FoALoader\\reports\\plugin-inventory",
+    "diagnosticsReportRoot": "FoALoader\\reports\\diagnostics",
     "supportBundleRoot": "FoALoader\\support-bundles"
   },
   "desktopTool": {
@@ -142,6 +159,7 @@
       "Deploy",
       "Unblock",
       "OrganizeLogs",
+      "FullDiagnostics",
       "PluginInventory",
       "SupportBundle",
       "VerifyPackage"
@@ -160,7 +178,9 @@
     "package-file-attestation",
     "zone-identifier-removal",
     "organized-loader-logs",
+    "full-diagnostics",
     "plugin-inventory",
+    "plugin-inventory-report-files",
     "support-bundle-redaction"
   ],
   "disallowedSignals": [

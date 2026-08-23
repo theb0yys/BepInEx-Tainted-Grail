@@ -21,7 +21,7 @@ internal static class Program
 
 internal sealed class MainForm : Form
 {
-    private const int ActionButtonCount = 9;
+    private const int ActionButtonCount = 10;
 
     private readonly TextBox _deploymentRoot = new();
     private readonly TextBox _packageRoot = new();
@@ -138,13 +138,13 @@ internal sealed class MainForm : Form
         var pathRowContent = Math.Max(TextHeight("Game root", pathLabelFont), TextHeight("Browse", compactButtonFont));
         var pathRowHeight = Math.Max(58, pathRowContent + 34);
         var pathPanelHeight = Math.Max(164, (pathRowHeight * 2) + 34);
-        var actionRowHeight = Math.Max(50, TextHeight("Support Bundle", actionButtonFont) + 26);
+        var actionRowHeight = Math.Max(50, TextHeight("Full Diagnostics", actionButtonFont) + 26);
         var mainPanelHeight = Math.Max(540, (actionRowHeight * ActionButtonCount) + 42);
         var stateRowHeight = Math.Max(48, TextHeight("PASS / PACKAGE_HEALTHY", stateFont) + 18);
         var summaryRowHeight = Math.Max(40, TextHeight("No check has run in this session.", summaryFont) + 14);
         var pathLabelWidth = Math.Max(220, Math.Max(TextWidth("Game root", pathLabelFont), TextWidth("Package", pathLabelFont)) + 44);
         var browseButtonWidth = Math.Max(184, TextWidth("Browse", compactButtonFont) + 64);
-        var commandRailWidth = Math.Max(380, Math.Max(TextWidth("Verify Package", actionButtonFont), TextWidth("Plugin Inventory", actionButtonFont)) + 112);
+        var commandRailWidth = Math.Max(380, Math.Max(TextWidth("Full Diagnostics", actionButtonFont), TextWidth("Plugin Inventory", actionButtonFont)) + 112);
 
         return new LayoutMetrics(
             headerHeight,
@@ -323,17 +323,18 @@ internal sealed class MainForm : Form
             actionGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.ActionRowHeight));
         actions.Controls.Add(actionGrid);
 
-        var validateButton = ActionButton("Validate", () => RunInstallerModeAsync("Check"));
+        var validateButton = ActionButton("Full Diagnostics", RunFullDiagnosticsAsync);
         _initialFocus = validateButton;
         actionGrid.Controls.Add(validateButton, 0, 0);
-        actionGrid.Controls.Add(ActionButton("Repair", () => RunInstallerModeAsync("Repair")), 0, 1);
-        actionGrid.Controls.Add(ActionButton("Deploy", () => RunInstallerModeAsync("Deploy")), 0, 2);
-        actionGrid.Controls.Add(ActionButton("Unblock", () => RunInstallerModeAsync("Unblock")), 0, 3);
-        actionGrid.Controls.Add(ActionButton("Verify Package", RunPackageVerifyAsync), 0, 4);
-        actionGrid.Controls.Add(ActionButton("Plugin Inventory", RunPluginInventoryAsync), 0, 5);
-        actionGrid.Controls.Add(ActionButton("Support Bundle", RunSupportBundleAsync), 0, 6);
-        actionGrid.Controls.Add(ActionButton("Organize Logs", () => RunInstallerModeAsync("OrganizeLogs")), 0, 7);
-        actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 8);
+        actionGrid.Controls.Add(ActionButton("Validate", () => RunInstallerModeAsync("Check")), 0, 1);
+        actionGrid.Controls.Add(ActionButton("Repair", () => RunInstallerModeAsync("Repair")), 0, 2);
+        actionGrid.Controls.Add(ActionButton("Deploy", () => RunInstallerModeAsync("Deploy")), 0, 3);
+        actionGrid.Controls.Add(ActionButton("Unblock", () => RunInstallerModeAsync("Unblock")), 0, 4);
+        actionGrid.Controls.Add(ActionButton("Verify Package", RunPackageVerifyAsync), 0, 5);
+        actionGrid.Controls.Add(ActionButton("Plugin Inventory", RunPluginInventoryAsync), 0, 6);
+        actionGrid.Controls.Add(ActionButton("Support Bundle", RunSupportBundleAsync), 0, 7);
+        actionGrid.Controls.Add(ActionButton("Organize Logs", () => RunInstallerModeAsync("OrganizeLogs")), 0, 8);
+        actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 9);
 
         var status = new FantasyPanel(_assets.Panel)
         {
@@ -579,6 +580,31 @@ internal sealed class MainForm : Form
             script,
             "-DeploymentRoot",
             deploymentRoot,
+            "-WriteReport",
+            "-AsJson",
+            "-NoThrow"
+        });
+    }
+
+    private Task RunFullDiagnosticsAsync()
+    {
+        var deploymentRoot = _deploymentRoot.Text.Trim();
+        var packageRoot = _packageRoot.Text.Trim();
+        var script = Path.Combine(packageRoot, "Invoke-FoAMonoLoaderDiagnostics.ps1");
+        if (!File.Exists(script))
+            script = Path.Combine(_appRoot, "Invoke-FoAMonoLoaderDiagnostics.ps1");
+
+        return RunToolAsync("Full Diagnostics", "powershell.exe", new[]
+        {
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            script,
+            "-DeploymentRoot",
+            deploymentRoot,
+            "-PackageRoot",
+            packageRoot,
             "-AsJson",
             "-NoThrow"
         });
@@ -650,7 +676,7 @@ internal sealed class MainForm : Form
             var result = await ToolProcess.RunAsync(fileName, arguments, _appRoot).ConfigureAwait(true);
             var parsed = ToolJson.TryParse(result.Output);
             var status = parsed?.Status ?? (result.ExitCode == 0 ? "PASS" : "FAIL");
-            var health = parsed?.HealthState ?? parsed?.PluginState ?? parsed?.BundleState ?? parsed?.ReleaseState ?? parsed?.Mode ?? action;
+            var health = parsed?.HealthState ?? parsed?.DiagnosticsState ?? parsed?.PluginState ?? parsed?.BundleState ?? parsed?.ReleaseState ?? parsed?.Mode ?? action;
             var summary = parsed?.Summary ?? $"Exit code {result.ExitCode}";
             var output = string.IsNullOrWhiteSpace(result.Error)
                 ? result.Output
@@ -748,11 +774,17 @@ internal sealed record Finding(string Severity, string Code, string Stage, strin
 internal sealed record ToolJson(
     string? Status,
     string? HealthState,
+    string? DiagnosticsState,
     string? PluginState,
     string? BundleState,
     string? ReleaseState,
     string? Mode,
     string? BundlePath,
+    string? SupportBundlePath,
+    string? ReportPath,
+    string? LatestReportPath,
+    string? JsonReportPath,
+    string? CsvReportPath,
     string Summary,
     IReadOnlyList<Finding> Findings)
 {
@@ -787,23 +819,31 @@ internal sealed record ToolJson(
 
         var status = ReadNullableString(obj, "status");
         var healthState = ReadNullableString(obj, "healthState");
+        var diagnosticsState = ReadNullableString(obj, "diagnosticsState");
         var pluginState = ReadNullableString(obj, "pluginState");
         var bundleState = ReadNullableString(obj, "bundleState");
         var releaseState = ReadNullableString(obj, "releaseState");
         var mode = ReadNullableString(obj, "mode");
         var bundlePath = ReadNullableString(obj, "bundlePath");
+        var supportBundlePath = ReadNullableString(obj, "supportBundlePath");
+        var reportPath = ReadNullableString(obj, "reportPath");
+        var latestReportPath = ReadNullableString(obj, "latestReportPath");
+        var jsonReportPath = ReadNullableString(obj, "jsonReportPath") ?? ReadNullableString(obj, "pluginJsonReportPath");
+        var csvReportPath = ReadNullableString(obj, "csvReportPath") ?? ReadNullableString(obj, "pluginCsvReportPath");
         var actionCount = obj["actions"] is JsonArray actions ? actions.Count : 0;
-        var summary = BuildSummary(status, healthState, pluginState, bundleState, releaseState, bundlePath, findings.Count, actionCount);
+        var summary = BuildSummary(status, healthState, diagnosticsState, pluginState, bundleState, releaseState, bundlePath ?? supportBundlePath, reportPath ?? latestReportPath, jsonReportPath, csvReportPath, findings.Count, actionCount);
 
-        return new ToolJson(status, healthState, pluginState, bundleState, releaseState, mode, bundlePath, summary, findings);
+        return new ToolJson(status, healthState, diagnosticsState, pluginState, bundleState, releaseState, mode, bundlePath, supportBundlePath, reportPath, latestReportPath, jsonReportPath, csvReportPath, summary, findings);
     }
 
-    private static string BuildSummary(string? status, string? healthState, string? pluginState, string? bundleState, string? releaseState, string? bundlePath, int findingCount, int actionCount)
+    private static string BuildSummary(string? status, string? healthState, string? diagnosticsState, string? pluginState, string? bundleState, string? releaseState, string? bundlePath, string? reportPath, string? jsonReportPath, string? csvReportPath, int findingCount, int actionCount)
     {
         var builder = new StringBuilder();
         builder.Append(status ?? "UNKNOWN");
         if (!string.IsNullOrWhiteSpace(healthState))
             builder.Append(" / ").Append(healthState);
+        if (!string.IsNullOrWhiteSpace(diagnosticsState))
+            builder.Append(" / ").Append(diagnosticsState);
         if (!string.IsNullOrWhiteSpace(pluginState))
             builder.Append(" / ").Append(pluginState);
         if (!string.IsNullOrWhiteSpace(bundleState))
@@ -813,6 +853,12 @@ internal sealed record ToolJson(
         builder.Append(" with ").Append(findingCount).Append(findingCount == 1 ? " finding" : " findings");
         if (actionCount > 0)
             builder.Append(" and ").Append(actionCount).Append(actionCount == 1 ? " action" : " actions");
+        if (!string.IsNullOrWhiteSpace(reportPath))
+            builder.Append(" Report: ").Append(reportPath);
+        if (!string.IsNullOrWhiteSpace(jsonReportPath))
+            builder.Append(" Plugin JSON: ").Append(jsonReportPath);
+        if (!string.IsNullOrWhiteSpace(csvReportPath))
+            builder.Append(" Plugin CSV: ").Append(csvReportPath);
         if (!string.IsNullOrWhiteSpace(bundlePath))
             builder.Append(" Bundle: ").Append(bundlePath);
         builder.Append('.');
