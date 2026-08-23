@@ -31,6 +31,7 @@ internal sealed class MainForm : Form
     private readonly UiAssets _assets;
     private readonly string _appRoot;
     private readonly Icon? _windowIcon;
+    private Control? _initialFocus;
 
     public MainForm()
     {
@@ -46,15 +47,19 @@ internal sealed class MainForm : Form
 
         Text = "FoA Mono Loader Tools";
         StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(960, 700);
-        Size = new Size(1220, 780);
+        MinimumSize = new Size(1040, 640);
+        Size = GetInitialSize();
         BackColor = Theme.Window;
         ForeColor = Theme.Text;
         Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
         DoubleBuffered = true;
 
         BuildLayout();
-        Shown += (_, _) => ResizeFindingsColumns();
+        Shown += (_, _) =>
+        {
+            ResizeFindingsColumns();
+            _initialFocus?.Focus();
+        };
         SetDefaultRoots();
     }
 
@@ -80,31 +85,118 @@ internal sealed class MainForm : Form
         if (_assets.Banner is not null)
         {
             using var attributes = ImageTools.Fade(0.16f);
-            var target = new Rectangle(0, 0, ClientSize.Width, 190);
+            var target = new Rectangle(0, 0, ClientSize.Width, 152);
             ImageTools.DrawImageCover(e.Graphics, _assets.Banner, target, attributes);
         }
     }
 
+    private static Size GetInitialSize()
+    {
+        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1220, 760);
+        var width = Math.Min(area.Width - 48, Math.Max(1280, (int)Math.Round(area.Width * 0.88)));
+        var height = Math.Min(area.Height - 64, Math.Max(820, (int)Math.Round(area.Height * 0.86)));
+        return new Size(width, height);
+    }
+
     private void BuildLayout()
     {
+        var metrics = MeasureLayout();
         var root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
             RowCount = 4,
-            Padding = new Padding(18, 16, 18, 18),
+            Padding = new Padding(16, 12, 16, 16),
             BackColor = Color.Transparent
         };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 116));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 124));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 56));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 44));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.HeaderHeight));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.PathPanelHeight));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.MainPanelHeight));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Controls.Add(root);
 
         root.Controls.Add(BuildHeader(), 0, 0);
-        root.Controls.Add(BuildPathPanel(), 0, 1);
-        root.Controls.Add(BuildMainPanel(), 0, 2);
+        root.Controls.Add(BuildPathPanel(metrics), 0, 1);
+        root.Controls.Add(BuildMainPanel(metrics), 0, 2);
         root.Controls.Add(BuildOutputPanel(), 0, 3);
+    }
+
+    private static LayoutMetrics MeasureLayout()
+    {
+        using var titleFont = HeaderTitleFont();
+        using var subtitleFont = HeaderSubtitleFont();
+        using var pathLabelFont = PathLabelFont();
+        using var compactButtonFont = ButtonFont(compact: true);
+        using var actionButtonFont = ButtonFont(compact: false);
+        using var stateFont = StateFont();
+        using var summaryFont = SummaryFont();
+
+        var headerText = TextHeight("FoA Mono Loader", titleFont) + TextHeight("theB0yys", subtitleFont) + 24;
+        var headerHeight = Math.Max(104, headerText);
+        var pathRowContent = Math.Max(TextHeight("Game root", pathLabelFont), TextHeight("Browse", compactButtonFont));
+        var pathRowHeight = Math.Max(58, pathRowContent + 34);
+        var pathPanelHeight = Math.Max(164, (pathRowHeight * 2) + 34);
+        var actionRowHeight = Math.Max(56, TextHeight("Verify Package", actionButtonFont) + 30);
+        var mainPanelHeight = Math.Max(376, (actionRowHeight * 6) + 42);
+        var stateRowHeight = Math.Max(48, TextHeight("PASS / PACKAGE_HEALTHY", stateFont) + 18);
+        var summaryRowHeight = Math.Max(40, TextHeight("No check has run in this session.", summaryFont) + 14);
+        var pathLabelWidth = Math.Max(220, Math.Max(TextWidth("Game root", pathLabelFont), TextWidth("Package", pathLabelFont)) + 44);
+        var browseButtonWidth = Math.Max(184, TextWidth("Browse", compactButtonFont) + 64);
+        var commandRailWidth = Math.Max(360, TextWidth("Verify Package", actionButtonFont) + 100);
+
+        return new LayoutMetrics(
+            headerHeight,
+            pathPanelHeight,
+            pathRowHeight,
+            mainPanelHeight,
+            actionRowHeight,
+            stateRowHeight,
+            summaryRowHeight,
+            pathLabelWidth,
+            browseButtonWidth,
+            commandRailWidth);
+    }
+
+    private static int TextHeight(string text, Font font)
+    {
+        return TextRenderer.MeasureText(text, font, new Size(4096, 4096), TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Height;
+    }
+
+    private static int TextWidth(string text, Font font)
+    {
+        return TextRenderer.MeasureText(text, font, new Size(4096, 4096), TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
+    }
+
+    private static Font HeaderTitleFont()
+    {
+        return new Font("Segoe UI Semibold", 20f, FontStyle.Bold);
+    }
+
+    private static Font HeaderSubtitleFont()
+    {
+        return new Font("Segoe UI Semibold", 9f, FontStyle.Bold);
+    }
+
+    private static Font PathLabelFont()
+    {
+        return new Font("Segoe UI Semibold", 9f, FontStyle.Bold);
+    }
+
+    private static Font ButtonFont(bool compact)
+    {
+        return compact
+            ? new Font("Segoe UI Semibold", 8.7f, FontStyle.Bold)
+            : new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold);
+    }
+
+    private static Font StateFont()
+    {
+        return new Font("Segoe UI Semibold", 16f, FontStyle.Bold);
+    }
+
+    private static Font SummaryFont()
+    {
+        return new Font("Segoe UI", 9.5f, FontStyle.Regular);
     }
 
     private Control BuildHeader()
@@ -114,10 +206,10 @@ internal sealed class MainForm : Form
             Dock = DockStyle.Fill,
             ColumnCount = 2,
             RowCount = 1,
-            Margin = new Padding(0, 0, 0, 12),
+            Margin = new Padding(0, 0, 0, 8),
             BackColor = Color.Transparent
         };
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 112));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
         var logo = new PictureBox
@@ -125,7 +217,7 @@ internal sealed class MainForm : Form
             Dock = DockStyle.Fill,
             Image = _assets.Logo,
             SizeMode = PictureBoxSizeMode.Zoom,
-            Padding = new Padding(2),
+            Padding = new Padding(6),
             BackColor = Color.Transparent
         };
         header.Controls.Add(logo, 0, 0);
@@ -135,7 +227,7 @@ internal sealed class MainForm : Form
             Dock = DockStyle.Fill,
             ColumnCount = 1,
             RowCount = 2,
-            Margin = new Padding(12, 0, 0, 0),
+            Margin = new Padding(10, 0, 0, 0),
             BackColor = Color.Transparent
         };
         text.RowStyles.Add(new RowStyle(SizeType.Percent, 68));
@@ -147,9 +239,9 @@ internal sealed class MainForm : Form
             Text = "FoA Mono Loader",
             Dock = DockStyle.Fill,
             ForeColor = Theme.Gold,
-            Font = new Font("Segoe UI Semibold", 26f, FontStyle.Bold),
+            Font = HeaderTitleFont(),
             TextAlign = ContentAlignment.BottomLeft,
-            AutoEllipsis = true
+            AutoEllipsis = false
         };
         text.Controls.Add(title, 0, 0);
 
@@ -158,22 +250,22 @@ internal sealed class MainForm : Form
             Text = "theB0yys",
             Dock = DockStyle.Fill,
             ForeColor = Theme.Teal,
-            Font = new Font("Segoe UI Semibold", 10.5f, FontStyle.Bold),
+            Font = HeaderSubtitleFont(),
             TextAlign = ContentAlignment.TopLeft,
-            AutoEllipsis = true
+            AutoEllipsis = false
         };
         text.Controls.Add(subtitle, 0, 1);
 
         return header;
     }
 
-    private Control BuildPathPanel()
+    private Control BuildPathPanel(LayoutMetrics metrics)
     {
         var inputs = new FantasyPanel(_assets.Panel)
         {
             Dock = DockStyle.Fill,
-            Margin = new Padding(0, 0, 0, 12),
-            Padding = new Padding(18, 14, 18, 14)
+            Margin = new Padding(0, 0, 0, 10),
+            Padding = new Padding(16, 12, 16, 12)
         };
 
         var inputGrid = new TableLayoutPanel
@@ -183,11 +275,11 @@ internal sealed class MainForm : Form
             RowCount = 2,
             BackColor = Color.Transparent
         };
-        inputGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 134));
+        inputGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, metrics.PathLabelWidth));
         inputGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        inputGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 126));
-        inputGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
-        inputGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
+        inputGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, metrics.BrowseButtonWidth));
+        inputGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.PathRowHeight));
+        inputGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.PathRowHeight));
         inputs.Controls.Add(inputGrid);
 
         AddPathRow(inputGrid, 0, "Game root", _deploymentRoot, () => BrowseFolder(_deploymentRoot));
@@ -196,7 +288,7 @@ internal sealed class MainForm : Form
         return inputs;
     }
 
-    private Control BuildMainPanel()
+    private Control BuildMainPanel(LayoutMetrics metrics)
     {
         var main = new TableLayoutPanel
         {
@@ -206,14 +298,14 @@ internal sealed class MainForm : Form
             Margin = new Padding(0),
             BackColor = Color.Transparent
         };
-        main.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 232));
+        main.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, metrics.CommandRailWidth));
         main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
         var actions = new FantasyPanel(_assets.Panel)
         {
             Dock = DockStyle.Fill,
-            Margin = new Padding(0, 0, 10, 0),
-            Padding = new Padding(14)
+            Margin = new Padding(0, 0, 12, 0),
+            Padding = new Padding(14, 14, 14, 12)
         };
         main.Controls.Add(actions, 0, 0);
 
@@ -226,10 +318,12 @@ internal sealed class MainForm : Form
             BackColor = Color.Transparent
         };
         for (var i = 0; i < 6; i++)
-            actionGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+            actionGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.ActionRowHeight));
         actions.Controls.Add(actionGrid);
 
-        actionGrid.Controls.Add(ActionButton("Validate", () => RunInstallerModeAsync("Check")), 0, 0);
+        var validateButton = ActionButton("Validate", () => RunInstallerModeAsync("Check"));
+        _initialFocus = validateButton;
+        actionGrid.Controls.Add(validateButton, 0, 0);
         actionGrid.Controls.Add(ActionButton("Repair", () => RunInstallerModeAsync("Repair")), 0, 1);
         actionGrid.Controls.Add(ActionButton("Deploy", () => RunInstallerModeAsync("Deploy")), 0, 2);
         actionGrid.Controls.Add(ActionButton("Unblock", () => RunInstallerModeAsync("Unblock")), 0, 3);
@@ -251,22 +345,23 @@ internal sealed class MainForm : Form
             RowCount = 3,
             BackColor = Color.Transparent
         };
-        statusGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
-        statusGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+        statusGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.StateRowHeight));
+        statusGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.SummaryRowHeight));
         statusGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         status.Controls.Add(statusGrid);
 
         _state.Text = "Ready";
         _state.Dock = DockStyle.Fill;
         _state.ForeColor = Theme.Gold;
-        _state.Font = new Font("Segoe UI Semibold", 16f, FontStyle.Bold);
+        _state.Font = StateFont();
         _state.TextAlign = ContentAlignment.MiddleLeft;
-        _state.AutoEllipsis = true;
+        _state.AutoEllipsis = false;
         statusGrid.Controls.Add(_state, 0, 0);
 
         _summary.Text = "No check has run in this session.";
         _summary.Dock = DockStyle.Fill;
         _summary.ForeColor = Theme.MutedText;
+        _summary.Font = SummaryFont();
         _summary.TextAlign = ContentAlignment.MiddleLeft;
         _summary.AutoEllipsis = true;
         statusGrid.Controls.Add(_summary, 0, 1);
@@ -314,10 +409,10 @@ internal sealed class MainForm : Form
             Text = labelText,
             Dock = DockStyle.Fill,
             ForeColor = Theme.MutedText,
-            Font = new Font("Segoe UI Semibold", 9.6f, FontStyle.Bold),
+            Font = PathLabelFont(),
             TextAlign = ContentAlignment.MiddleLeft,
-            AutoEllipsis = true,
-            Margin = new Padding(0, 4, 12, 4)
+            AutoEllipsis = false,
+            Margin = new Padding(0, 2, 10, 2)
         };
         grid.Controls.Add(label, 0, row);
 
@@ -325,9 +420,9 @@ internal sealed class MainForm : Form
         textBox.BorderStyle = BorderStyle.FixedSingle;
         textBox.BackColor = Theme.Input;
         textBox.ForeColor = Theme.Text;
-        textBox.Font = new Font("Segoe UI", 9.6f, FontStyle.Regular);
-        textBox.Margin = new Padding(0, 6, 12, 6);
-        textBox.MinimumSize = new Size(80, 28);
+        textBox.Font = new Font("Segoe UI", 9f, FontStyle.Regular);
+        textBox.Margin = new Padding(0, 7, 10, 7);
+        textBox.MinimumSize = new Size(80, 34);
         grid.Controls.Add(textBox, 1, row);
 
         var browseButton = ActionButton("Browse", () =>
@@ -335,7 +430,7 @@ internal sealed class MainForm : Form
             browse();
             return Task.CompletedTask;
         }, compact: true);
-        browseButton.Margin = new Padding(0, 5, 0, 5);
+        browseButton.Margin = new Padding(0, 6, 0, 6);
         grid.Controls.Add(browseButton, 2, row);
     }
 
@@ -345,11 +440,10 @@ internal sealed class MainForm : Form
         {
             Text = text,
             Dock = DockStyle.Fill,
-            Margin = compact ? new Padding(0, 5, 0, 5) : new Padding(0, 0, 0, 8),
-            Font = compact
-                ? new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold)
-                : new Font("Segoe UI Semibold", 9.6f, FontStyle.Bold)
+            Margin = compact ? new Padding(0, 6, 0, 6) : new Padding(0, 0, 0, 8),
+            Font = ButtonFont(compact)
         };
+        button.MinimumSize = compact ? new Size(108, 34) : new Size(160, 38);
 
         button.Click += async (_, _) =>
         {
@@ -563,9 +657,9 @@ internal sealed class MainForm : Form
             return;
 
         var width = Math.Max(420, _findings.ClientSize.Width - 8);
-        var severity = 86;
-        var code = 80;
-        var stage = 126;
+        var severity = Math.Max(112, TextWidth("Severity", _findings.Font) + 24);
+        var code = Math.Max(104, TextWidth("Code", _findings.Font) + 24);
+        var stage = Math.Max(152, TextWidth("Stage", _findings.Font) + 24);
         var path = Math.Min(280, Math.Max(180, width / 4));
         var message = Math.Max(220, width - severity - code - stage - path);
 
@@ -581,6 +675,18 @@ internal sealed class MainForm : Form
         return "\"" + value.Replace("\"", "\\\"") + "\"";
     }
 }
+
+internal sealed record LayoutMetrics(
+    int HeaderHeight,
+    int PathPanelHeight,
+    int PathRowHeight,
+    int MainPanelHeight,
+    int ActionRowHeight,
+    int StateRowHeight,
+    int SummaryRowHeight,
+    int PathLabelWidth,
+    int BrowseButtonWidth,
+    int CommandRailWidth);
 
 internal sealed record Finding(string Severity, string Code, string Stage, string Path, string Message);
 
@@ -801,13 +907,30 @@ internal sealed class FantasyButton : Button
             pevent.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
         }
 
+        var textBounds = Rectangle.Inflate(ClientRectangle, -10, 0);
+        using var fittedFont = CreateFittingFont(Text, Font, textBounds.Size);
         TextRenderer.DrawText(
             pevent.Graphics,
             Text,
-            Font,
-            ClientRectangle,
+            fittedFont,
+            textBounds,
             Enabled ? ForeColor : Theme.MutedText,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+    }
+
+    private static Font CreateFittingFont(string text, Font baseFont, Size bounds)
+    {
+        for (var size = baseFont.SizeInPoints; size >= 7f; size -= 0.5f)
+        {
+            var candidate = new Font(baseFont.FontFamily, size, baseFont.Style, GraphicsUnit.Point);
+            var measured = TextRenderer.MeasureText(text, candidate, bounds, TextFormatFlags.NoPrefix);
+            if (measured.Width <= bounds.Width && measured.Height <= bounds.Height)
+                return candidate;
+
+            candidate.Dispose();
+        }
+
+        return new Font(baseFont.FontFamily, 7f, baseFont.Style, GraphicsUnit.Point);
     }
 }
 
