@@ -36,6 +36,7 @@ Assert-True ($props -match '<BepInExVersionPrefix>5\.4\.23\.5</BepInExVersionPre
 $build = Read-RepoFile 'build.cake'
 Assert-True ($build -match 'const string DOORSTOP_VER = "4\.5\.0";') 'UnityDoorstop 4.5.0 must remain pinned.'
 Assert-True ($build -match 'FoALoader\.manifest\.json') 'Build must generate FoALoader.manifest.json.'
+Assert-True ($build -match '\["directories"\]') 'Build manifest must attest package directories.'
 Assert-True ($build -match 'FoALoader\.vortex\.contract\.json') 'Build must package the FoA Vortex/installer contract.'
 Assert-True ($build -match 'Invoke-FoAMonoLoaderInstaller\.ps1') 'Build must package the FoA installer wrapper.'
 Assert-True ($build -match 'Test-FoAMonoLoaderDeployment\.ps1') 'Build must package the FoA deployment health script.'
@@ -86,6 +87,7 @@ $null = [scriptblock]::Create($installerWrapper)
 Assert-True ($installerWrapper -match "ValidateSet\('Check', 'Repair', 'Deploy'\)") 'Installer wrapper must support Check, Repair, and Deploy modes.'
 Assert-True ($installerWrapper -match 'Test-FoAMonoLoaderDeployment\.ps1') 'Installer wrapper must call deployment health.'
 Assert-True ($installerWrapper -match 'Copy-ManifestFiles') 'Installer wrapper must repair/redeploy from manifest evidence.'
+Assert-True ($installerWrapper -match 'Manifest\.directories') 'Installer wrapper must recreate manifest-attested directories.'
 Assert-True ($installerWrapper -match 'FoALoader\.installer\.log') 'Installer wrapper must write installer logs.'
 
 $installerIntegrationPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderInstallerIntegration.ps1'
@@ -94,6 +96,18 @@ $installerIntegration = Get-Content -LiteralPath $installerIntegrationPath -Raw
 $null = [scriptblock]::Create($installerIntegration)
 Assert-True ($installerIntegration -match 'missing-manifest-keeps-bepinex-folder') 'Installer integration tests must prove BepInEx folder presence is not enough.'
 Assert-True ($installerIntegration -match 'runtime-logs-allowed') 'Installer integration tests must cover expected runtime files.'
+
+$releaseGatePath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderReleaseGate.ps1'
+Assert-True (Test-Path -LiteralPath $releaseGatePath -PathType Leaf) 'FoA release gate script must exist.'
+$releaseGate = Get-Content -LiteralPath $releaseGatePath -Raw
+$null = [scriptblock]::Create($releaseGate)
+Assert-True ($releaseGate -match 'FoALoader\.vortex\.contract\.json') 'Release gate must consume the packaged Vortex/installer contract.'
+Assert-True ($releaseGate -match 'installerWrapper') 'Release gate must exercise installer wrapper contract commands.'
+Assert-True ($releaseGate -match 'healthCheck') 'Release gate must exercise the health-check contract command.'
+Assert-True ($releaseGate -match 'FoALoader\.installer\.log') 'Release gate must capture installer logs.'
+Assert-True ($releaseGate -match 'ui\.json') 'Release gate must capture UI JSON output.'
+Assert-True ($releaseGate -match 'Assert-ManifestDirectories') 'Release gate must prove manifest-attested directories are deployed.'
+Assert-True ($releaseGate -match 'RELEASE_GATE_PASS') 'Release gate must emit release gate state.'
 
 $vortexContractPath = Join-Path $RepositoryRoot 'scripts\foa-loader\FoALoader.vortex.contract.json'
 Assert-True (Test-Path -LiteralPath $vortexContractPath -PathType Leaf) 'FoA Vortex contract must exist.'

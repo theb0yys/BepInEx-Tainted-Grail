@@ -55,6 +55,13 @@ void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
             ["sha256"] = Sha256File(path)
         })
         .ToArray();
+    var directories = System.IO.Directory.GetDirectories(root, "*", System.IO.SearchOption.AllDirectories)
+        .OrderBy(path => RelativeManifestPath(root, path), StringComparer.OrdinalIgnoreCase)
+        .Select(path => new Dictionary<string, object>
+        {
+            ["path"] = RelativeManifestPath(root, path)
+        })
+        .ToArray();
 
     System.IO.File.WriteAllText(manifestPath,
         SerializeJsonPretty(new Dictionary<string, object>
@@ -75,6 +82,7 @@ void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
             },
             ["failureModel"] = new [] { "FOA-001", "PKG-001", "PKG-002", "NAT-001", "NAT-002", "NAT-003", "MON-001", "MON-002", "BEP-001", "BEP-002", "BEP-003", "PLG-001", "PLG-002", "PLG-003", "UPD-001", "UPD-002" },
             ["generatedAtUtc"] = DateTime.UtcNow.ToString("o"),
+            ["directories"] = directories,
             ["files"] = files
         }), System.Text.Encoding.UTF8);
 }

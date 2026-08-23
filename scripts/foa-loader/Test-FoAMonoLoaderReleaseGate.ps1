@@ -1,0 +1,364 @@
+[CmdletBinding()]
+param(
+    [string] $RepositoryRoot,
+    [string] $PackageRoot,
+    [string] $WorkRoot,
+    [switch] $AsJson,
+    [switch] $NoThrow
+)
+
+$ErrorActionPreference = 'Stop'
+
+if ([string]::IsNullOrWhiteSpace($RepositoryRoot)) {
+    $RepositoryRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
+} else {
+    $RepositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
+}
+
+if ([string]::IsNullOrWhiteSpace($PackageRoot)) {
+    $PackageRoot = Join-Path $RepositoryRoot 'bin\dist\win_x64'
+}
+$PackageRoot = (Resolve-Path -LiteralPath $PackageRoot).Path
+
+if ([string]::IsNullOrWhiteSpace($WorkRoot)) {
+    $WorkRoot = Join-Path $RepositoryRoot 'bin\foa-loader-release-gate'
+}
+$WorkRoot = [System.IO.Path]::GetFullPath($WorkRoot)
+
+$binRoot = [System.IO.Path]::GetFullPath((Join-Path $RepositoryRoot 'bin'))
+$binPrefix = $binRoot.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+if (-not $WorkRoot.StartsWith($binPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "WorkRoot must stay under the repository bin directory. WorkRoot: $WorkRoot"
+}
+
+if (Test-Path -LiteralPath $WorkRoot) {
+    Remove-Item -LiteralPath $WorkRoot -Recurse -Force
+}
+New-Item -ItemType Directory -Path $WorkRoot -Force | Out-Null
+
+$evidenceRoot = Join-Path $WorkRoot 'evidence'
+New-Item -ItemType Directory -Path $evidenceRoot -Force | Out-Null
+
+$findings = New-Object System.Collections.Generic.List[object]
+$caseResults = New-Object System.Collections.Generic.List[object]
+
+function New-Finding {
+    param(
+        [string] $Code,
+        [string] $Stage,
+        [string] $Severity,
+        [string] $Message,
+        [string] $Path
+    )
+
+    [pscustomobject]@{
+        code = $Code
+        stage = $Stage
+        severity = $Severity
+        message = $Message
+        path = $Path
+    }
+}
+
+function Add-Finding {
+    param(
+        [string] $Code,
+        [string] $Stage,
+        [string] $Severity,
+        [string] $Message,
+        [string] $Path
+    )
+
+    $findings.Add((New-Finding $Code $Stage $Severity $Message $Path))
+}
+
+function Assert-Gate {
+    param(
+        [bool] $Condition,
+        [string] $Message,
+        [string] $Path = ''
+    )
+
+    if (-not $Condition) {
+        Add-Finding 'REL-001' 'release-gate' 'Error' $Message $Path
+    }
+}
+
+function Get-Sha256 {
+    param([string] $Path)
+    "sha256:$((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant())"
+}
+
+function Get-SafeEvidenceName {
+    param([string] $Name)
+    $Name -replace '[^A-Za-z0-9_.-]', '_'
+}
+
+function Write-EvidenceText {
+    param(
+        [string] $CaseName,
+        [string] $Suffix,
+        [string] $Content
+    )
+
+    $safeName = Get-SafeEvidenceName $CaseName
+    $path = Join-Path $evidenceRoot "$safeName.$Suffix"
+    Set-Content -LiteralPath $path -Value $Content
+    $path
+}
+
+function Read-PackageManifest {
+    $manifestPath = Join-Path $PackageRoot 'FoALoader.manifest.json'
+    if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+        throw "FoALoader.manifest.json is missing from package root: $PackageRoot"
+    }
+
+    Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+}
+
+function Get-ManifestEntry {
+    param(
+        [object] $Manifest,
+        [string] $RelativePath
+    )
+
+    @($Manifest.files) |
+        Where-Object { ([string] $_.path).Replace('\', '/') -eq $RelativePath.Replace('\', '/') } |
+        Select-Object -First 1
+}
+
+function Assert-ManifestFileHashes {
+    param(
+        [object] $Manifest,
+        [string] $DeploymentRoot,
+        [string] $CaseName
+    )
+
+    foreach ($entry in @($Manifest.files)) {
+        $relativePath = ([string] $entry.path).Replace('/', [System.IO.Path]::DirectorySeparatorChar)
+        $deployedPath = Join-Path $DeploymentRoot $relativePath
+        if (-not (Test-Path -LiteralPath $deployedPath -PathType Leaf)) {
+            Add-Finding 'PKG-001' $CaseName 'Error' 'Manifest file was not deployed.' $entry.path
+            continue
+        }
+
+        $actualHash = Get-Sha256 $deployedPath
+        if ($actualHash -ne $entry.sha256) {
+            Add-Finding 'PKG-001' $CaseName 'Error' "Manifest hash mismatch after installer action. Expected $($entry.sha256), found $actualHash." $entry.path
+        }
+    }
+}
+
+function Assert-ManifestDirectories {
+    param(
+        [object] $Manifest,
+        [string] $DeploymentRoot,
+        [string] $CaseName
+    )
+
+    foreach ($entry in @($Manifest.directories)) {
+        $relativePath = ([string] $entry.path).Replace('/', [System.IO.Path]::DirectorySeparatorChar)
+        $deployedPath = Join-Path $DeploymentRoot $relativePath
+        if (-not (Test-Path -LiteralPath $deployedPath -PathType Container)) {
+            Add-Finding 'PKG-001' $CaseName 'Error' 'Manifest directory was not deployed.' $entry.path
+        }
+    }
+}
+
+function New-DeploymentFromPackage {
+    param([string] $Name)
+
+    $deploymentRoot = Join-Path $WorkRoot $Name
+    if (Test-Path -LiteralPath $deploymentRoot) {
+        Remove-Item -LiteralPath $deploymentRoot -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path $deploymentRoot -Force | Out-Null
+    Get-ChildItem -LiteralPath $PackageRoot -Force | Copy-Item -Destination $deploymentRoot -Recurse -Force
+    $deploymentRoot
+}
+
+function New-EmptyDeployment {
+    param([string] $Name)
+
+    $deploymentRoot = Join-Path $WorkRoot $Name
+    if (Test-Path -LiteralPath $deploymentRoot) {
+        Remove-Item -LiteralPath $deploymentRoot -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path $deploymentRoot -Force | Out-Null
+    $deploymentRoot
+}
+
+function Resolve-ContractArguments {
+    param(
+        [object[]] $Arguments,
+        [string] $DeploymentRoot
+    )
+
+    @($Arguments) | ForEach-Object {
+        ([string] $_).
+            Replace('{gameRoot}', $DeploymentRoot).
+            Replace('{packageRoot}', $PackageRoot)
+    }
+}
+
+function Invoke-ContractCommand {
+    param(
+        [string] $CaseName,
+        [string] $Command,
+        [object[]] $Arguments,
+        [string] $DeploymentRoot,
+        [string] $LogFileName
+    )
+
+    $resolvedArguments = @(Resolve-ContractArguments $Arguments $DeploymentRoot)
+    $rawObjects = @()
+    $exitCode = 0
+
+    Push-Location -LiteralPath $PackageRoot
+    try {
+        $rawObjects = & $Command @resolvedArguments 2>&1
+        $exitCode = $LASTEXITCODE
+    } catch {
+        $rawObjects = @($_.Exception.ToString())
+        $exitCode = 1
+    } finally {
+        Pop-Location
+    }
+
+    if ($null -eq $exitCode) {
+        $exitCode = 0
+    }
+
+    $rawText = (@($rawObjects) | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
+    $uiOutputPath = Write-EvidenceText $CaseName 'ui.json' $rawText
+    $parsed = $null
+
+    try {
+        if (-not [string]::IsNullOrWhiteSpace($rawText)) {
+            $parsed = $rawText | ConvertFrom-Json
+        }
+    } catch {
+        Add-Finding 'REL-001' $CaseName 'Error' "Installer UI output was not valid JSON: $($_.Exception.Message)" $uiOutputPath
+    }
+
+    $installerLogPath = $null
+    $installerLogEvidencePath = $null
+    if (-not [string]::IsNullOrWhiteSpace($LogFileName)) {
+        $installerLogPath = Join-Path $DeploymentRoot $LogFileName
+        if (Test-Path -LiteralPath $installerLogPath -PathType Leaf) {
+            $installerLogText = Get-Content -LiteralPath $installerLogPath -Raw
+            $installerLogEvidencePath = Write-EvidenceText $CaseName 'installer.log' $installerLogText
+        }
+    }
+
+    [pscustomobject]@{
+        case = $CaseName
+        command = $Command
+        arguments = $resolvedArguments
+        workingDirectory = $PackageRoot
+        deploymentRoot = $DeploymentRoot
+        exitCode = $exitCode
+        uiOutputPath = $uiOutputPath
+        installerLogPath = $installerLogPath
+        installerLogEvidencePath = $installerLogEvidencePath
+        parsed = $parsed
+    }
+}
+
+$manifest = Read-PackageManifest
+Assert-Gate (@($manifest.directories).Count -gt 0) 'Manifest does not attest required package directories.' 'FoALoader.manifest.json'
+$contractPath = Join-Path $PackageRoot 'FoALoader.vortex.contract.json'
+if (-not (Test-Path -LiteralPath $contractPath -PathType Leaf)) {
+    throw "FoALoader.vortex.contract.json is missing from package root: $PackageRoot"
+}
+$contract = Get-Content -LiteralPath $contractPath -Raw | ConvertFrom-Json
+
+Assert-Gate ($contract.schemaVersion -eq 'foa-loader-vortex-contract-v1') 'Packaged Vortex/installer contract schema is wrong.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.installerWrapper.command -eq 'powershell') 'Packaged installer wrapper command must be powershell.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.installerWrapper.checkArguments) -contains 'Invoke-FoAMonoLoaderInstaller.ps1') 'Packaged check path must invoke the installer wrapper.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.installerWrapper.repairArguments) -contains 'Repair') 'Packaged repair path must expose Repair mode.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.installerWrapper.deployArguments) -contains 'Deploy') 'Packaged deploy path must expose Deploy mode.' 'FoALoader.vortex.contract.json'
+
+$successStates = @($contract.healthCheck.successStates)
+$wrapperLog = [string] $contract.installerWrapper.log
+
+$healthRoot = New-DeploymentFromPackage 'contract-health-check'
+$healthResult = Invoke-ContractCommand 'contract-health-check' $contract.healthCheck.command $contract.healthCheck.arguments $healthRoot $wrapperLog
+Assert-Gate ($healthResult.exitCode -eq 0) "Contract health check exited with code $($healthResult.exitCode)." $healthResult.uiOutputPath
+Assert-Gate ($null -ne $healthResult.parsed) 'Contract health check did not emit parseable JSON.' $healthResult.uiOutputPath
+Assert-Gate ($successStates -contains $healthResult.parsed.healthState) "Contract health check returned unexpected healthState '$($healthResult.parsed.healthState)'." $healthResult.uiOutputPath
+Assert-Gate (@($healthResult.parsed.findings).Count -eq 0) 'Contract health check reported findings for a clean deployment.' $healthResult.uiOutputPath
+$caseResults.Add($healthResult)
+
+$cleanRoot = New-DeploymentFromPackage 'contract check clean with spaces'
+$checkResult = Invoke-ContractCommand 'contract-check-clean-with-spaces' $contract.installerWrapper.command $contract.installerWrapper.checkArguments $cleanRoot $wrapperLog
+Assert-Gate ($checkResult.exitCode -eq 0) "Installer Check exited with code $($checkResult.exitCode)." $checkResult.uiOutputPath
+Assert-Gate ($checkResult.parsed.status -eq 'PASS') "Installer Check expected PASS, got '$($checkResult.parsed.status)'." $checkResult.uiOutputPath
+Assert-Gate ($successStates -contains $checkResult.parsed.healthState) "Installer Check returned unexpected healthState '$($checkResult.parsed.healthState)'." $checkResult.uiOutputPath
+Assert-Gate (@($checkResult.parsed.findings).Count -eq 0) 'Installer Check reported findings for a clean deployment.' $checkResult.uiOutputPath
+Assert-Gate (Test-Path -LiteralPath $checkResult.installerLogPath -PathType Leaf) 'Installer Check did not write FoALoader.installer.log.' $checkResult.installerLogPath
+$caseResults.Add($checkResult)
+
+$repairRoot = New-DeploymentFromPackage 'contract-repair-winhttp-mismatch'
+$winhttpPath = Join-Path $repairRoot 'winhttp.dll'
+Add-Content -LiteralPath $winhttpPath -Value 'hash-mismatch' -NoNewline
+$winhttpManifestEntry = Get-ManifestEntry $manifest 'winhttp.dll'
+Assert-Gate ($null -ne $winhttpManifestEntry) 'Manifest does not attest winhttp.dll.' 'FoALoader.manifest.json'
+Assert-Gate ((Get-Sha256 $winhttpPath) -ne $winhttpManifestEntry.sha256) 'Repair test did not create a manifest hash mismatch.' 'winhttp.dll'
+$repairResult = Invoke-ContractCommand 'contract-repair-winhttp-mismatch' $contract.installerWrapper.command $contract.installerWrapper.repairArguments $repairRoot $wrapperLog
+Assert-Gate ($repairResult.exitCode -eq 0) "Installer Repair exited with code $($repairResult.exitCode)." $repairResult.uiOutputPath
+Assert-Gate ($repairResult.parsed.before.status -eq 'FAIL') "Installer Repair expected failed before-state, got '$($repairResult.parsed.before.status)'." $repairResult.uiOutputPath
+Assert-Gate ($repairResult.parsed.status -eq 'PASS') "Installer Repair expected PASS, got '$($repairResult.parsed.status)'." $repairResult.uiOutputPath
+Assert-Gate ($repairResult.parsed.after.status -eq 'PASS') "Installer Repair expected PASS after-state, got '$($repairResult.parsed.after.status)'." $repairResult.uiOutputPath
+Assert-Gate (@($repairResult.parsed.actions | Where-Object { $_.path -eq 'winhttp.dll' -and $_.copied }).Count -eq 1) 'Installer Repair did not copy mismatched winhttp.dll from manifest evidence.' $repairResult.uiOutputPath
+Assert-Gate ((Get-Sha256 $winhttpPath) -eq $winhttpManifestEntry.sha256) 'Installer Repair did not restore winhttp.dll to the manifest hash.' 'winhttp.dll'
+Assert-Gate (Test-Path -LiteralPath $repairResult.installerLogPath -PathType Leaf) 'Installer Repair did not write FoALoader.installer.log.' $repairResult.installerLogPath
+Assert-ManifestDirectories $manifest $repairRoot 'contract-repair-winhttp-mismatch'
+Assert-ManifestFileHashes $manifest $repairRoot 'contract-repair-winhttp-mismatch'
+$caseResults.Add($repairResult)
+
+$deployRoot = New-EmptyDeployment 'contract-deploy-empty-root'
+$deployResult = Invoke-ContractCommand 'contract-deploy-empty-root' $contract.installerWrapper.command $contract.installerWrapper.deployArguments $deployRoot $wrapperLog
+Assert-Gate ($deployResult.exitCode -eq 0) "Installer Deploy exited with code $($deployResult.exitCode)." $deployResult.uiOutputPath
+Assert-Gate ($deployResult.parsed.before.status -eq 'FAIL') "Installer Deploy expected failed before-state for an empty root, got '$($deployResult.parsed.before.status)'." $deployResult.uiOutputPath
+Assert-Gate ($deployResult.parsed.status -eq 'PASS') "Installer Deploy expected PASS, got '$($deployResult.parsed.status)'." $deployResult.uiOutputPath
+Assert-Gate ($deployResult.parsed.after.status -eq 'PASS') "Installer Deploy expected PASS after-state, got '$($deployResult.parsed.after.status)'." $deployResult.uiOutputPath
+Assert-Gate (@($deployResult.parsed.actions | Where-Object { $_.path -eq 'FoALoader.manifest.json' -and $_.copied }).Count -eq 1) 'Installer Deploy did not copy FoALoader.manifest.json.' $deployResult.uiOutputPath
+Assert-Gate (@($deployResult.parsed.actions | Where-Object { $_.path -eq 'BepInEx/plugins' -and $_.copied }).Count -eq 1) 'Installer Deploy did not create BepInEx/plugins from manifest evidence.' $deployResult.uiOutputPath
+Assert-Gate (@($deployResult.parsed.actions | Where-Object { $_.path -eq 'BepInEx/patchers' -and $_.copied }).Count -eq 1) 'Installer Deploy did not create BepInEx/patchers from manifest evidence.' $deployResult.uiOutputPath
+Assert-Gate (@($deployResult.parsed.actions | Where-Object { $_.copied }).Count -ge @($manifest.files).Count) 'Installer Deploy did not copy the manifest file set.' $deployResult.uiOutputPath
+Assert-Gate (Test-Path -LiteralPath $deployResult.installerLogPath -PathType Leaf) 'Installer Deploy did not write FoALoader.installer.log.' $deployResult.installerLogPath
+Assert-ManifestDirectories $manifest $deployRoot 'contract-deploy-empty-root'
+Assert-ManifestFileHashes $manifest $deployRoot 'contract-deploy-empty-root'
+$caseResults.Add($deployResult)
+
+$hasErrors = @($findings | Where-Object { $_.severity -eq 'Error' }).Count -gt 0
+$status = if ($hasErrors) { 'FAIL' } else { 'PASS' }
+$releaseState = if ($hasErrors) { 'RELEASE_BLOCKED' } else { 'RELEASE_GATE_PASS' }
+
+$result = [pscustomobject]@{
+    status = $status
+    releaseState = $releaseState
+    packageRoot = $PackageRoot
+    workRoot = $WorkRoot
+    evidenceRoot = $evidenceRoot
+    checkedAtUtc = [DateTime]::UtcNow.ToString('o')
+    contractPath = $contractPath
+    manifestPath = (Join-Path $PackageRoot 'FoALoader.manifest.json')
+    cases = $caseResults.ToArray()
+    findings = $findings.ToArray()
+}
+
+$summaryPath = Join-Path $evidenceRoot 'FoALoader.release-gate.summary.json'
+$result | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $summaryPath
+$result | Add-Member -NotePropertyName summaryPath -NotePropertyValue $summaryPath
+
+if ($AsJson) {
+    $result | ConvertTo-Json -Depth 12
+} else {
+    $result
+}
+
+if ($hasErrors -and -not $NoThrow) {
+    throw "FoA Mono Loader release gate failed with $(@($findings | Where-Object { $_.severity -eq 'Error' }).Count) error finding(s)."
+}

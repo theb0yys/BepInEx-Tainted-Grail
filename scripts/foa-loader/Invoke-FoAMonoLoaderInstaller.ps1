@@ -131,6 +131,22 @@ function Copy-ManifestFiles {
         })
     }
 
+    foreach ($entry in @($Manifest.directories)) {
+        $relativePath = ([string] $entry.path).Replace('/', [System.IO.Path]::DirectorySeparatorChar)
+        $targetPath = Join-Path $TargetRoot $relativePath
+
+        $needsCreate = -not (Test-Path -LiteralPath $targetPath -PathType Container)
+        if ($needsCreate) {
+            New-Item -ItemType Directory -Path $targetPath -Force | Out-Null
+        }
+
+        $actions.Add([pscustomobject]@{
+            action = if ($needsCreate) { 'created-directory' } else { 'unchanged-directory' }
+            path = $entry.path
+            copied = $needsCreate
+        })
+    }
+
     foreach ($entry in @($Manifest.files)) {
         $relativePath = ([string] $entry.path).Replace('/', [System.IO.Path]::DirectorySeparatorChar)
         $sourcePath = Join-Path $SourceRoot $relativePath

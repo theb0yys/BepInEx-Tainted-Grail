@@ -164,6 +164,31 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
             $findings.Add((New-Finding 'PKG-002' 'manifest' 'Error' "Manifest UnityDoorstop component version is '$($manifest.components.UnityDoorstop)', expected 4.5.0." 'FoALoader.manifest.json'))
         }
 
+        $attestedDirectories = New-Object 'System.Collections.Generic.HashSet[string]' -ArgumentList ([StringComparer]::OrdinalIgnoreCase)
+        foreach ($entry in @($manifest.directories)) {
+            if ([string]::IsNullOrWhiteSpace($entry.path)) {
+                $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest directory entry is missing path.' 'FoALoader.manifest.json'))
+                continue
+            }
+
+            $entryRelativePath = ([string] $entry.path).Replace('\', '/').TrimEnd('/')
+            if (-not $attestedDirectories.Add($entryRelativePath)) {
+                $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest directory entry is duplicated.' $entryRelativePath))
+            }
+
+            $entryPath = Join-Path $root $entryRelativePath
+            if (-not (Test-Path -LiteralPath $entryPath -PathType Container)) {
+                $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest directory entry is missing from disk.' $entryRelativePath))
+            }
+        }
+
+        foreach ($relativePath in $requiredDirectories) {
+            $requiredRelativePath = $relativePath.Replace('\', '/').TrimEnd('/')
+            if (-not $attestedDirectories.Contains($requiredRelativePath)) {
+                $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Required directory is not attested by FoALoader.manifest.json.' $requiredRelativePath))
+            }
+        }
+
         $attestedPaths = New-Object 'System.Collections.Generic.HashSet[string]' -ArgumentList ([StringComparer]::OrdinalIgnoreCase)
         foreach ($entry in @($manifest.files)) {
             if ([string]::IsNullOrWhiteSpace($entry.path) -or [string]::IsNullOrWhiteSpace($entry.sha256)) {
