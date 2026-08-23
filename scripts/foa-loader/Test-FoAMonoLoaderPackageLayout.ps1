@@ -38,6 +38,9 @@ Assert-True ($build -match 'const string DOORSTOP_VER = "4\.5\.0";') 'UnityDoors
 Assert-True ($build -match 'FoALoader\.manifest\.json') 'Build must generate FoALoader.manifest.json.'
 Assert-True ($build -match 'Verify-FoAMonoLoaderPackage\.ps1') 'Build must package the FoA validator script.'
 Assert-True ($build -match 'os == "win" && arch == "x64"') 'FoA manifest and validator must only be packaged for Windows x64.'
+Assert-True ($build -match 'FoA_Mono_Loader_win_x64') 'Build must produce a FoA-named Windows x64 release artifact.'
+Assert-True ($build -match 'foa-loader-package-attestation-v1') 'Build must write a package hash attestation record.'
+Assert-True ($build -match '\.sha256') 'Build must write a package SHA-256 sidecar.'
 Assert-True ($build -match 'SHA256') 'Build must use SHA-256 package attestation.'
 
 $doorstop = Read-RepoFile 'doorstop\doorstop_config.ini'

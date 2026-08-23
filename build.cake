@@ -56,7 +56,7 @@ void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
         })
         .ToArray();
 
-    FileWriteText(distArchDir + File("FoALoader.manifest.json"),
+    System.IO.File.WriteAllText(manifestPath,
         SerializeJsonPretty(new Dictionary<string, object>
         {
             ["schemaVersion"] = "foa-loader-manifest-v1",
@@ -76,7 +76,38 @@ void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
             ["failureModel"] = new [] { "FOA-001", "PKG-001", "PKG-002", "NAT-001", "NAT-002", "NAT-003", "MON-001", "MON-002", "BEP-001", "BEP-002", "BEP-003", "PLG-001", "PLG-002", "PLG-003", "UPD-001", "UPD-002" },
             ["generatedAtUtc"] = DateTime.UtcNow.ToString("o"),
             ["files"] = files
-        }));
+        }), System.Text.Encoding.UTF8);
+}
+
+void WritePackageHashAttestation(FilePath artifactPath)
+{
+    var artifactFullPath = MakeAbsolute(artifactPath).FullPath;
+    var artifactName = System.IO.Path.GetFileName(artifactFullPath);
+    var hash = Sha256File(artifactFullPath);
+
+    System.IO.File.WriteAllText(artifactFullPath + ".sha256",
+        $"{hash}  {artifactName}\r\n",
+        System.Text.Encoding.UTF8);
+
+    System.IO.File.WriteAllText(artifactFullPath + ".attestation.json",
+        SerializeJsonPretty(new Dictionary<string, object>
+        {
+            ["schemaVersion"] = "foa-loader-package-attestation-v1",
+            ["package"] = FOA_LOADER_PACKAGE,
+            ["version"] = FOA_LOADER_VERSION,
+            ["artifact"] = artifactName,
+            ["sha256"] = hash,
+            ["targetGame"] = "Tainted Grail: The Fall of Avalon",
+            ["targetRuntime"] = "Windows x64 Unity Mono",
+            ["sourceCommit"] = currentCommit,
+            ["components"] = new Dictionary<string, object>
+            {
+                ["BepInEx"] = buildVersion,
+                ["UnityDoorstop"] = DOORSTOP_VER
+            },
+            ["generatedAtUtc"] = DateTime.UtcNow.ToString("o")
+        }),
+        System.Text.Encoding.UTF8);
 }
 
 Task("Cleanup")
@@ -234,6 +265,9 @@ Task("Pack")
     Information("Packing BepInEx");
     ZipCompress(distDir + Directory("win_x86"), distDir + File($"BepInEx_win_x86{commitPrefix}{buildVersion}.zip"));
     ZipCompress(distDir + Directory("win_x64"), distDir + File($"BepInEx_win_x64{commitPrefix}{buildVersion}.zip"));
+    var foaWinX64Package = distDir + File($"FoA_Mono_Loader_win_x64_v{FOA_LOADER_VERSION}_BepInEx_{buildVersion}.zip");
+    ZipCompress(distDir + Directory("win_x64"), foaWinX64Package);
+    WritePackageHashAttestation(foaWinX64Package);
     ZipCompress(distDir + Directory("linux_x86"), distDir + File($"BepInEx_linux_x86{commitPrefix}{buildVersion}.zip"));
     ZipCompress(distDir + Directory("linux_x64"), distDir + File($"BepInEx_linux_x64{commitPrefix}{buildVersion}.zip"));
     ZipCompress(distDir + Directory("macos_x64"), distDir + File($"BepInEx_macos_x64{commitPrefix}{buildVersion}.zip"));

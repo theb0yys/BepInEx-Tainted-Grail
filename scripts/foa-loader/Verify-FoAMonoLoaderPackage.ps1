@@ -199,7 +199,7 @@ try {
 
     foreach ($stream in @($zoneStreams)) {
         if ($null -ne $stream) {
-            $relative = $stream.FileName.Substring($root.Length).TrimStart('\')
+            $relative = Get-RelativePackagePath $stream.FileName
             $findings.Add((New-Finding 'PKG-001' 'package-zone' 'Warning' 'Zone.Identifier alternate data stream is present; unblock before launch.' $relative))
         }
     }
@@ -209,13 +209,18 @@ try {
 
 $hasErrors = @($findings | Where-Object { $_.severity -eq 'Error' }).Count -gt 0
 $hasWarnings = @($findings | Where-Object { $_.severity -eq 'Warning' }).Count -gt 0
-$status = if ($hasErrors) { 'FAIL' } elseif ($hasWarnings) { 'WARN' } else { 'PASS' }
+$status = 'PASS'
+if ($hasErrors) {
+    $status = 'FAIL'
+} elseif ($hasWarnings) {
+    $status = 'WARN'
+}
 
 $result = [pscustomobject]@{
     status = $status
     packageRoot = $root
     checkedAtUtc = [DateTime]::UtcNow.ToString('o')
-    findings = @($findings)
+    findings = $findings.ToArray()
 }
 
 if ($AsJson) {

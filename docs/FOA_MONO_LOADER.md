@@ -18,6 +18,7 @@ The current FoA Mono mod ecosystem expects the v5 assembly surface, especially `
 - The `win_x64` loader package includes `FoALoader.manifest.json`.
 - The manifest records package identity, FoA loader version, BepInEx version, Doorstop version, source commit, and SHA-256 hashes for packaged files.
 - The package includes `Verify-FoAMonoLoaderPackage.ps1` for file layout, hash, Doorstop config, x64 proxy, mixed-version, and Zone.Identifier checks.
+- The release zip has a `.sha256` sidecar and `.attestation.json` record for archive-level verification.
 - The preloader writes `FoALoader.bootstrap.log` before normal BepInEx logging is guaranteed.
 
 ## Failure Stage Codes
