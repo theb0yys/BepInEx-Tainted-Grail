@@ -34,7 +34,7 @@ $props = Read-RepoFile 'Directory.Build.props'
 Assert-True ($props -match '<BepInExVersionPrefix>5\.4\.23\.5</BepInExVersionPrefix>') 'BepInEx v5.4.23.5 must remain the Phase 1 FoA Mono baseline.'
 
 $build = Read-RepoFile 'build.cake'
-Assert-True ($build -match 'const string FOA_LOADER_VERSION = "1\.1\.1";') 'FoA Mono Loader product version must be 1.1.1 for the polished embedded desktop tooling release.'
+Assert-True ($build -match 'const string FOA_LOADER_VERSION = "1\.1\.2";') 'FoA Mono Loader product version must be 1.1.2 for the startup-fixed desktop tooling release.'
 Assert-True ($build -match 'const string DOORSTOP_VER = "4\.5\.0";') 'UnityDoorstop 4.5.0 must remain pinned.'
 Assert-True ($build -match 'const string DOORSTOP_WIN_FLAVOR = "verbose";') 'FoA Windows packages must use the official verbose Doorstop build for native bootstrap diagnostics.'
 Assert-True ($build -match 'doorstop_win_\{DOORSTOP_WIN_FLAVOR\}_\{DOORSTOP_VER\}\.zip') 'Build must download the configured Windows Doorstop flavor.'
@@ -116,7 +116,7 @@ Assert-True ($installerIntegration -match 'runtime-logs-allowed') 'Installer int
 $contractPath = Join-Path $RepositoryRoot 'scripts\foa-loader\FoALoader.vortex.contract.json'
 Assert-True (Test-Path -LiteralPath $contractPath -PathType Leaf) 'FoA Vortex/installer contract must exist.'
 $contract = Get-Content -LiteralPath $contractPath -Raw | ConvertFrom-Json
-Assert-True ($contract.version -eq '1.1.1') 'FoA Vortex/installer contract version must match the 1.1.1 polished desktop tooling release.'
+Assert-True ($contract.version -eq '1.1.2') 'FoA Vortex/installer contract version must match the 1.1.2 startup-fixed desktop tooling release.'
 
 $releaseGatePath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderReleaseGate.ps1'
 Assert-True (Test-Path -LiteralPath $releaseGatePath -PathType Leaf) 'FoA release gate script must exist.'
@@ -129,6 +129,8 @@ Assert-True ($releaseGate -match '\.sha256') 'Release gate must verify package S
 Assert-True ($releaseGate -match 'installerWrapper') 'Release gate must exercise installer wrapper contract commands.'
 Assert-True ($releaseGate -match 'unblockArguments') 'Release gate must exercise installer unblock contract commands.'
 Assert-True ($releaseGate -match 'FoALoader\.Tools\.exe') 'Release gate must verify packaged desktop executable presence.'
+Assert-True ($releaseGate -match 'desktop-tool-startup-smoke') 'Release gate must launch the packaged desktop tool long enough to catch startup crashes.'
+Assert-True ($releaseGate -match 'SkipDesktopToolStartupSmoke') 'Release gate must allow explicit desktop-startup smoke opt-out for non-interactive runners.'
 Assert-True ($releaseGate -match 'healthCheck') 'Release gate must exercise the health-check contract command.'
 Assert-True ($releaseGate -match 'FoALoader\.installer\.log') 'Release gate must capture installer logs.'
 Assert-True ($releaseGate -match 'ui\.json') 'Release gate must capture UI JSON output.'
@@ -171,6 +173,8 @@ Assert-True ($desktopToolProgram -match 'Verify-FoAMonoLoaderPackage\.ps1') 'FoA
 Assert-True ($desktopToolProgram -match 'GetManifestResourceStream') 'FoA desktop tool must load embedded UI resources.'
 Assert-True ($desktopToolProgram -match 'FindingsListView') 'FoA desktop tool must owner-draw the findings list instead of using default white headers.'
 Assert-True ($desktopToolProgram -match 'RichTextBoxScrollBars\.Vertical') 'FoA desktop tool must avoid forced always-visible white output scrollbars.'
+Assert-True ($desktopToolProgram -match 'Shown \+= \(_, _\) => ResizeFindingsColumns\(\);') 'FoA desktop tool must defer UI resize work until the form handle is shown.'
+Assert-True ($desktopToolProgram -notmatch 'BeginInvoke\(ResizeFindingsColumns\)') 'FoA desktop tool must not call BeginInvoke before the window handle exists.'
 Assert-True ($desktopToolProgram -cnotmatch 'FoALoader\.Tools\.assets') 'FoA desktop tool must not depend on loose package-root UI assets.'
 
 $failureInjectionPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderFailureInjection.ps1'

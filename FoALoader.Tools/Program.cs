@@ -54,6 +54,7 @@ internal sealed class MainForm : Form
         DoubleBuffered = true;
 
         BuildLayout();
+        Shown += (_, _) => ResizeFindingsColumns();
         SetDefaultRoots();
     }
 
@@ -278,7 +279,6 @@ internal sealed class MainForm : Form
         _findings.Columns.Add("Message", 440);
         _findings.Resize += (_, _) => ResizeFindingsColumns();
         statusGrid.Controls.Add(_findings, 0, 2);
-        BeginInvoke(ResizeFindingsColumns);
 
         return main;
     }

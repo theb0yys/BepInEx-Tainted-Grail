@@ -4,6 +4,7 @@ param(
     [string] $PackageRoot,
     [string] $ArtifactPath,
     [string] $WorkRoot,
+    [switch] $SkipDesktopToolStartupSmoke,
     [switch] $AsJson,
     [switch] $NoThrow
 )
@@ -361,6 +362,69 @@ function Invoke-ContractCommand {
     }
 }
 
+function Invoke-DesktopToolStartupSmoke {
+    param(
+        [string] $CaseName,
+        [string] $Executable
+    )
+
+    $exePath = Join-Path $PackageRoot $Executable
+    $startedAt = [DateTime]::UtcNow
+    $processId = $null
+    $stillRunningAfterDelay = $false
+    $exitCode = $null
+    $errorText = ''
+    $closedByGate = $false
+
+    try {
+        $process = Start-Process -FilePath $exePath -WorkingDirectory $PackageRoot -WindowStyle Hidden -PassThru -ErrorAction Stop
+        $processId = $process.Id
+        Start-Sleep -Seconds 3
+        $process.Refresh()
+        $stillRunningAfterDelay = -not $process.HasExited
+
+        if ($stillRunningAfterDelay) {
+            $closed = $process.CloseMainWindow()
+            Start-Sleep -Milliseconds 500
+            $process.Refresh()
+            if (-not $process.HasExited) {
+                Stop-Process -Id $process.Id -Force
+                $closedByGate = $true
+            } else {
+                $closedByGate = $closed
+            }
+
+            $exitCode = 'closed-by-release-gate'
+        } else {
+            $exitCode = $process.ExitCode
+        }
+    } catch {
+        $errorText = $_.Exception.ToString()
+    }
+
+    $evidence = [pscustomobject]@{
+        case = $CaseName
+        executable = $exePath
+        startedAtUtc = $startedAt.ToString('o')
+        processId = $processId
+        stillRunningAfterDelay = $stillRunningAfterDelay
+        exitCode = $exitCode
+        closedByGate = $closedByGate
+        error = $errorText
+    }
+    $evidencePath = Write-EvidenceText $CaseName 'desktop-startup.json' ($evidence | ConvertTo-Json -Depth 6)
+
+    [pscustomobject]@{
+        case = $CaseName
+        command = $exePath
+        arguments = @()
+        workingDirectory = $PackageRoot
+        exitCode = $exitCode
+        uiOutputPath = $evidencePath
+        parsed = $evidence
+    }
+}
+
 $manifest = Read-PackageManifest
 Assert-Gate (@($manifest.directories).Count -gt 0) 'Manifest does not attest required package directories.' 'FoALoader.manifest.json'
 Assert-ArchiveContainsDeploymentDirectories $ArtifactPath
@@ -382,6 +446,13 @@ Assert-Gate ($contract.desktopTool.targetFramework -eq 'net8.0-windows') 'Packag
 Assert-Gate ($contract.desktopTool.uiAssets.storage -eq 'embedded-resource') 'Packaged desktop tool must declare embedded-resource UI assets.' 'FoALoader.vortex.contract.json'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.exe') -PathType Leaf) 'Packaged desktop repair/validation executable is missing.' 'FoALoader.Tools.exe'
 Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.assets'))) 'Packaged desktop tool must not leave raw FoALoader.Tools.assets files beside the executable.' 'FoALoader.Tools.assets'
+
+if (-not $SkipDesktopToolStartupSmoke) {
+    $desktopStartupResult = Invoke-DesktopToolStartupSmoke 'desktop-tool-startup-smoke' $contract.desktopTool.executable
+    Assert-Gate ($desktopStartupResult.parsed.stillRunningAfterDelay -eq $true) "Packaged desktop tool exited during startup smoke. Exit code: $($desktopStartupResult.parsed.exitCode)." $desktopStartupResult.uiOutputPath
+    Assert-Gate ([string]::IsNullOrWhiteSpace($desktopStartupResult.parsed.error)) "Packaged desktop tool startup smoke failed: $($desktopStartupResult.parsed.error)" $desktopStartupResult.uiOutputPath
+    $caseResults.Add($desktopStartupResult)
+}
 
 $successStates = @($contract.healthCheck.successStates)
 $wrapperLog = [string] $contract.installerWrapper.log
