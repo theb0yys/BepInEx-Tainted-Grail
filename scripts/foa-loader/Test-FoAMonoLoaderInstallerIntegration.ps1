@@ -106,6 +106,18 @@ function Assert-Finding {
     Assert-True ($null -ne $match) "Case '$CaseName' did not report expected finding code=$Code stage=$Stage."
 }
 
+function Set-ZoneIdentifier {
+    param([string] $Path)
+
+    Set-Content -LiteralPath $Path -Stream Zone.Identifier -Value "[ZoneTransfer]`nZoneId=3"
+}
+
+function Test-ZoneIdentifier {
+    param([string] $Path)
+
+    $null -ne (Get-Item -LiteralPath $Path -Stream Zone.Identifier -ErrorAction SilentlyContinue)
+}
+
 function Run-IntegrationCase {
     param(
         [string] $Name,
@@ -148,6 +160,8 @@ Assert-True (@($contract.healthCheck.arguments) -contains 'Test-FoAMonoLoaderDep
 Assert-True (@($contract.installerWrapper.checkArguments) -contains 'Invoke-FoAMonoLoaderInstaller.ps1') 'Vortex contract must expose the installer wrapper.'
 Assert-True (@($contract.installerWrapper.repairArguments) -contains 'Repair') 'Vortex contract must expose repair mode.'
 Assert-True (@($contract.installerWrapper.deployArguments) -contains 'Deploy') 'Vortex contract must expose deploy mode.'
+Assert-True (@($contract.installerWrapper.unblockArguments) -contains 'Unblock') 'Vortex contract must expose unblock mode.'
+Assert-True ($contract.desktopTool.executable -eq 'FoALoader.Tools.exe') 'Vortex contract must expose the desktop repair/validation executable.'
 
 $baseline = Invoke-DeploymentHealth $PackageRoot
 Assert-True ($baseline.status -eq 'PASS') "Baseline deployment health expected PASS, got '$($baseline.status)'."
@@ -183,6 +197,26 @@ $repairResult = Invoke-InstallerWrapper $repairRoot 'Repair'
 Assert-True ($repairResult.status -eq 'PASS') "Wrapper Repair expected PASS after copying manifest-attested files, got '$($repairResult.status)'."
 Assert-True ($repairResult.healthState -eq 'DEPLOYED_VERIFIED') "Wrapper Repair expected DEPLOYED_VERIFIED, got '$($repairResult.healthState)'."
 Assert-True (@($repairResult.actions | Where-Object { $_.path -eq 'winhttp.dll' -and $_.copied }).Count -eq 1) 'Wrapper Repair must copy mismatched winhttp.dll from package source.'
+
+$unblockRoot = Reset-CaseDeployment 'wrapper-unblock-zone-identifier'
+$blockedPath = Join-Path $unblockRoot 'BepInEx\plugins\.foa-loader-keep'
+Set-ZoneIdentifier $blockedPath
+$zoneBefore = Invoke-DeploymentHealth $unblockRoot
+Assert-True ($zoneBefore.status -eq 'WARN') "Zone.Identifier baseline expected WARN, got '$($zoneBefore.status)'."
+Assert-True (@($zoneBefore.findings | Where-Object { $_.code -eq 'PKG-001' -and $_.stage -eq 'package-zone' }).Count -eq 1) 'Zone.Identifier baseline must report package-zone warning.'
+$unblockResult = Invoke-InstallerWrapper $unblockRoot 'Unblock'
+Assert-True ($unblockResult.status -eq 'PASS') "Wrapper Unblock expected PASS after clearing Zone.Identifier, got '$($unblockResult.status)'."
+Assert-True ($unblockResult.healthState -eq 'DEPLOYED_VERIFIED') "Wrapper Unblock expected DEPLOYED_VERIFIED, got '$($unblockResult.healthState)'."
+Assert-True (@($unblockResult.actions | Where-Object { $_.action -eq 'unblocked' -and $_.path -eq 'BepInEx/plugins/.foa-loader-keep' }).Count -eq 1) 'Wrapper Unblock must report the unblocked file.'
+Assert-True (-not (Test-ZoneIdentifier $blockedPath)) 'Wrapper Unblock must remove Zone.Identifier.'
+
+$repairZoneRoot = Reset-CaseDeployment 'wrapper-repair-zone-identifier'
+$repairBlockedPath = Join-Path $repairZoneRoot 'BepInEx\plugins\.foa-loader-keep'
+Set-ZoneIdentifier $repairBlockedPath
+$repairZoneResult = Invoke-InstallerWrapper $repairZoneRoot 'Repair'
+Assert-True ($repairZoneResult.status -eq 'PASS') "Wrapper Repair expected PASS after clearing Zone.Identifier, got '$($repairZoneResult.status)'."
+Assert-True (@($repairZoneResult.actions | Where-Object { $_.action -eq 'unblocked' -and $_.path -eq 'BepInEx/plugins/.foa-loader-keep' }).Count -eq 1) 'Wrapper Repair must clear Zone.Identifier as part of repair.'
+Assert-True (-not (Test-ZoneIdentifier $repairBlockedPath)) 'Wrapper Repair must remove Zone.Identifier.'
 
 $redeployRoot = Reset-CaseDeployment 'wrapper-deploy-missing-manifest'
 Remove-Item -LiteralPath (Join-Path $redeployRoot 'FoALoader.manifest.json') -Force

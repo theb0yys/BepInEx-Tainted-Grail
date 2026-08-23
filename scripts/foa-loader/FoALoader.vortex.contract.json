@@ -1,7 +1,7 @@
 {
   "schemaVersion": "foa-loader-vortex-contract-v1",
   "package": "FoA Mono Loader",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "targetGame": "Tainted Grail: The Fall of Avalon",
   "targetRuntime": "Windows x64 Unity Mono",
   "manifest": "FoALoader.manifest.json",
@@ -76,14 +76,43 @@
       "-AsJson",
       "-NoThrow"
     ],
+    "unblockArguments": [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "Invoke-FoAMonoLoaderInstaller.ps1",
+      "-DeploymentRoot",
+      "{gameRoot}",
+      "-PackageRoot",
+      "{packageRoot}",
+      "-Mode",
+      "Unblock",
+      "-AsJson",
+      "-NoThrow"
+    ],
     "log": "FoALoader.installer.log"
+  },
+  "desktopTool": {
+    "executable": "FoALoader.Tools.exe",
+    "targetFramework": "net8.0-windows",
+    "runtime": "Microsoft.WindowsDesktop.App 8.x",
+    "modes": [
+      "Check",
+      "Repair",
+      "Deploy",
+      "Unblock",
+      "VerifyPackage"
+    ],
+    "uiAssetRoot": "FoALoader.Tools.assets/DarkFantasy"
   },
   "requiredSignals": [
     "manifest-hash-match",
     "winhttp-x64",
     "native-doorstop-diagnostics-enabled",
     "doorstop-config-valid",
-    "package-file-attestation"
+    "package-file-attestation",
+    "zone-identifier-removal"
   ],
   "disallowedSignals": [
     "BepInEx-directory-presence"

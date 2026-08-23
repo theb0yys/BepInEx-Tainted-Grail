@@ -5,7 +5,7 @@ param(
 
     [string] $PackageRoot,
 
-    [ValidateSet('Check', 'Repair', 'Deploy')]
+    [ValidateSet('Check', 'Repair', 'Deploy', 'Unblock')]
     [string] $Mode = 'Check',
 
     [string] $HealthScriptPath,
@@ -187,6 +187,36 @@ function Copy-ManifestFiles {
     $actions.ToArray()
 }
 
+function Clear-ZoneIdentifierStreams {
+    param([string] $Root)
+
+    $actions = New-Object System.Collections.Generic.List[object]
+    try {
+        $streams = Get-ChildItem -LiteralPath $Root -Recurse -File |
+            ForEach-Object {
+                Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue
+            }
+
+        foreach ($stream in @($streams)) {
+            if ($null -eq $stream) {
+                continue
+            }
+
+            $relativePath = $stream.FileName.Substring($Root.Length).TrimStart([char[]] @('\', '/')).Replace('\', '/')
+            Remove-Item -LiteralPath $stream.FileName -Stream Zone.Identifier -Force
+            $actions.Add([pscustomobject]@{
+                action = 'unblocked'
+                path = $relativePath
+                copied = $false
+            })
+        }
+    } catch {
+        throw "Zone.Identifier removal failed: $($_.Exception.Message)"
+    }
+
+    $actions.ToArray()
+}
+
 if ([string]::IsNullOrWhiteSpace($PackageRoot)) {
     $PackageRoot = $PSScriptRoot
 }
@@ -232,14 +262,27 @@ $actions = @()
 $before = Invoke-DeploymentHealth $deployment $healthScript
 Write-InstallerLog $deployment "mode=$Mode beforeStatus=$($before.status) beforeHealthState=$($before.healthState)" | Out-Null
 
-if ($Mode -ne 'Check') {
+if ($Mode -eq 'Repair' -or $Mode -eq 'Deploy') {
     try {
         $manifest = Read-PackageManifest $package
-        $actions = Copy-ManifestFiles -SourceRoot $package -TargetRoot $deployment -Manifest $manifest -OnlyWhenMissingOrMismatched:($Mode -eq 'Repair')
+        $actions = @(Copy-ManifestFiles -SourceRoot $package -TargetRoot $deployment -Manifest $manifest -OnlyWhenMissingOrMismatched:($Mode -eq 'Repair'))
         Write-InstallerLog $deployment "mode=$Mode copied=$(@($actions | Where-Object { $_.copied }).Count) source=$package" | Out-Null
     } catch {
         $findings.Add((New-InstallerFinding 'PKG-001' 'installer-repair' 'Error' "Repair/redeploy failed: $($_.Exception.Message)" $package))
         Write-InstallerLog $deployment "mode=$Mode repairError=$($_.Exception.Message)" | Out-Null
+    }
+}
+
+if ($Mode -eq 'Repair' -or $Mode -eq 'Deploy' -or $Mode -eq 'Unblock') {
+    try {
+        $unblockActions = @(Clear-ZoneIdentifierStreams $deployment)
+        if ($unblockActions.Count -gt 0) {
+            $actions = @($actions) + $unblockActions
+        }
+        Write-InstallerLog $deployment "mode=$Mode unblocked=$($unblockActions.Count)" | Out-Null
+    } catch {
+        $findings.Add((New-InstallerFinding 'PKG-001' 'package-zone' 'Error' $_.Exception.Message $deployment))
+        Write-InstallerLog $deployment "mode=$Mode unblockError=$($_.Exception.Message)" | Out-Null
     }
 }
 

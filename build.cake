@@ -7,12 +7,13 @@
 const string DOORSTOP_VER = "4.5.0";
 const string DOORSTOP_WIN_FLAVOR = "verbose";
 const string FOA_LOADER_PACKAGE = "FoA Mono Loader";
-const string FOA_LOADER_VERSION = "1.0.0";
+const string FOA_LOADER_VERSION = "1.1.0";
 
 var target = Argument("target", "Build");
 var isBleedingEdge = Argument("bleeding_edge", false);
 var buildId = Argument("build_id", 0);
 var lastBuildCommit = Argument("last_build_commit", "");
+var foaUiAssetRoot = Argument("foa_ui_assets", @"D:\downlods\Development folder\development assets\Assets\asset storage\USER INTERFACE\Dark Fantasy UI asset\PNG");
 
 var buildVersion = "";
 var currentCommit = RunGit("rev-parse HEAD");
@@ -41,6 +42,23 @@ string Sha256File(string fullPath)
 string RelativeManifestPath(string root, string fullPath)
 {
     return fullPath.Substring(root.Length).TrimStart(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar).Replace('\\', '/');
+}
+
+void RemoveZoneIdentifier(string fullPath)
+{
+    if(!IsRunningOnWindows())
+        return;
+
+    var zonePath = fullPath + ":Zone.Identifier";
+    try
+    {
+        if(System.IO.File.Exists(zonePath))
+            System.IO.File.Delete(zonePath);
+    }
+    catch(Exception ex)
+    {
+        Warning($"Could not remove Zone.Identifier from {fullPath}: {ex.Message}");
+    }
 }
 
 void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
@@ -124,6 +142,46 @@ void WritePackageHashAttestation(FilePath artifactPath)
         System.Text.Encoding.UTF8);
 }
 
+void CopyFoaToolAssets(DirectoryPath distArchDir)
+{
+    if(string.IsNullOrWhiteSpace(foaUiAssetRoot) || !System.IO.Directory.Exists(foaUiAssetRoot))
+    {
+        Warning($"FoA Loader Tools UI asset root not found; desktop tool will use fallback styling: {foaUiAssetRoot}");
+        return;
+    }
+
+    var targetDir = distArchDir + Directory("FoALoader.Tools.assets") + Directory("DarkFantasy");
+    CreateDirectory(targetDir);
+
+    var assetMap = new Dictionary<string, string>
+    {
+        ["1080p/panels & dialogs/panel.png"] = "panel.png",
+        ["1080p/panels & dialogs/banner.png"] = "banner.png",
+        ["1080p/Inputs/Btn.png"] = "Btn.png",
+        ["1080p/Inputs/Btn - Hovered.png"] = "Btn - Hovered.png",
+        ["1080p/icons/icon - check.png"] = "icon - check.png",
+        ["1080p/icons/icon - notification.png"] = "icon - notification.png"
+    };
+
+    foreach(var entry in assetMap)
+    {
+        var sourcePath = System.IO.Path.Combine(foaUiAssetRoot, entry.Key.Replace('/', System.IO.Path.DirectorySeparatorChar));
+        if(System.IO.File.Exists(sourcePath))
+        {
+            var targetPath = MakeAbsolute(targetDir + File(entry.Value)).FullPath;
+            CopyFile(File(sourcePath), File(targetPath));
+            RemoveZoneIdentifier(targetPath);
+        }
+        else
+            Warning($"FoA Loader Tools UI asset not found: {sourcePath}");
+    }
+
+    System.IO.File.WriteAllText(
+        System.IO.Path.Combine(MakeAbsolute(targetDir).FullPath, "NOTICE.txt"),
+        "Dark Fantasy UI asset pack by UltraKnight. Included for FoA Mono Loader desktop tooling at package-build time.\r\n",
+        System.Text.Encoding.UTF8);
+}
+
 Task("Cleanup")
     .Does(() =>
 {
@@ -182,6 +240,18 @@ Task("Build")
 
     settings.OutputDirectory = "./bin/patcher/";
     DotNetPublish("./BepInEx.Patcher/BepInEx.Patcher.csproj", settings);
+
+    var toolSettings = new DotNetPublishSettings
+    {
+        Configuration = "Release",
+        OutputDirectory = "./bin/foa-tools/",
+        MSBuildSettings = new DotNetMSBuildSettings()
+            .WithProperty("PublishSingleFile", "true")
+            .WithProperty("SelfContained", "false")
+            .WithProperty("RuntimeIdentifier", "win-x64")
+            .WithProperty("DebugType", "none")
+    };
+    DotNetPublish("./FoALoader.Tools/FoALoader.Tools.csproj", toolSettings);
 })
 .Finally(() => 
 {
@@ -262,6 +332,10 @@ Task("MakeDist")
             CopyFileToDirectory(File("./scripts/foa-loader/Invoke-FoAMonoLoaderInstaller.ps1"), distArchDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Test-FoAMonoLoaderDeployment.ps1"), distArchDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Verify-FoAMonoLoaderPackage.ps1"), distArchDir);
+            CopyFileToDirectory(File("./bin/foa-tools/FoALoader.Tools.exe"), distArchDir);
+            CopyFiles("./bin/foa-tools/*.json", distArchDir);
+            CopyFiles("./bin/foa-tools/*.dll", distArchDir);
+            CopyFoaToolAssets(distArchDir);
         }
         FileWriteText(distArchDir + File("changelog.txt"), changelog);
         if(os == "win" && arch == "x64")

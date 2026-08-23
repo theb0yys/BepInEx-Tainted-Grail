@@ -204,6 +204,18 @@ function Assert-ArchiveContainsDeploymentDirectories {
     }
 }
 
+function Set-ZoneIdentifier {
+    param([string] $Path)
+
+    Set-Content -LiteralPath $Path -Stream Zone.Identifier -Value "[ZoneTransfer]`nZoneId=3"
+}
+
+function Test-ZoneIdentifier {
+    param([string] $Path)
+
+    $null -ne (Get-Item -LiteralPath $Path -Stream Zone.Identifier -ErrorAction SilentlyContinue)
+}
+
 function Assert-ReleaseProvenance {
     param(
         [object] $Manifest,
@@ -364,6 +376,10 @@ Assert-Gate ($contract.installerWrapper.command -eq 'powershell') 'Packaged inst
 Assert-Gate (@($contract.installerWrapper.checkArguments) -contains 'Invoke-FoAMonoLoaderInstaller.ps1') 'Packaged check path must invoke the installer wrapper.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.repairArguments) -contains 'Repair') 'Packaged repair path must expose Repair mode.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.deployArguments) -contains 'Deploy') 'Packaged deploy path must expose Deploy mode.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.installerWrapper.unblockArguments) -contains 'Unblock') 'Packaged unblock path must expose Unblock mode.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.desktopTool.executable -eq 'FoALoader.Tools.exe') 'Packaged contract must expose FoALoader.Tools.exe.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.desktopTool.targetFramework -eq 'net8.0-windows') 'Packaged desktop tool must target net8.0-windows.' 'FoALoader.vortex.contract.json'
+Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.exe') -PathType Leaf) 'Packaged desktop repair/validation executable is missing.' 'FoALoader.Tools.exe'
 
 $successStates = @($contract.healthCheck.successStates)
 $wrapperLog = [string] $contract.installerWrapper.log
@@ -384,6 +400,19 @@ Assert-Gate ($successStates -contains $checkResult.parsed.healthState) "Installe
 Assert-Gate (@($checkResult.parsed.findings).Count -eq 0) 'Installer Check reported findings for a clean deployment.' $checkResult.uiOutputPath
 Assert-Gate (Test-Path -LiteralPath $checkResult.installerLogPath -PathType Leaf) 'Installer Check did not write FoALoader.installer.log.' $checkResult.installerLogPath
 $caseResults.Add($checkResult)
+
+$unblockRoot = New-DeploymentFromPackage 'contract-unblock-zone-identifier'
+$blockedPath = Join-Path $unblockRoot 'BepInEx\plugins\.foa-loader-keep'
+Set-ZoneIdentifier $blockedPath
+Assert-Gate (Test-ZoneIdentifier $blockedPath) 'Release gate could not create a Zone.Identifier negative-control stream.' $blockedPath
+$unblockResult = Invoke-ContractCommand 'contract-unblock-zone-identifier' $contract.installerWrapper.command $contract.installerWrapper.unblockArguments $unblockRoot $wrapperLog
+Assert-Gate ($unblockResult.exitCode -eq 0) "Installer Unblock exited with code $($unblockResult.exitCode)." $unblockResult.uiOutputPath
+Assert-Gate ($unblockResult.parsed.before.status -eq 'WARN') "Installer Unblock expected warning before-state, got '$($unblockResult.parsed.before.status)'." $unblockResult.uiOutputPath
+Assert-Gate ($unblockResult.parsed.status -eq 'PASS') "Installer Unblock expected PASS, got '$($unblockResult.parsed.status)'." $unblockResult.uiOutputPath
+Assert-Gate ($unblockResult.parsed.after.status -eq 'PASS') "Installer Unblock expected PASS after-state, got '$($unblockResult.parsed.after.status)'." $unblockResult.uiOutputPath
+Assert-Gate (@($unblockResult.parsed.actions | Where-Object { $_.action -eq 'unblocked' -and $_.path -eq 'BepInEx/plugins/.foa-loader-keep' }).Count -eq 1) 'Installer Unblock did not report the unblocked file.' $unblockResult.uiOutputPath
+Assert-Gate (-not (Test-ZoneIdentifier $blockedPath)) 'Installer Unblock did not remove Zone.Identifier.' $blockedPath
+$caseResults.Add($unblockResult)
 
 $repairRoot = New-DeploymentFromPackage 'contract-repair-winhttp-mismatch'
 $winhttpPath = Join-Path $repairRoot 'winhttp.dll'
