@@ -7,7 +7,7 @@
 const string DOORSTOP_VER = "4.5.0";
 const string DOORSTOP_WIN_FLAVOR = "verbose";
 const string FOA_LOADER_PACKAGE = "FoA Mono Loader";
-const string FOA_LOADER_VERSION = "1.5.0";
+const string FOA_LOADER_VERSION = "1.6.0";
 
 var target = Argument("target", "Build");
 var isBleedingEdge = Argument("bleeding_edge", false);
@@ -108,6 +108,8 @@ void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
                 ["diagnosticsSummaryPath"] = "FoALoader\\reports\\diagnostics\\FoALoaderDiagnostics_latest.txt",
                 ["supportBundleRoot"] = "FoALoader\\support-bundles",
                 ["supportBundleReportCollection"] = true,
+                ["desktopReportViewer"] = "latest diagnostics summary, plugin inventory, package health",
+                ["desktopCopySupportBundlePath"] = true,
                 ["pluginInventory"] = "Test-FoAMonoLoaderPlugins.ps1",
                 ["supportBundle"] = "New-FoAMonoLoaderSupportBundle.ps1",
                 ["diagnostics"] = "Invoke-FoAMonoLoaderDiagnostics.ps1",

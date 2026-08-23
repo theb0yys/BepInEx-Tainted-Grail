@@ -476,6 +476,8 @@ Assert-Gate ($contract.schemaVersion -eq 'foa-loader-vortex-contract-v1') 'Packa
 Assert-ReleaseProvenance $manifest $contract $ArtifactPath
 Assert-Gate (@($contract.requiredSignals) -contains 'diagnostics-summary-text') 'Packaged contract must require diagnostics summary text output.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'report-folder-shortcuts') 'Packaged contract must require report/support folder shortcuts.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'in-app-report-viewer') 'Packaged contract must require in-app report viewer support.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'copy-support-bundle-path') 'Packaged contract must require copy support bundle path support.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.installerWrapper.command -eq 'powershell') 'Packaged installer wrapper command must be powershell.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.checkArguments) -contains 'Invoke-FoAMonoLoaderInstaller.ps1') 'Packaged check path must invoke the installer wrapper.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.repairArguments) -contains 'Repair') 'Packaged repair path must expose Repair mode.' 'FoALoader.vortex.contract.json'
@@ -503,6 +505,8 @@ Assert-Gate (@($contract.desktopTool.modes) -contains 'SupportBundle') 'Packaged
 Assert-Gate (@($contract.desktopTool.modes) -contains 'OpenLogs') 'Packaged desktop tool modes must include OpenLogs.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'OpenReports') 'Packaged desktop tool modes must include OpenReports.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'OpenSupportBundles') 'Packaged desktop tool modes must include OpenSupportBundles.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.desktopTool.modes) -contains 'RefreshReports') 'Packaged desktop tool modes must include RefreshReports.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.desktopTool.modes) -contains 'CopySupportBundlePath') 'Packaged desktop tool modes must include CopySupportBundlePath.' 'FoALoader.vortex.contract.json'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.exe') -PathType Leaf) 'Packaged desktop repair/validation executable is missing.' 'FoALoader.Tools.exe'
 Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.assets'))) 'Packaged desktop tool must not leave raw FoALoader.Tools.assets files beside the executable.' 'FoALoader.Tools.assets'
 

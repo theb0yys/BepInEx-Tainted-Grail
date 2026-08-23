@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Windows.Forms;
@@ -28,11 +29,16 @@ internal sealed class MainForm : Form
     private readonly Label _state = new();
     private readonly Label _summary = new();
     private readonly FindingsListView _findings = new();
+    private readonly ReportTabControl _reportTabs = new();
     private readonly RichTextBox _output = new();
+    private readonly RichTextBox _diagnosticsSummary = new();
+    private readonly RichTextBox _pluginInventory = new();
+    private readonly RichTextBox _packageHealth = new();
     private readonly List<FantasyButton> _actionButtons = new();
     private readonly UiAssets _assets;
     private readonly string _appRoot;
     private readonly Icon? _windowIcon;
+    private string? _lastSupportBundlePath;
     private Control? _initialFocus;
 
     public MainForm()
@@ -63,6 +69,7 @@ internal sealed class MainForm : Form
             _initialFocus?.Focus();
         };
         SetDefaultRoots();
+        RefreshReportViewer();
     }
 
     protected override void Dispose(bool disposing)
@@ -407,23 +414,91 @@ internal sealed class MainForm : Form
         var outputPanel = new FantasyPanel(_assets.Panel)
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(16),
+            Padding = new Padding(12),
             Margin = new Padding(0, 12, 0, 0)
         };
 
-        _output.Dock = DockStyle.Fill;
-        _output.Multiline = true;
-        _output.ReadOnly = true;
-        _output.WordWrap = false;
-        _output.DetectUrls = false;
-        _output.ScrollBars = RichTextBoxScrollBars.Vertical;
-        _output.BorderStyle = BorderStyle.None;
-        _output.BackColor = Theme.PanelInner;
-        _output.ForeColor = Theme.Text;
-        _output.Font = new Font("Consolas", 9.25f, FontStyle.Regular);
-        outputPanel.Controls.Add(_output);
+        var viewerGrid = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent
+        };
+        viewerGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        viewerGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        outputPanel.Controls.Add(viewerGrid);
+
+        var toolbar = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 1,
+            BackColor = Color.Transparent
+        };
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 190));
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 230));
+        viewerGrid.Controls.Add(toolbar, 0, 0);
+
+        var title = new Label
+        {
+            Text = "Reports",
+            Dock = DockStyle.Fill,
+            ForeColor = Theme.Gold,
+            Font = PathLabelFont(),
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = false
+        };
+        toolbar.Controls.Add(title, 0, 0);
+
+        var refreshButton = ActionButton("Refresh Reports", () =>
+        {
+            RefreshReportViewer();
+            return Task.CompletedTask;
+        }, compact: true);
+        refreshButton.Margin = new Padding(6, 6, 6, 6);
+        toolbar.Controls.Add(refreshButton, 1, 0);
+
+        var copyButton = ActionButton("Copy Bundle Path", CopySupportBundlePath, compact: true);
+        copyButton.Margin = new Padding(6, 6, 0, 6);
+        toolbar.Controls.Add(copyButton, 2, 0);
+
+        _reportTabs.Dock = DockStyle.Fill;
+        _reportTabs.Controls.Add(CreateReportPage("Command Output", _output));
+        _reportTabs.Controls.Add(CreateReportPage("Diagnostics Summary", _diagnosticsSummary));
+        _reportTabs.Controls.Add(CreateReportPage("Plugin Inventory", _pluginInventory));
+        _reportTabs.Controls.Add(CreateReportPage("Package Health", _packageHealth));
+        viewerGrid.Controls.Add(_reportTabs, 0, 1);
 
         return outputPanel;
+    }
+
+    private static TabPage CreateReportPage(string title, RichTextBox textBox)
+    {
+        var page = new TabPage(title)
+        {
+            BackColor = Theme.PanelInner,
+            ForeColor = Theme.Text,
+            Padding = new Padding(8)
+        };
+        ConfigureReportBox(textBox);
+        page.Controls.Add(textBox);
+        return page;
+    }
+
+    private static void ConfigureReportBox(RichTextBox textBox)
+    {
+        textBox.Dock = DockStyle.Fill;
+        textBox.Multiline = true;
+        textBox.ReadOnly = true;
+        textBox.WordWrap = false;
+        textBox.DetectUrls = false;
+        textBox.ScrollBars = RichTextBoxScrollBars.Vertical;
+        textBox.BorderStyle = BorderStyle.None;
+        textBox.BackColor = Theme.PanelInner;
+        textBox.ForeColor = Theme.Text;
+        textBox.Font = new Font("Consolas", 9.25f, FontStyle.Regular);
     }
 
     private void AddPathRow(TableLayoutPanel grid, int row, string labelText, TextBox textBox, Action browse)
@@ -652,6 +727,31 @@ internal sealed class MainForm : Form
         });
     }
 
+    private Task CopySupportBundlePath()
+    {
+        try
+        {
+            var bundlePath = ResolveLatestSupportBundlePath();
+            if (string.IsNullOrWhiteSpace(bundlePath))
+            {
+                SetResult("WARN", "COPY_BUNDLE_PATH", "No support bundle found. Run Full Diagnostics or Support Bundle first.", Array.Empty<Finding>(), string.Empty);
+                RefreshReportViewer();
+                return Task.CompletedTask;
+            }
+
+            Clipboard.SetText(bundlePath);
+            _lastSupportBundlePath = bundlePath;
+            SetResult("PASS", "COPY_BUNDLE_PATH", $"Copied {bundlePath}", Array.Empty<Finding>(), bundlePath);
+            RefreshReportViewer();
+        }
+        catch (Exception ex)
+        {
+            SetResult("FAIL", "COPY_BUNDLE_PATH", ex.Message, Array.Empty<Finding>(), ex.ToString());
+        }
+
+        return Task.CompletedTask;
+    }
+
     private Task OpenLogFolder()
     {
         return OpenDeploymentFolder("Open Logs", "FoALoader", "logs");
@@ -687,6 +787,7 @@ internal sealed class MainForm : Form
                 UseShellExecute = true
             });
             SetResult("PASS", action.ToUpperInvariant().Replace(' ', '_'), $"Opened {targetRoot}.", Array.Empty<Finding>(), string.Empty);
+            RefreshReportViewer();
         }
         catch (Exception ex)
         {
@@ -716,7 +817,11 @@ internal sealed class MainForm : Form
                 ? result.Output
                 : result.Output + Environment.NewLine + result.Error;
 
+            if (parsed is not null)
+                RememberSupportBundle(parsed);
+
             SetResult(status, health, summary, parsed?.Findings ?? Array.Empty<Finding>(), output);
+            RefreshReportViewer(parsed);
         }
         catch (Exception ex)
         {
@@ -764,6 +869,249 @@ internal sealed class MainForm : Form
             };
             _findings.Items.Add(item);
         }
+    }
+
+    private void RefreshReportViewer(ToolJson? parsed = null)
+    {
+        if (parsed is not null)
+            RememberSupportBundle(parsed);
+
+        var root = _deploymentRoot.Text.Trim();
+        if (!Directory.Exists(root))
+        {
+            var message = $"Deployment folder not found: {root}";
+            _diagnosticsSummary.Text = message;
+            _pluginInventory.Text = message;
+            _packageHealth.Text = message;
+            return;
+        }
+
+        _diagnosticsSummary.Text = ReadTextFileOrMessage(
+            Path.Combine(root, "FoALoader", "reports", "diagnostics", "FoALoaderDiagnostics_latest.txt"),
+            "No latest diagnostics summary found. Run Full Diagnostics first.");
+        _pluginInventory.Text = BuildPluginInventoryReport(root);
+        _packageHealth.Text = BuildPackageHealthReport(root);
+    }
+
+    private void RememberSupportBundle(ToolJson parsed)
+    {
+        var bundlePath = parsed.SupportBundlePath ?? parsed.BundlePath;
+        if (!string.IsNullOrWhiteSpace(bundlePath))
+            _lastSupportBundlePath = bundlePath;
+    }
+
+    private string? ResolveLatestSupportBundlePath()
+    {
+        if (!string.IsNullOrWhiteSpace(_lastSupportBundlePath) && File.Exists(_lastSupportBundlePath))
+            return _lastSupportBundlePath;
+
+        var root = _deploymentRoot.Text.Trim();
+        if (!Directory.Exists(root))
+            return null;
+
+        var diagnosticsJson = ReadJsonObject(Path.Combine(root, "FoALoader", "reports", "diagnostics", "FoALoaderDiagnostics_latest.json"));
+        var diagnosticsBundlePath = diagnosticsJson is null ? null : ReadJsonString(diagnosticsJson, "supportBundlePath");
+        if (!string.IsNullOrWhiteSpace(diagnosticsBundlePath) && File.Exists(diagnosticsBundlePath))
+            return diagnosticsBundlePath;
+
+        var supportRoot = Path.Combine(root, "FoALoader", "support-bundles");
+        if (!Directory.Exists(supportRoot))
+            return null;
+
+        return Directory.GetFiles(supportRoot, "FoALoaderSupport_*.zip", SearchOption.TopDirectoryOnly)
+            .Select(path => new FileInfo(path))
+            .OrderByDescending(file => file.LastWriteTimeUtc)
+            .FirstOrDefault()
+            ?.FullName;
+    }
+
+    private static string ReadTextFileOrMessage(string path, string message)
+    {
+        try
+        {
+            return File.Exists(path) ? File.ReadAllText(path) : message;
+        }
+        catch (Exception ex)
+        {
+            return $"Could not read {path}{Environment.NewLine}{ex.Message}";
+        }
+    }
+
+    private static string BuildPluginInventoryReport(string root)
+    {
+        var reportPath = Path.Combine(root, "FoALoader", "reports", "plugin-inventory", "FoALoaderPluginInventory_latest.json");
+        var report = ReadJsonObject(reportPath);
+        if (report is null)
+            return "No latest plugin inventory report found. Run Plugin Inventory or Full Diagnostics first.";
+
+        var builder = new StringBuilder();
+        builder.AppendLine("FoA Mono Loader Plugin Inventory");
+        builder.AppendLine();
+        builder.AppendLine($"Status: {ReadJsonString(report, "status")}");
+        builder.AppendLine($"State: {ReadJsonString(report, "pluginState")}");
+        builder.AppendLine($"Checked UTC: {ReadJsonString(report, "checkedAtUtc")}");
+        builder.AppendLine($"Plugin count: {ReadJsonString(report, "pluginCount")}");
+        builder.AppendLine($"Plugin root: {ReadJsonString(report, "pluginRoot")}");
+        builder.AppendLine($"JSON report: {ReadJsonString(report, "jsonReportPath")}");
+        builder.AppendLine($"CSV report: {ReadJsonString(report, "csvReportPath")}");
+        AppendFindings(builder, report);
+
+        builder.AppendLine();
+        builder.AppendLine("Plugins:");
+        var plugins = report["plugins"] as JsonArray;
+        if (plugins is null || plugins.Count == 0)
+        {
+            builder.AppendLine("- None");
+        }
+        else
+        {
+            foreach (var item in plugins.OfType<JsonObject>())
+            {
+                builder.AppendLine($"- {ReadJsonString(item, "path")}");
+                builder.AppendLine($"  Assembly: {ReadJsonString(item, "assemblyName")} {ReadJsonString(item, "assemblyVersion")}");
+                builder.AppendLine($"  GUIDs: {ReadJsonArray(item, "pluginGuids")}");
+                builder.AppendLine($"  Missing references: {ReadJsonArray(item, "missingReferences")}");
+                builder.AppendLine($"  Zone blocked: {ReadJsonString(item, "zoneIdentifierBlocked")}");
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private string BuildPackageHealthReport(string root)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine("FoA Mono Loader Package Health");
+        builder.AppendLine();
+        builder.AppendLine($"Deployment root: {root}");
+
+        var manifestPath = Path.Combine(root, "FoALoader.manifest.json");
+        var manifest = ReadJsonObject(manifestPath);
+        if (manifest is null)
+        {
+            builder.AppendLine("Manifest: Missing or unreadable");
+        }
+        else
+        {
+            builder.AppendLine("Manifest: Present");
+            builder.AppendLine($"Package: {ReadJsonString(manifest, "package")}");
+            builder.AppendLine($"Version: {ReadJsonString(manifest, "version")}");
+            builder.AppendLine($"Source commit: {ReadJsonString(manifest, "sourceCommit")}");
+            if (manifest["components"] is JsonObject components)
+            {
+                builder.AppendLine($"BepInEx: {ReadJsonString(components, "BepInEx")}");
+                builder.AppendLine($"UnityDoorstop: {ReadJsonString(components, "UnityDoorstop")}");
+                builder.AppendLine($"Doorstop flavor: {ReadJsonString(components, "UnityDoorstopWindowsFlavor")}");
+                builder.AppendLine($"Diagnostics summary: {ReadJsonString(components, "diagnosticsSummaryPath")}");
+            }
+        }
+
+        var diagnosticsPath = Path.Combine(root, "FoALoader", "reports", "diagnostics", "FoALoaderDiagnostics_latest.json");
+        var diagnostics = ReadJsonObject(diagnosticsPath);
+        builder.AppendLine();
+        if (diagnostics is null)
+        {
+            builder.AppendLine("Latest diagnostics: None");
+            builder.AppendLine("Run Full Diagnostics to populate package health details.");
+        }
+        else
+        {
+            builder.AppendLine("Latest diagnostics:");
+            builder.AppendLine($"Status: {ReadJsonString(diagnostics, "status")}");
+            builder.AppendLine($"State: {ReadJsonString(diagnostics, "diagnosticsState")}");
+            builder.AppendLine($"Checked UTC: {ReadJsonString(diagnostics, "checkedAtUtc")}");
+            builder.AppendLine($"Diagnostics JSON: {ReadJsonString(diagnostics, "latestReportPath")}");
+            builder.AppendLine($"Diagnostics summary: {ReadJsonString(diagnostics, "latestSummaryTextPath")}");
+            builder.AppendLine($"Support bundle: {ReadJsonString(diagnostics, "supportBundlePath")}");
+
+            builder.AppendLine();
+            builder.AppendLine("Components:");
+            var components = diagnostics["components"] as JsonArray;
+            if (components is null || components.Count == 0)
+            {
+                builder.AppendLine("- None");
+            }
+            else
+            {
+                foreach (var component in components.OfType<JsonObject>())
+                    builder.AppendLine($"- {ReadJsonString(component, "name")}: {ReadJsonString(component, "status")} / {ReadJsonString(component, "state")}");
+            }
+
+            AppendFindings(builder, diagnostics);
+        }
+
+        var latestBundle = ResolveLatestSupportBundlePath();
+        builder.AppendLine();
+        builder.AppendLine($"Latest support bundle: {FormatReportValue(latestBundle)}");
+
+        return builder.ToString();
+    }
+
+    private static JsonObject? ReadJsonObject(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+                return null;
+
+            return JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void AppendFindings(StringBuilder builder, JsonObject report)
+    {
+        builder.AppendLine();
+        builder.AppendLine("Findings:");
+        var findings = report["findings"] as JsonArray;
+        if (findings is null || findings.Count == 0)
+        {
+            builder.AppendLine("- None");
+            return;
+        }
+
+        foreach (var item in findings.OfType<JsonObject>())
+        {
+            builder.AppendLine($"- [{ReadJsonString(item, "severity")}] {ReadJsonString(item, "code")} {ReadJsonString(item, "stage")} {ReadJsonString(item, "path")} - {ReadJsonString(item, "message")}");
+        }
+    }
+
+    private static string ReadJsonString(JsonObject obj, string name)
+    {
+        return FormatReportValue(obj[name]);
+    }
+
+    private static string ReadJsonArray(JsonObject obj, string name)
+    {
+        return obj[name] is JsonArray array && array.Count > 0
+            ? string.Join(", ", array.Select(FormatReportValue))
+            : "None";
+    }
+
+    private static string FormatReportValue(object? value)
+    {
+        if (value is null)
+            return "None";
+
+        if (value is JsonValue jsonValue)
+        {
+            if (jsonValue.TryGetValue<string>(out var stringValue))
+                return string.IsNullOrWhiteSpace(stringValue) ? "None" : stringValue;
+
+            if (jsonValue.TryGetValue<bool>(out var boolValue))
+                return boolValue ? "True" : "False";
+
+            return jsonValue.ToJsonString(new JsonSerializerOptions { WriteIndented = false });
+        }
+
+        if (value is JsonNode jsonNode)
+            return jsonNode.ToJsonString(new JsonSerializerOptions { WriteIndented = false });
+
+        var text = value.ToString();
+        return string.IsNullOrWhiteSpace(text) ? "None" : text;
     }
 
     private void ResizeFindingsColumns()
@@ -1143,6 +1491,49 @@ internal sealed class FindingsListView : ListView
             textBounds,
             selected ? Theme.Text : e.Item.ForeColor,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+}
+
+internal sealed class ReportTabControl : TabControl
+{
+    public ReportTabControl()
+    {
+        Dock = DockStyle.Fill;
+        DrawMode = TabDrawMode.OwnerDrawFixed;
+        ItemSize = new Size(176, 30);
+        SizeMode = TabSizeMode.Fixed;
+        BackColor = Theme.PanelInner;
+        DoubleBuffered = true;
+    }
+
+    protected override void OnControlAdded(ControlEventArgs e)
+    {
+        base.OnControlAdded(e);
+        if (e.Control is TabPage page)
+        {
+            page.BackColor = Theme.PanelInner;
+            page.ForeColor = Theme.Text;
+        }
+    }
+
+    protected override void OnDrawItem(DrawItemEventArgs e)
+    {
+        var selected = e.Index == SelectedIndex;
+        var bounds = GetTabRect(e.Index);
+
+        using var background = new SolidBrush(selected ? Theme.PanelInner : Theme.Header);
+        e.Graphics.FillRectangle(background, bounds);
+
+        using var border = new Pen(selected ? Theme.Gold : Theme.HeaderBorder);
+        e.Graphics.DrawRectangle(border, Rectangle.Inflate(bounds, -1, -1));
+
+        TextRenderer.DrawText(
+            e.Graphics,
+            TabPages[e.Index].Text,
+            Font,
+            Rectangle.Inflate(bounds, -8, -2),
+            selected ? Theme.Gold : Theme.MutedText,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
 }
 

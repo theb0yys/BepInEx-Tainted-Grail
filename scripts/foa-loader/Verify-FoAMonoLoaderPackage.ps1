@@ -214,6 +214,12 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         if ($manifest.components.supportBundleReportCollection -ne $true) {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest supportBundleReportCollection=true.' 'FoALoader.manifest.json'))
         }
+        if ($manifest.components.desktopReportViewer -ne 'latest diagnostics summary, plugin inventory, package health') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest desktopReportViewer is '$($manifest.components.desktopReportViewer)', expected latest diagnostics summary, plugin inventory, package health." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.desktopCopySupportBundlePath -ne $true) {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest desktopCopySupportBundlePath=true.' 'FoALoader.manifest.json'))
+        }
         if ($manifest.components.pluginInventory -ne 'Test-FoAMonoLoaderPlugins.ps1') {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest pluginInventory is '$($manifest.components.pluginInventory)', expected Test-FoAMonoLoaderPlugins.ps1." 'FoALoader.manifest.json'))
         }

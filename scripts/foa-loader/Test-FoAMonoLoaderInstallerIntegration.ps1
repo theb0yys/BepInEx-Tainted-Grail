@@ -233,6 +233,8 @@ Assert-True (@($contract.requiredSignals) -contains 'diagnostics-summary-text') 
 Assert-True (@($contract.requiredSignals) -contains 'plugin-inventory') 'Vortex contract must require plugin inventory.'
 Assert-True (@($contract.requiredSignals) -contains 'plugin-inventory-report-files') 'Vortex contract must require plugin inventory report files.'
 Assert-True (@($contract.requiredSignals) -contains 'report-folder-shortcuts') 'Vortex contract must require report/support folder shortcuts.'
+Assert-True (@($contract.requiredSignals) -contains 'in-app-report-viewer') 'Vortex contract must require in-app report viewer support.'
+Assert-True (@($contract.requiredSignals) -contains 'copy-support-bundle-path') 'Vortex contract must require copy support bundle path support.'
 Assert-True (@($contract.requiredSignals) -contains 'support-bundle-redaction') 'Vortex contract must require support bundle redaction.'
 Assert-True (@($contract.healthCheck.failureStates) -contains 'NATIVE_BOOTSTRAP_REPORTED_ERROR') 'Vortex contract must expose native bootstrap errors as failure states.'
 Assert-True (@($contract.healthCheck.arguments) -contains 'Test-FoAMonoLoaderDeployment.ps1') 'Vortex contract must invoke the deployment health script.'
@@ -260,6 +262,8 @@ Assert-True (@($contract.desktopTool.modes) -contains 'SupportBundle') 'Vortex c
 Assert-True (@($contract.desktopTool.modes) -contains 'OpenLogs') 'Vortex contract desktop tool modes must include OpenLogs.'
 Assert-True (@($contract.desktopTool.modes) -contains 'OpenReports') 'Vortex contract desktop tool modes must include OpenReports.'
 Assert-True (@($contract.desktopTool.modes) -contains 'OpenSupportBundles') 'Vortex contract desktop tool modes must include OpenSupportBundles.'
+Assert-True (@($contract.desktopTool.modes) -contains 'RefreshReports') 'Vortex contract desktop tool modes must include RefreshReports.'
+Assert-True (@($contract.desktopTool.modes) -contains 'CopySupportBundlePath') 'Vortex contract desktop tool modes must include CopySupportBundlePath.'
 Assert-True ($contract.desktopTool.uiAssets.storage -eq 'embedded-resource') 'Vortex contract must state that desktop UI assets are embedded resources.'
 
 $baseline = Invoke-DeploymentHealth $PackageRoot
