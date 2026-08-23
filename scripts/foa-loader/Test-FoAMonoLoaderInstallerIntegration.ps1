@@ -30,9 +30,13 @@ if (-not $WorkRoot.StartsWith($binPrefix, [StringComparison]::OrdinalIgnoreCase)
 }
 
 $deploymentHealthPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderDeployment.ps1'
+$installerWrapperPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Invoke-FoAMonoLoaderInstaller.ps1'
 $contractPath = Join-Path $RepositoryRoot 'scripts\foa-loader\FoALoader.vortex.contract.json'
 if (-not (Test-Path -LiteralPath $deploymentHealthPath -PathType Leaf)) {
     throw "Deployment health script is missing: $deploymentHealthPath"
+}
+if (-not (Test-Path -LiteralPath $installerWrapperPath -PathType Leaf)) {
+    throw "Installer wrapper is missing: $installerWrapperPath"
 }
 if (-not (Test-Path -LiteralPath $contractPath -PathType Leaf)) {
     throw "Vortex contract is missing: $contractPath"
@@ -73,6 +77,17 @@ function Invoke-DeploymentHealth {
     param([string] $DeploymentRoot)
 
     $json = & $deploymentHealthPath -DeploymentRoot $DeploymentRoot -AsJson -NoThrow
+    $json | ConvertFrom-Json
+}
+
+function Invoke-InstallerWrapper {
+    param(
+        [string] $DeploymentRoot,
+        [string] $Mode,
+        [string] $SourceRoot = $PackageRoot
+    )
+
+    $json = & $installerWrapperPath -DeploymentRoot $DeploymentRoot -PackageRoot $SourceRoot -Mode $Mode -AsJson -NoThrow
     $json | ConvertFrom-Json
 }
 
@@ -128,11 +143,27 @@ Assert-True ($contract.schemaVersion -eq 'foa-loader-vortex-contract-v1') 'Vorte
 Assert-True ($contract.manifest -eq 'FoALoader.manifest.json') 'Vortex contract must name FoALoader.manifest.json.'
 Assert-True (@($contract.disallowedSignals) -contains 'BepInEx-directory-presence') 'Vortex contract must disallow BepInEx directory presence as a health signal.'
 Assert-True (@($contract.healthCheck.arguments) -contains 'Test-FoAMonoLoaderDeployment.ps1') 'Vortex contract must invoke the deployment health script.'
+Assert-True (@($contract.installerWrapper.checkArguments) -contains 'Invoke-FoAMonoLoaderInstaller.ps1') 'Vortex contract must expose the installer wrapper.'
+Assert-True (@($contract.installerWrapper.repairArguments) -contains 'Repair') 'Vortex contract must expose repair mode.'
+Assert-True (@($contract.installerWrapper.deployArguments) -contains 'Deploy') 'Vortex contract must expose deploy mode.'
 
 $baseline = Invoke-DeploymentHealth $PackageRoot
 Assert-True ($baseline.status -eq 'PASS') "Baseline deployment health expected PASS, got '$($baseline.status)'."
 Assert-True ($baseline.healthState -eq 'DEPLOYED_VERIFIED') "Baseline deployment health expected DEPLOYED_VERIFIED, got '$($baseline.healthState)'."
 Assert-True (@($baseline.findings).Count -eq 0) 'Baseline deployment health must not have findings.'
+
+$missingRoot = Join-Path $WorkRoot 'wrapper-missing-root'
+$missingRootResult = Invoke-InstallerWrapper $missingRoot 'Check'
+Assert-True ($missingRootResult.status -eq 'FAIL') "Wrapper Check with missing root expected FAIL, got '$($missingRootResult.status)'."
+Assert-True ($missingRootResult.healthState -eq 'DEPLOYMENT_INVALID') "Wrapper Check with missing root expected DEPLOYMENT_INVALID, got '$($missingRootResult.healthState)'."
+Assert-True (-not (Test-Path -LiteralPath $missingRoot)) 'Wrapper Check must not create a missing deployment root.'
+Assert-True (@($missingRootResult.findings | Where-Object { $_.code -eq 'FOA-001' -and $_.stage -eq 'installer-input' }).Count -eq 1) 'Wrapper Check must report FOA-001 for a missing deployment root.'
+
+$checkRoot = Reset-CaseDeployment 'wrapper-check'
+$wrapperCheck = Invoke-InstallerWrapper $checkRoot 'Check'
+Assert-True ($wrapperCheck.status -eq 'PASS') "Wrapper Check expected PASS, got '$($wrapperCheck.status)'."
+Assert-True ($wrapperCheck.healthState -eq 'DEPLOYED_VERIFIED') "Wrapper Check expected DEPLOYED_VERIFIED, got '$($wrapperCheck.healthState)'."
+Assert-True (Test-Path -LiteralPath (Join-Path $checkRoot 'FoALoader.installer.log') -PathType Leaf) 'Wrapper Check must write FoALoader.installer.log.'
 
 Run-IntegrationCase 'missing-manifest-keeps-bepinex-folder' {
     param([string] $caseRoot)
@@ -143,6 +174,20 @@ Run-IntegrationCase 'manifest-hash-mismatch' {
     param([string] $caseRoot)
     Add-Content -LiteralPath (Join-Path $caseRoot 'winhttp.dll') -Value 'hash-mismatch' -NoNewline
 } 'FAIL' 'DEPLOYMENT_INVALID' 'PKG-001' 'manifest'
+
+$repairRoot = Reset-CaseDeployment 'wrapper-repair-hash-mismatch'
+Add-Content -LiteralPath (Join-Path $repairRoot 'winhttp.dll') -Value 'hash-mismatch' -NoNewline
+$repairResult = Invoke-InstallerWrapper $repairRoot 'Repair'
+Assert-True ($repairResult.status -eq 'PASS') "Wrapper Repair expected PASS after copying manifest-attested files, got '$($repairResult.status)'."
+Assert-True ($repairResult.healthState -eq 'DEPLOYED_VERIFIED') "Wrapper Repair expected DEPLOYED_VERIFIED, got '$($repairResult.healthState)'."
+Assert-True (@($repairResult.actions | Where-Object { $_.path -eq 'winhttp.dll' -and $_.copied }).Count -eq 1) 'Wrapper Repair must copy mismatched winhttp.dll from package source.'
+
+$redeployRoot = Reset-CaseDeployment 'wrapper-deploy-missing-manifest'
+Remove-Item -LiteralPath (Join-Path $redeployRoot 'FoALoader.manifest.json') -Force
+$redeployResult = Invoke-InstallerWrapper $redeployRoot 'Deploy'
+Assert-True ($redeployResult.status -eq 'PASS') "Wrapper Deploy expected PASS after redeploying manifest files, got '$($redeployResult.status)'."
+Assert-True ($redeployResult.healthState -eq 'DEPLOYED_VERIFIED') "Wrapper Deploy expected DEPLOYED_VERIFIED, got '$($redeployResult.healthState)'."
+Assert-True (Test-Path -LiteralPath (Join-Path $redeployRoot 'FoALoader.manifest.json') -PathType Leaf) 'Wrapper Deploy must restore FoALoader.manifest.json.'
 
 Run-IntegrationCase 'runtime-logs-allowed' {
     param([string] $caseRoot)

@@ -70,6 +70,7 @@ $requiredFiles = @(
     [pscustomobject]@{ Path = 'winhttp.dll'; Code = 'NAT-001'; Stage = 'native-proxy'; Message = 'Required native proxy file is missing.' },
     [pscustomobject]@{ Path = 'doorstop_config.ini'; Code = 'NAT-003'; Stage = 'doorstop-config'; Message = 'Doorstop configuration file is missing.' },
     [pscustomobject]@{ Path = 'FoALoader.vortex.contract.json'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA installer/Vortex contract is missing.' },
+    [pscustomobject]@{ Path = 'Invoke-FoAMonoLoaderInstaller.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA installer wrapper is missing.' },
     [pscustomobject]@{ Path = 'Test-FoAMonoLoaderDeployment.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA deployment health script is missing.' },
     [pscustomobject]@{ Path = 'Verify-FoAMonoLoaderPackage.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA package validator script is missing.' },
     [pscustomobject]@{ Path = '.doorstop_version'; Code = 'PKG-001'; Stage = 'package-layout'; Message = 'Required package file is missing.' },

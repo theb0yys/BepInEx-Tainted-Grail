@@ -31,6 +31,8 @@ The current FoA Mono mod ecosystem expects the v5 assembly surface, especially `
 
 `FoALoader.vortex.contract.json` describes the installer contract. It explicitly marks `BepInEx-directory-presence` as a disallowed health signal; installers must treat the manifest/hash/doorstop/proxy checks as the deploy signal instead.
 
+`Invoke-FoAMonoLoaderInstaller.ps1` is the package-local adapter for installers that do not embed a full Vortex extension. It calls the deployment health script, writes `FoALoader.installer.log`, emits JSON for UI/log consumers, and supports `Check`, `Repair`, and `Deploy` modes. Repair/deploy copies only files listed in `FoALoader.manifest.json` from a package source into the deployment root. A missing deployment root reports `FOA-001` instead of creating a new directory.
+
 ## Failure Stage Codes
 
 Later stages are `NOT_RUN` when an earlier stage fails.

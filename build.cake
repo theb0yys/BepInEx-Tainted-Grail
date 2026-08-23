@@ -243,6 +243,7 @@ Task("MakeDist")
         if(os == "win" && arch == "x64")
         {
             CopyFileToDirectory(File("./scripts/foa-loader/FoALoader.vortex.contract.json"), distArchDir);
+            CopyFileToDirectory(File("./scripts/foa-loader/Invoke-FoAMonoLoaderInstaller.ps1"), distArchDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Test-FoAMonoLoaderDeployment.ps1"), distArchDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Verify-FoAMonoLoaderPackage.ps1"), distArchDir);
         }

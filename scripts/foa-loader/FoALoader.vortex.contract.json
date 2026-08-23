@@ -30,6 +30,53 @@
       "BOOTSTRAP_REPORTED_ERROR"
     ]
   },
+  "installerWrapper": {
+    "command": "powershell",
+    "checkArguments": [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "Invoke-FoAMonoLoaderInstaller.ps1",
+      "-DeploymentRoot",
+      "{gameRoot}",
+      "-Mode",
+      "Check",
+      "-AsJson",
+      "-NoThrow"
+    ],
+    "repairArguments": [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "Invoke-FoAMonoLoaderInstaller.ps1",
+      "-DeploymentRoot",
+      "{gameRoot}",
+      "-PackageRoot",
+      "{packageRoot}",
+      "-Mode",
+      "Repair",
+      "-AsJson",
+      "-NoThrow"
+    ],
+    "deployArguments": [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "Invoke-FoAMonoLoaderInstaller.ps1",
+      "-DeploymentRoot",
+      "{gameRoot}",
+      "-PackageRoot",
+      "{packageRoot}",
+      "-Mode",
+      "Deploy",
+      "-AsJson",
+      "-NoThrow"
+    ],
+    "log": "FoALoader.installer.log"
+  },
   "requiredSignals": [
     "manifest-hash-match",
     "winhttp-x64",

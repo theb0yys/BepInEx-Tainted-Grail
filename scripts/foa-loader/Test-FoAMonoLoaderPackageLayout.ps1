@@ -37,6 +37,7 @@ $build = Read-RepoFile 'build.cake'
 Assert-True ($build -match 'const string DOORSTOP_VER = "4\.5\.0";') 'UnityDoorstop 4.5.0 must remain pinned.'
 Assert-True ($build -match 'FoALoader\.manifest\.json') 'Build must generate FoALoader.manifest.json.'
 Assert-True ($build -match 'FoALoader\.vortex\.contract\.json') 'Build must package the FoA Vortex/installer contract.'
+Assert-True ($build -match 'Invoke-FoAMonoLoaderInstaller\.ps1') 'Build must package the FoA installer wrapper.'
 Assert-True ($build -match 'Test-FoAMonoLoaderDeployment\.ps1') 'Build must package the FoA deployment health script.'
 Assert-True ($build -match 'Verify-FoAMonoLoaderPackage\.ps1') 'Build must package the FoA validator script.'
 Assert-True ($build -match 'os == "win" && arch == "x64"') 'FoA manifest and validator must only be packaged for Windows x64.'
@@ -78,6 +79,15 @@ Assert-True ($deploymentHealth -match 'AllowRuntimeFiles') 'Deployment health mu
 Assert-True ($deploymentHealth -match 'CHAINLOADER_LOG_PRESENT') 'Deployment health must report chainloader-log state.'
 Assert-True ($deploymentHealth -match 'BOOTSTRAP_REPORTED_ERROR') 'Deployment health must report bootstrap-error state.'
 
+$installerWrapperPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Invoke-FoAMonoLoaderInstaller.ps1'
+Assert-True (Test-Path -LiteralPath $installerWrapperPath -PathType Leaf) 'FoA installer wrapper must exist.'
+$installerWrapper = Get-Content -LiteralPath $installerWrapperPath -Raw
+$null = [scriptblock]::Create($installerWrapper)
+Assert-True ($installerWrapper -match "ValidateSet\('Check', 'Repair', 'Deploy'\)") 'Installer wrapper must support Check, Repair, and Deploy modes.'
+Assert-True ($installerWrapper -match 'Test-FoAMonoLoaderDeployment\.ps1') 'Installer wrapper must call deployment health.'
+Assert-True ($installerWrapper -match 'Copy-ManifestFiles') 'Installer wrapper must repair/redeploy from manifest evidence.'
+Assert-True ($installerWrapper -match 'FoALoader\.installer\.log') 'Installer wrapper must write installer logs.'
+
 $installerIntegrationPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderInstallerIntegration.ps1'
 Assert-True (Test-Path -LiteralPath $installerIntegrationPath -PathType Leaf) 'FoA installer-integration test script must exist.'
 $installerIntegration = Get-Content -LiteralPath $installerIntegrationPath -Raw
@@ -91,6 +101,9 @@ $vortexContract = Get-Content -LiteralPath $vortexContractPath -Raw | ConvertFro
 Assert-True ($vortexContract.schemaVersion -eq 'foa-loader-vortex-contract-v1') 'FoA Vortex contract schemaVersion must be current.'
 Assert-True ($vortexContract.manifest -eq 'FoALoader.manifest.json') 'FoA Vortex contract must require FoALoader.manifest.json.'
 Assert-True (@($vortexContract.disallowedSignals) -contains 'BepInEx-directory-presence') 'FoA Vortex contract must disallow BepInEx folder presence as a health signal.'
+Assert-True ($vortexContract.installerWrapper.log -eq 'FoALoader.installer.log') 'FoA Vortex contract must expose the installer log path.'
+Assert-True (@($vortexContract.installerWrapper.repairArguments) -contains 'Repair') 'FoA Vortex contract must expose repair mode.'
+Assert-True (@($vortexContract.installerWrapper.deployArguments) -contains 'Deploy') 'FoA Vortex contract must expose deploy mode.'
 
 $failureInjectionPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderFailureInjection.ps1'
 Assert-True (Test-Path -LiteralPath $failureInjectionPath -PathType Leaf) 'FoA failure-injection test script must exist.'
