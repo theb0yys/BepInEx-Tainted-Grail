@@ -3,7 +3,9 @@ param(
     [Parameter(Mandatory = $true)]
     [string] $PackageRoot,
 
-    [switch] $AsJson
+    [switch] $AsJson,
+
+    [switch] $NoThrow
 )
 
 $ErrorActionPreference = 'Stop'
@@ -63,22 +65,23 @@ function Get-RelativePackagePath {
 }
 
 $requiredFiles = @(
-    'winhttp.dll',
-    'doorstop_config.ini',
-    '.doorstop_version',
-    'changelog.txt',
-    'BepInEx\core\BepInEx.dll',
-    'BepInEx\core\BepInEx.Preloader.dll',
-    'BepInEx\core\0Harmony.dll',
-    'BepInEx\core\Mono.Cecil.dll',
-    'BepInEx\core\MonoMod.RuntimeDetour.dll',
-    'BepInEx\core\MonoMod.Utils.dll'
+    [pscustomobject]@{ Path = 'winhttp.dll'; Code = 'NAT-001'; Stage = 'native-proxy'; Message = 'Required native proxy file is missing.' },
+    [pscustomobject]@{ Path = 'doorstop_config.ini'; Code = 'NAT-003'; Stage = 'doorstop-config'; Message = 'Doorstop configuration file is missing.' },
+    [pscustomobject]@{ Path = '.doorstop_version'; Code = 'PKG-001'; Stage = 'package-layout'; Message = 'Required package file is missing.' },
+    [pscustomobject]@{ Path = 'changelog.txt'; Code = 'PKG-001'; Stage = 'package-layout'; Message = 'Required package file is missing.' },
+    [pscustomobject]@{ Path = 'BepInEx\core\BepInEx.dll'; Code = 'BEP-001'; Stage = 'preloader-core'; Message = 'Required BepInEx core file is missing.' },
+    [pscustomobject]@{ Path = 'BepInEx\core\BepInEx.Preloader.dll'; Code = 'BEP-001'; Stage = 'preloader-core'; Message = 'Required BepInEx preloader file is missing.' },
+    [pscustomobject]@{ Path = 'BepInEx\core\0Harmony.dll'; Code = 'BEP-001'; Stage = 'preloader-core'; Message = 'Required BepInEx core dependency is missing.' },
+    [pscustomobject]@{ Path = 'BepInEx\core\Mono.Cecil.dll'; Code = 'BEP-001'; Stage = 'preloader-core'; Message = 'Required BepInEx core dependency is missing.' },
+    [pscustomobject]@{ Path = 'BepInEx\core\MonoMod.RuntimeDetour.dll'; Code = 'BEP-001'; Stage = 'preloader-core'; Message = 'Required BepInEx core dependency is missing.' },
+    [pscustomobject]@{ Path = 'BepInEx\core\MonoMod.Utils.dll'; Code = 'BEP-001'; Stage = 'preloader-core'; Message = 'Required BepInEx core dependency is missing.' }
 )
 
-foreach ($relativePath in $requiredFiles) {
+foreach ($requiredFile in $requiredFiles) {
+    $relativePath = $requiredFile.Path
     $path = Join-Path $root $relativePath
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-        $findings.Add((New-Finding 'PKG-001' 'package-layout' 'Error' 'Required FoA Mono Loader file is missing.' $relativePath))
+        $findings.Add((New-Finding $requiredFile.Code $requiredFile.Stage 'Error' $requiredFile.Message $relativePath))
     }
 }
 
@@ -229,6 +232,6 @@ if ($AsJson) {
     $result
 }
 
-if ($hasErrors) {
+if ($hasErrors -and -not $NoThrow) {
     throw "FoA Mono Loader package validation failed with $(@($findings | Where-Object { $_.severity -eq 'Error' }).Count) error finding(s)."
 }

@@ -49,10 +49,10 @@ namespace BepInEx.Preloader
 
 		public static string DoorstopContext()
 		{
-			return "process=" + Clean(EnvVars.DOORSTOP_PROCESS_PATH) +
-			       "; invoke=" + Clean(EnvVars.DOORSTOP_INVOKE_DLL_PATH) +
-			       "; managed=" + Clean(EnvVars.DOORSTOP_MANAGED_FOLDER_DIR) +
-			       "; dllSearch=" + Clean(string.Join(Path.PathSeparator.ToString(), EnvVars.DOORSTOP_DLL_SEARCH_DIRS ?? new string[0]));
+			return "process=" + Clean(ReadDoorstopValue(() => EnvVars.DOORSTOP_PROCESS_PATH)) +
+			       "; invoke=" + Clean(ReadDoorstopValue(() => EnvVars.DOORSTOP_INVOKE_DLL_PATH)) +
+			       "; managed=" + Clean(ReadDoorstopValue(() => EnvVars.DOORSTOP_MANAGED_FOLDER_DIR)) +
+			       "; dllSearch=" + Clean(ReadDoorstopSearchDirs());
 		}
 
 		public static string RuntimeContext(string gameRoot, string bepinRoot, string core, string plugins, string patchers)
@@ -104,14 +104,39 @@ namespace BepInEx.Preloader
 
 		private static string ResolveGameRoot()
 		{
-			if (!string.IsNullOrEmpty(EnvVars.DOORSTOP_PROCESS_PATH))
+			string processPath = ReadDoorstopValue(() => EnvVars.DOORSTOP_PROCESS_PATH);
+			if (!string.IsNullOrEmpty(processPath))
 			{
-				string processDirectory = Path.GetDirectoryName(EnvVars.DOORSTOP_PROCESS_PATH);
+				string processDirectory = Path.GetDirectoryName(processPath);
 				if (!string.IsNullOrEmpty(processDirectory))
 					return processDirectory;
 			}
 
 			return Directory.GetCurrentDirectory();
+		}
+
+		private static string ReadDoorstopValue(Func<string> read)
+		{
+			try
+			{
+				return read();
+			}
+			catch
+			{
+				return null;
+			}
+		}
+
+		private static string ReadDoorstopSearchDirs()
+		{
+			try
+			{
+				return string.Join(Path.PathSeparator.ToString(), EnvVars.DOORSTOP_DLL_SEARCH_DIRS ?? new string[0]);
+			}
+			catch
+			{
+				return null;
+			}
 		}
 
 		private static string Clean(string value)

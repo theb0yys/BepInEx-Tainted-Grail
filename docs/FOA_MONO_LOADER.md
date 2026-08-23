@@ -21,6 +21,10 @@ The current FoA Mono mod ecosystem expects the v5 assembly surface, especially `
 - The release zip has a `.sha256` sidecar and `.attestation.json` record for archive-level verification.
 - The preloader writes `FoALoader.bootstrap.log` before normal BepInEx logging is guaranteed.
 
+## Phase 2 Failure Injection
+
+`Test-FoAMonoLoaderFailureInjection.ps1` mutates repo-local copies of the built `win_x64` package under `bin\foa-loader-failure-injection` and asserts that the validator reports the expected earliest failure stage. Covered cases include missing/corrupt `winhttp.dll`, invalid `doorstop_config.ini`, missing/stale/mixed preloader core files, and injected preloader exception diagnostics.
+
 ## Failure Stage Codes
 
 Later stages are `NOT_RUN` when an earlier stage fails.
@@ -56,6 +60,12 @@ Built package gate:
 
 ```powershell
 .\scripts\foa-loader\Verify-FoAMonoLoaderPackage.ps1 -PackageRoot .\bin\dist\win_x64
+```
+
+Failure-injection gate:
+
+```powershell
+.\scripts\foa-loader\Test-FoAMonoLoaderFailureInjection.ps1 -PackageRoot .\bin\dist\win_x64
 ```
 
 These checks prove only source/package structure. They do not prove live Doorstop injection, plugin load, or gameplay behavior.

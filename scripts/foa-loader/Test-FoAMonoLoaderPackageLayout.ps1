@@ -64,6 +64,18 @@ Assert-True ($preloader -match 'FOA-BOOT-199') 'Preloader finish must write a bo
 $validatorPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Verify-FoAMonoLoaderPackage.ps1'
 Assert-True (Test-Path -LiteralPath $validatorPath -PathType Leaf) 'FoA validator script must exist.'
 $null = [scriptblock]::Create((Get-Content -LiteralPath $validatorPath -Raw))
+Assert-True ((Get-Content -LiteralPath $validatorPath -Raw) -match '\$NoThrow') 'FoA validator must support non-throwing failure-injection checks.'
+
+$failureInjectionPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderFailureInjection.ps1'
+Assert-True (Test-Path -LiteralPath $failureInjectionPath -PathType Leaf) 'FoA failure-injection test script must exist.'
+$failureInjection = Get-Content -LiteralPath $failureInjectionPath -Raw
+$null = [scriptblock]::Create($failureInjection)
+Assert-True ($failureInjection -match 'missing-winhttp') 'Failure-injection tests must cover missing winhttp.dll.'
+Assert-True ($failureInjection -match 'corrupt-winhttp') 'Failure-injection tests must cover corrupt winhttp.dll.'
+Assert-True ($failureInjection -match 'invalid-doorstop-config') 'Failure-injection tests must cover invalid doorstop_config.ini.'
+Assert-True ($failureInjection -match 'stale-preloader-core-hash') 'Failure-injection tests must cover stale BepInEx core hashes.'
+Assert-True ($failureInjection -match 'mixed-v6-core-marker') 'Failure-injection tests must cover mixed BepInEx generation markers.'
+Assert-True ($failureInjection -match 'preloader-exception-diagnostics') 'Failure-injection tests must cover preloader exception diagnostics.'
 
 if (-not [string]::IsNullOrWhiteSpace($PackageRoot)) {
     & $validatorPath -PackageRoot $PackageRoot | Out-Null
