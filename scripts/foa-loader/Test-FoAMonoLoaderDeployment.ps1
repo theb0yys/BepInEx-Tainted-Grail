@@ -62,6 +62,14 @@ function Read-OptionalFile {
 }
 
 $root = (Resolve-Path -LiteralPath $DeploymentRoot).Path
+
+function Get-RelativeDeploymentPath {
+    param([string] $Path)
+
+    $fullPath = (Resolve-Path -LiteralPath $Path).Path
+    $fullPath.Substring($root.Length).TrimStart([char[]] @('\', '/')).Replace('\', '/')
+}
+
 $findings = New-Object System.Collections.Generic.List[object]
 $validator = Resolve-ValidatorPath $root
 
@@ -83,6 +91,7 @@ $manifestPath = Join-Path $root 'FoALoader.manifest.json'
 $bootstrapLogPath = Join-Path $root 'FoALoader.bootstrap.log'
 $outputLogPath = Join-Path $root 'output_log.txt'
 $bepInExLogPath = Join-Path $root 'BepInEx\LogOutput.log'
+$nativeDoorstopLogs = @(Get-ChildItem -LiteralPath $root -Filter 'doorstop_*.log' -File -ErrorAction SilentlyContinue)
 $preloaderLogs = @(Get-ChildItem -LiteralPath $root -Filter 'preloader_*.log' -File -ErrorAction SilentlyContinue)
 
 $bootstrapLog = Read-OptionalFile $bootstrapLogPath
@@ -90,6 +99,27 @@ $hasBootstrapError = $false
 $hasBootstrapStarted = $false
 $hasPreloaderStarted = $false
 $hasPreloaderFinished = $false
+$nativeDoorstopLatestPath = $null
+$hasNativeDoorstopError = $false
+$hasNativeDoorstopEnabled = $false
+$hasNativeDoorstopManagedInvoke = $false
+
+if ($nativeDoorstopLogs.Count -gt 0) {
+    $nativeDoorstopLatest = $nativeDoorstopLogs | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    $nativeDoorstopLatestPath = $nativeDoorstopLatest.FullName
+    $nativeDoorstopLog = Get-Content -LiteralPath $nativeDoorstopLatest.FullName -Raw
+    $hasNativeDoorstopError = $nativeDoorstopLog -match 'DOORSTOP_DISABLE is set' -or
+        $nativeDoorstopLog -match 'Doorstop disabled!' -or
+        $nativeDoorstopLog -match 'Could not find target assembly' -or
+        $nativeDoorstopLog -match 'Failed to install IAT hook' -or
+        $nativeDoorstopLog -match 'Failed to open assembly' -or
+        $nativeDoorstopLog -match 'Failed to load assembly' -or
+        $nativeDoorstopLog -match 'Failed to load assembly image' -or
+        $nativeDoorstopLog -match 'Failed to find method Doorstop\.Entrypoint:Start' -or
+        $nativeDoorstopLog -match 'Error invoking code'
+    $hasNativeDoorstopEnabled = $nativeDoorstopLog -match 'Doorstop enabled!' -or $nativeDoorstopLog -match 'Hooks installed'
+    $hasNativeDoorstopManagedInvoke = $nativeDoorstopLog -match 'Invoking method' -or $nativeDoorstopLog -match 'Done'
+}
 
 if ($null -ne $bootstrapLog) {
     $hasBootstrapError = $bootstrapLog -match 'severity=ERROR' -or $bootstrapLog -match 'code=BEP-002'
@@ -102,6 +132,12 @@ if ($hasBootstrapError) {
     $findings.Add((New-Finding 'BEP-002' 'runtime-health' 'Error' 'Bootstrap diagnostics reported an early preloader error.' 'FoALoader.bootstrap.log'))
 }
 
+if ($hasNativeDoorstopError) {
+    $findings.Add((New-Finding 'MON-002' 'native-bootstrap' 'Error' 'UnityDoorstop native diagnostics reported a bootstrap failure before or during managed preloader invocation.' (Get-RelativeDeploymentPath $nativeDoorstopLatestPath)))
+} elseif ($nativeDoorstopLogs.Count -gt 0 -and -not $hasBootstrapStarted -and -not (Test-Path -LiteralPath $bepInExLogPath -PathType Leaf)) {
+    $findings.Add((New-Finding 'MON-002' 'native-bootstrap' 'Warning' 'UnityDoorstop native diagnostics exist, but no managed FoA bootstrap or BepInEx chainloader log is present yet.' (Get-RelativeDeploymentPath $nativeDoorstopLatestPath)))
+}
+
 if ($preloaderLogs.Count -gt 0) {
     $findings.Add((New-Finding 'BEP-002' 'runtime-health' 'Error' 'preloader_*.log exists, indicating a preloader exception path was used.' 'preloader_*.log'))
 }
@@ -112,7 +148,9 @@ $hasWarnings = @($findings | Where-Object { $_.severity -eq 'Warning' }).Count -
 $healthState = 'DEPLOYED_VERIFIED'
 if ($hasErrors) {
     $healthState = 'DEPLOYMENT_INVALID'
-    if ($hasBootstrapError -or $preloaderLogs.Count -gt 0) {
+    if ($hasNativeDoorstopError) {
+        $healthState = 'NATIVE_BOOTSTRAP_REPORTED_ERROR'
+    } elseif ($hasBootstrapError -or $preloaderLogs.Count -gt 0) {
         $healthState = 'BOOTSTRAP_REPORTED_ERROR'
     }
 } elseif (Test-Path -LiteralPath $bepInExLogPath -PathType Leaf) {
@@ -121,6 +159,8 @@ if ($hasErrors) {
     $healthState = 'PRELOADER_FINISHED'
 } elseif ($hasPreloaderStarted -or $hasBootstrapStarted) {
     $healthState = 'PRELOADER_STARTED'
+} elseif ($nativeDoorstopLogs.Count -gt 0) {
+    $healthState = 'NATIVE_PROXY_ONLY'
 }
 
 $status = 'PASS'
@@ -139,6 +179,11 @@ $result = [pscustomobject]@{
     signals = [pscustomobject]@{
         manifestPresent = (Test-Path -LiteralPath $manifestPath -PathType Leaf)
         localProxyPresent = (Test-Path -LiteralPath (Join-Path $root 'winhttp.dll') -PathType Leaf)
+        nativeDoorstopLogCount = $nativeDoorstopLogs.Count
+        nativeDoorstopLatestLog = if ($null -ne $nativeDoorstopLatestPath) { Get-RelativeDeploymentPath $nativeDoorstopLatestPath } else { $null }
+        nativeDoorstopLatestHasError = $hasNativeDoorstopError
+        nativeDoorstopEnabled = $hasNativeDoorstopEnabled
+        nativeDoorstopManagedInvoke = $hasNativeDoorstopManagedInvoke
         bootstrapLogPresent = (Test-Path -LiteralPath $bootstrapLogPath -PathType Leaf)
         outputLogPresent = (Test-Path -LiteralPath $outputLogPath -PathType Leaf)
         bepinexLogPresent = (Test-Path -LiteralPath $bepInExLogPath -PathType Leaf)

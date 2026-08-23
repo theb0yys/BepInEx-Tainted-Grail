@@ -191,6 +191,8 @@ Run-PackageCase 'invalid-doorstop-config' {
     $config = Get-Content -LiteralPath $configPath -Raw
     $config = $config -replace '(?im)^\s*target_assembly\s*=.*$', 'target_assembly=BepInEx\core\BepInEx.Unity.Mono.Preloader.dll'
     $config = $config -replace '(?im)^\s*redirect_output_log\s*=.*$', 'redirect_output_log = false'
+    $config = $config -replace '(?im)^\s*ignore_disable_switch\s*=.*$', 'ignore_disable_switch = false'
+    $config = $config -replace '(?im)^\s*dll_search_path_override\s*=.*$', 'dll_search_path_override ='
     Set-Content -LiteralPath $configPath -Value $config -NoNewline
 } 'NAT-003' 'doorstop-config' 'doorstop_config.ini'
 

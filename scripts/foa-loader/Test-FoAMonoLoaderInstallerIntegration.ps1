@@ -142,6 +142,8 @@ $contract = Get-Content -LiteralPath $contractPath -Raw | ConvertFrom-Json
 Assert-True ($contract.schemaVersion -eq 'foa-loader-vortex-contract-v1') 'Vortex contract schemaVersion is wrong.'
 Assert-True ($contract.manifest -eq 'FoALoader.manifest.json') 'Vortex contract must name FoALoader.manifest.json.'
 Assert-True (@($contract.disallowedSignals) -contains 'BepInEx-directory-presence') 'Vortex contract must disallow BepInEx directory presence as a health signal.'
+Assert-True (@($contract.requiredSignals) -contains 'native-doorstop-diagnostics-enabled') 'Vortex contract must require native Doorstop diagnostics.'
+Assert-True (@($contract.healthCheck.failureStates) -contains 'NATIVE_BOOTSTRAP_REPORTED_ERROR') 'Vortex contract must expose native bootstrap errors as failure states.'
 Assert-True (@($contract.healthCheck.arguments) -contains 'Test-FoAMonoLoaderDeployment.ps1') 'Vortex contract must invoke the deployment health script.'
 Assert-True (@($contract.installerWrapper.checkArguments) -contains 'Invoke-FoAMonoLoaderInstaller.ps1') 'Vortex contract must expose the installer wrapper.'
 Assert-True (@($contract.installerWrapper.repairArguments) -contains 'Repair') 'Vortex contract must expose repair mode.'
@@ -192,10 +194,21 @@ Assert-True (Test-Path -LiteralPath (Join-Path $redeployRoot 'FoALoader.manifest
 Run-IntegrationCase 'runtime-logs-allowed' {
     param([string] $caseRoot)
     New-Item -ItemType Directory -Path (Join-Path $caseRoot 'BepInEx') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $caseRoot 'doorstop_1.log') -Value "Doorstop enabled!`nInvoking method 00000000`nDone"
     Set-Content -LiteralPath (Join-Path $caseRoot 'output_log.txt') -Value 'Doorstop output log exists.'
     Set-Content -LiteralPath (Join-Path $caseRoot 'BepInEx\LogOutput.log') -Value 'BepInEx chainloader log exists.'
     Set-Content -LiteralPath (Join-Path $caseRoot 'FoALoader.bootstrap.log') -Value 'severity=INFO code=FOA-BOOT-199 stage=preloader message=finished'
 } 'PASS' 'CHAINLOADER_LOG_PRESENT' $null $null
+
+Run-IntegrationCase 'native-proxy-only-health' {
+    param([string] $caseRoot)
+    Set-Content -LiteralPath (Join-Path $caseRoot 'doorstop_2.log') -Value "Doorstop enabled!`nHooks installed"
+} 'WARN' 'NATIVE_PROXY_ONLY' 'MON-002' 'native-bootstrap'
+
+Run-IntegrationCase 'native-bootstrap-error-health' {
+    param([string] $caseRoot)
+    Set-Content -LiteralPath (Join-Path $caseRoot 'doorstop_3.log') -Value 'DOORSTOP_DISABLE is set! Disabling Doorstop!'
+} 'FAIL' 'NATIVE_BOOTSTRAP_REPORTED_ERROR' 'MON-002' 'native-bootstrap'
 
 Run-IntegrationCase 'bootstrap-error-health' {
     param([string] $caseRoot)

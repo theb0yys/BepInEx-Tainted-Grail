@@ -5,10 +5,12 @@ This fork is the Tainted Grail: The Fall of Avalon Mono loader track. Phase 1 ke
 ## Baseline
 
 - BepInEx: 5.4.23.5
-- UnityDoorstop: 4.5.0
+- UnityDoorstop: 4.5.0 official Windows verbose build
 - Runtime: Windows x64 Unity Mono
 - Doorstop target: `BepInEx\core\BepInEx.Preloader.dll`
 - Doorstop output redirection: `redirect_output_log = true`
+- Doorstop disable-switch handling: `ignore_disable_switch = true`
+- Doorstop Mono search path override: `dll_search_path_override = BepInEx\core`
 
 The current FoA Mono mod ecosystem expects the v5 assembly surface, especially `BepInEx.dll`, `BepInPlugin`, and `BaseUnityPlugin`. Do not migrate this loader track to BepInEx 6 without a separate compatibility plan.
 
@@ -22,6 +24,7 @@ The current FoA Mono mod ecosystem expects the v5 assembly surface, especially `
 - The package includes `Verify-FoAMonoLoaderPackage.ps1` for file layout, hash, Doorstop config, x64 proxy, mixed-version, and Zone.Identifier checks.
 - The release zip has a `.sha256` sidecar and `.attestation.json` record for archive-level verification.
 - The preloader writes `FoALoader.bootstrap.log` before normal BepInEx logging is guaranteed.
+- The Windows native Doorstop proxy is the official verbose build and writes `doorstop_<tick>.log` before managed BepInEx diagnostics can run.
 
 ## Phase 2 Failure Injection
 
@@ -32,6 +35,8 @@ The current FoA Mono mod ecosystem expects the v5 assembly surface, especially `
 `Test-FoAMonoLoaderDeployment.ps1` is packaged with `win_x64` and is the installer/Vortex health entry point. It reads `FoALoader.manifest.json`, verifies deployed file hashes through `Verify-FoAMonoLoaderPackage.ps1`, allows expected runtime-generated logs/configs, and reports `healthState` as structured JSON.
 
 `FoALoader.vortex.contract.json` describes the installer contract. It explicitly marks `BepInEx-directory-presence` as a disallowed health signal; installers must treat the manifest/hash/doorstop/proxy checks as the deploy signal instead.
+
+Runtime health also understands native `doorstop_*.log` output. A native log with disable, missing target, IAT hook, assembly load, or entrypoint errors reports `NATIVE_BOOTSTRAP_REPORTED_ERROR`. A native log with no managed FoA bootstrap marker or BepInEx chainloader log reports `NATIVE_PROXY_ONLY` as a warning, which means the proxy ran but the managed loader has not been proven.
 
 `Invoke-FoAMonoLoaderInstaller.ps1` is the package-local adapter for installers that do not embed a full Vortex extension. It calls the deployment health script, writes `FoALoader.installer.log`, emits JSON for UI/log consumers, and supports `Check`, `Repair`, and `Deploy` modes. Repair/deploy copies only files listed in `FoALoader.manifest.json` from a package source into the deployment root. A missing deployment root reports `FOA-001` instead of creating a new directory.
 
@@ -54,7 +59,7 @@ Later stages are `NOT_RUN` when an earlier stage fails.
 | `NAT-002` | Native proxy | Windows loads the system proxy instead of the local proxy. |
 | `NAT-003` | Doorstop config | Doorstop config is missing, invalid, or not read. |
 | `MON-001` | Mono runtime | Unity Mono runtime could not be located or loaded. |
-| `MON-002` | Managed preloader | Managed preloader was not invoked. |
+| `MON-002` | Managed preloader | Managed preloader was not invoked, including native Doorstop evidence that stops before managed diagnostics. |
 | `BEP-001` | Preloader | Required BepInEx preloader/core file is missing or wrong. |
 | `BEP-002` | Preloader | Exception occurred before normal chainloader logging. |
 | `BEP-003` | Chainloader | Chainloader did not start. |
@@ -96,4 +101,4 @@ Release gate:
 .\scripts\foa-loader\Test-FoAMonoLoaderReleaseGate.ps1 -PackageRoot .\bin\dist\win_x64
 ```
 
-These checks prove only source/package structure. They do not prove live Doorstop injection, plugin load, or gameplay behavior.
+These checks prove only source/package structure and package-level native diagnostics configuration. They do not prove live plugin load or gameplay behavior until a live launch produces BepInEx/managed runtime evidence.

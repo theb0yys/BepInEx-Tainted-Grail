@@ -5,8 +5,9 @@
 #addin nuget:?package=Newtonsoft.Json&version=13.0.3
 
 const string DOORSTOP_VER = "4.5.0";
+const string DOORSTOP_WIN_FLAVOR = "verbose";
 const string FOA_LOADER_PACKAGE = "FoA Mono Loader";
-const string FOA_LOADER_VERSION = "0.1.0";
+const string FOA_LOADER_VERSION = "0.1.1";
 
 var target = Argument("target", "Build");
 var isBleedingEdge = Argument("bleeding_edge", false);
@@ -77,7 +78,11 @@ void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
             {
                 ["BepInEx"] = buildVersion,
                 ["UnityDoorstop"] = DOORSTOP_VER,
+                ["UnityDoorstopWindowsFlavor"] = DOORSTOP_WIN_FLAVOR,
                 ["redirectOutputLog"] = true,
+                ["ignoreDisableSwitch"] = true,
+                ["monoDllSearchPathOverride"] = "BepInEx\\core",
+                ["nativeDiagnostics"] = "UnityDoorstop Windows verbose proxy writes doorstop_<tick>.log",
                 ["preloader"] = "BepInEx.Preloader.dll"
             },
             ["failureModel"] = new [] { "FOA-001", "PKG-001", "PKG-002", "NAT-001", "NAT-002", "NAT-003", "MON-001", "MON-002", "BEP-001", "BEP-002", "BEP-003", "PLG-001", "PLG-002", "PLG-003", "UPD-001", "UPD-002" },
@@ -111,7 +116,8 @@ void WritePackageHashAttestation(FilePath artifactPath)
             ["components"] = new Dictionary<string, object>
             {
                 ["BepInEx"] = buildVersion,
-                ["UnityDoorstop"] = DOORSTOP_VER
+                ["UnityDoorstop"] = DOORSTOP_VER,
+                ["UnityDoorstopWindowsFlavor"] = DOORSTOP_WIN_FLAVOR
             },
             ["generatedAtUtc"] = DateTime.UtcNow.ToString("o")
         }),
@@ -198,7 +204,7 @@ Task("DownloadDoorstop")
     var doorstopMacPath = doorstopPath + File("doorstop_macos.zip");
     CreateDirectory(doorstopPath);
 
-    DownloadFile($"https://github.com/NeighTools/UnityDoorstop/releases/download/v{DOORSTOP_VER}/doorstop_win_release_{DOORSTOP_VER}.zip", doorstopWinPath);
+    DownloadFile($"https://github.com/NeighTools/UnityDoorstop/releases/download/v{DOORSTOP_VER}/doorstop_win_{DOORSTOP_WIN_FLAVOR}_{DOORSTOP_VER}.zip", doorstopWinPath);
     DownloadFile($"https://github.com/NeighTools/UnityDoorstop/releases/download/v{DOORSTOP_VER}/doorstop_linux_release_{DOORSTOP_VER}.zip", doorstopLinuxPath);
     DownloadFile($"https://github.com/NeighTools/UnityDoorstop/releases/download/v{DOORSTOP_VER}/doorstop_macos_release_{DOORSTOP_VER}.zip", doorstopMacPath);
 

@@ -129,6 +129,12 @@ if (Test-Path -LiteralPath $configPath -PathType Leaf) {
     if ($config -notmatch '(?im)^\s*redirect_output_log\s*=\s*true\s*$') {
         $findings.Add((New-Finding 'NAT-003' 'doorstop-config' 'Error' 'Doorstop output_log redirection is not enabled.' 'doorstop_config.ini'))
     }
+    if ($config -notmatch '(?im)^\s*ignore_disable_switch\s*=\s*true\s*$') {
+        $findings.Add((New-Finding 'NAT-003' 'doorstop-config' 'Error' 'Doorstop does not ignore inherited DOORSTOP_DISABLE; Steam/relaunch chains can silently disable the loader.' 'doorstop_config.ini'))
+    }
+    if ($config -notmatch '(?im)^\s*dll_search_path_override\s*=\s*BepInEx\\core\s*$') {
+        $findings.Add((New-Finding 'NAT-003' 'doorstop-config' 'Error' 'Doorstop Mono DLL search path does not include BepInEx core.' 'doorstop_config.ini'))
+    }
 }
 
 $winhttpPath = Join-Path $root 'winhttp.dll'
@@ -162,6 +168,15 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         }
         if ($manifest.components.UnityDoorstop -ne '4.5.0') {
             $findings.Add((New-Finding 'PKG-002' 'manifest' 'Error' "Manifest UnityDoorstop component version is '$($manifest.components.UnityDoorstop)', expected 4.5.0." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.UnityDoorstopWindowsFlavor -ne 'verbose') {
+            $findings.Add((New-Finding 'PKG-002' 'manifest' 'Error' "Manifest UnityDoorstopWindowsFlavor is '$($manifest.components.UnityDoorstopWindowsFlavor)', expected verbose." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.ignoreDisableSwitch -ne $true) {
+            $findings.Add((New-Finding 'NAT-003' 'manifest' 'Error' 'Manifest does not attest ignoreDisableSwitch=true.' 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.monoDllSearchPathOverride -ne 'BepInEx\core') {
+            $findings.Add((New-Finding 'NAT-003' 'manifest' 'Error' "Manifest monoDllSearchPathOverride is '$($manifest.components.monoDllSearchPathOverride)', expected BepInEx\core." 'FoALoader.manifest.json'))
         }
 
         $attestedDirectories = New-Object 'System.Collections.Generic.HashSet[string]' -ArgumentList ([StringComparer]::OrdinalIgnoreCase)

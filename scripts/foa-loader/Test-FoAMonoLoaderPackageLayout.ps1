@@ -35,6 +35,8 @@ Assert-True ($props -match '<BepInExVersionPrefix>5\.4\.23\.5</BepInExVersionPre
 
 $build = Read-RepoFile 'build.cake'
 Assert-True ($build -match 'const string DOORSTOP_VER = "4\.5\.0";') 'UnityDoorstop 4.5.0 must remain pinned.'
+Assert-True ($build -match 'const string DOORSTOP_WIN_FLAVOR = "verbose";') 'FoA Windows packages must use the official verbose Doorstop build for native bootstrap diagnostics.'
+Assert-True ($build -match 'doorstop_win_\{DOORSTOP_WIN_FLAVOR\}_\{DOORSTOP_VER\}\.zip') 'Build must download the configured Windows Doorstop flavor.'
 Assert-True ($build -match 'FoALoader\.manifest\.json') 'Build must generate FoALoader.manifest.json.'
 Assert-True ($build -match '\["directories"\]') 'Build manifest must attest package directories.'
 Assert-True ($build -match '\.foa-loader-keep') 'Build must preserve empty plugin/patcher directories in release zips.'
@@ -51,6 +53,8 @@ Assert-True ($build -match 'SHA256') 'Build must use SHA-256 package attestation
 $doorstop = Read-RepoFile 'doorstop\doorstop_config.ini'
 Assert-True ($doorstop -match '(?im)^\s*target_assembly\s*=\s*BepInEx\\core\\BepInEx\.Preloader\.dll\s*$') 'Doorstop target_assembly must be the v5 Mono preloader.'
 Assert-True ($doorstop -match '(?im)^\s*redirect_output_log\s*=\s*true\s*$') 'Doorstop output_log redirection must be enabled.'
+Assert-True ($doorstop -match '(?im)^\s*ignore_disable_switch\s*=\s*true\s*$') 'Doorstop must ignore inherited DOORSTOP_DISABLE so Steam/relaunch chains cannot silently disable FoA Mono Loader.'
+Assert-True ($doorstop -match '(?im)^\s*dll_search_path_override\s*=\s*BepInEx\\core\s*$') 'Doorstop Mono search path must include BepInEx core for early preloader dependency resolution.'
 Assert-True ($doorstop -notmatch 'BepInEx\.Unity\.Mono\.Preloader\.dll') 'Doorstop config must not target the v6 Mono preloader.'
 
 $diagnostics = Read-RepoFile 'BepInEx.Preloader\FoABootstrapDiagnostics.cs'
@@ -79,6 +83,9 @@ $null = [scriptblock]::Create($deploymentHealth)
 Assert-True ($deploymentHealth -match 'FoALoader\.manifest\.json') 'Deployment health must consume FoALoader.manifest.json.'
 Assert-True ($deploymentHealth -match 'AllowRuntimeFiles') 'Deployment health must permit expected runtime logs/configs outside manifest attestation.'
 Assert-True ($deploymentHealth -match 'CHAINLOADER_LOG_PRESENT') 'Deployment health must report chainloader-log state.'
+Assert-True ($deploymentHealth -match 'doorstop_\*\.log') 'Deployment health must consume native UnityDoorstop verbose logs.'
+Assert-True ($deploymentHealth -match 'NATIVE_BOOTSTRAP_REPORTED_ERROR') 'Deployment health must report native bootstrap errors.'
+Assert-True ($deploymentHealth -match 'NATIVE_PROXY_ONLY') 'Deployment health must distinguish native proxy-only runtime evidence.'
 Assert-True ($deploymentHealth -match 'BOOTSTRAP_REPORTED_ERROR') 'Deployment health must report bootstrap-error state.'
 
 $installerWrapperPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Invoke-FoAMonoLoaderInstaller.ps1'
