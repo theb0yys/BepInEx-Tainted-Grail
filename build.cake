@@ -5,6 +5,8 @@
 #addin nuget:?package=Newtonsoft.Json&version=13.0.3
 
 const string DOORSTOP_VER = "4.5.0";
+const string FOA_LOADER_PACKAGE = "FoA Mono Loader";
+const string FOA_LOADER_VERSION = "0.1.0";
 
 var target = Argument("target", "Build");
 var isBleedingEdge = Argument("bleeding_edge", false);
@@ -24,6 +26,57 @@ string RunGit(string command, string separator = "")
         process.WaitForExit();
         return string.Join(separator, process.GetStandardOutput());
     }
+}
+
+string Sha256File(string fullPath)
+{
+    using(var stream = System.IO.File.OpenRead(fullPath))
+    using(var sha = System.Security.Cryptography.SHA256.Create())
+    {
+        return "sha256:" + BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+    }
+}
+
+string RelativeManifestPath(string root, string fullPath)
+{
+    return fullPath.Substring(root.Length).TrimStart(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar).Replace('\\', '/');
+}
+
+void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
+{
+    var root = MakeAbsolute(distArchDir).FullPath.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
+    var manifestPath = System.IO.Path.Combine(root, "FoALoader.manifest.json");
+    var files = System.IO.Directory.GetFiles(root, "*", System.IO.SearchOption.AllDirectories)
+        .Where(path => !string.Equals(path, manifestPath, StringComparison.OrdinalIgnoreCase))
+        .OrderBy(path => RelativeManifestPath(root, path), StringComparer.OrdinalIgnoreCase)
+        .Select(path => new Dictionary<string, object>
+        {
+            ["path"] = RelativeManifestPath(root, path),
+            ["sha256"] = Sha256File(path)
+        })
+        .ToArray();
+
+    FileWriteText(distArchDir + File("FoALoader.manifest.json"),
+        SerializeJsonPretty(new Dictionary<string, object>
+        {
+            ["schemaVersion"] = "foa-loader-manifest-v1",
+            ["package"] = FOA_LOADER_PACKAGE,
+            ["version"] = FOA_LOADER_VERSION,
+            ["targetGame"] = "Tainted Grail: The Fall of Avalon",
+            ["targetRuntime"] = "Windows x64 Unity Mono",
+            ["distribution"] = $"{os}_{arch}",
+            ["sourceCommit"] = currentCommit,
+            ["components"] = new Dictionary<string, object>
+            {
+                ["BepInEx"] = buildVersion,
+                ["UnityDoorstop"] = DOORSTOP_VER,
+                ["redirectOutputLog"] = true,
+                ["preloader"] = "BepInEx.Preloader.dll"
+            },
+            ["failureModel"] = new [] { "FOA-001", "PKG-001", "PKG-002", "NAT-001", "NAT-002", "NAT-003", "MON-001", "MON-002", "BEP-001", "BEP-002", "BEP-003", "PLG-001", "PLG-002", "PLG-003", "UPD-001", "UPD-002" },
+            ["generatedAtUtc"] = DateTime.UtcNow.ToString("o"),
+            ["files"] = files
+        }));
 }
 
 Task("Cleanup")
@@ -156,7 +209,11 @@ Task("MakeDist")
         CopyFiles("./bin/*.*", bepinDir + Directory("core"));
         CopyFiles(doorstopFiles.ToString(), doorstopTargetDir);
         CopyFiles(doorstopVersionFiles.ToString(), doorstopTargetDir);
+        if(os == "win" && arch == "x64")
+            CopyFileToDirectory(File("./scripts/foa-loader/Verify-FoAMonoLoaderPackage.ps1"), distArchDir);
         FileWriteText(distArchDir + File("changelog.txt"), changelog);
+        if(os == "win" && arch == "x64")
+            WriteFoaLoaderManifest(distArchDir, os, arch);
     }
 
     PackageBepin("win", "x64", "winhttp.dll", "doorstop_config.ini");

@@ -77,6 +77,8 @@ namespace BepInEx.Preloader
 					Logger.LogWarning($"Failed to apply runtime patches for Mono. See more info in the output log. Error message: {runtimePatchException.Message}");
 
 				Logger.LogMessage("Preloader started");
+				FoABootstrapDiagnostics.Mark("FOA-BOOT-100", "preloader", "BepInEx preloader started.",
+					FoABootstrapDiagnostics.RuntimeContext(Paths.GameRootPath, Paths.BepInExRootPath, Paths.BepInExAssemblyDirectory, Paths.PluginPath, Paths.PatcherPluginPath));
 
 				AssemblyPatcher.AddPatcher(new PatcherPlugin
 				{
@@ -96,6 +98,8 @@ namespace BepInEx.Preloader
 				AssemblyPatcher.DisposePatchers();
 
 				Logger.LogMessage("Preloader finished");
+				FoABootstrapDiagnostics.Mark("FOA-BOOT-199", "preloader", "BepInEx preloader finished.",
+					FoABootstrapDiagnostics.RuntimeContext(Paths.GameRootPath, Paths.BepInExRootPath, Paths.BepInExAssemblyDirectory, Paths.PluginPath, Paths.PatcherPluginPath));
 
 				Logger.Listeners.Remove(PreloaderLog);
 
@@ -134,6 +138,8 @@ namespace BepInEx.Preloader
 				File.WriteAllText(
 					Path.Combine(Paths.GameRootPath, $"preloader_{DateTime.Now:yyyyMMdd_HHmmss_fff}.log"),
 					log + ex);
+				FoABootstrapDiagnostics.Exception("BEP-002", "preloader", "BepInEx preloader failed before normal chainloader startup.", ex,
+					FoABootstrapDiagnostics.RuntimeContext(Paths.GameRootPath, Paths.BepInExRootPath, Paths.BepInExAssemblyDirectory, Paths.PluginPath, Paths.PatcherPluginPath));
 			}
 		}
 

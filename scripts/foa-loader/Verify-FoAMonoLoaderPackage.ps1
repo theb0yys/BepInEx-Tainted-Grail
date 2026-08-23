@@ -1,0 +1,229 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [string] $PackageRoot,
+
+    [switch] $AsJson
+)
+
+$ErrorActionPreference = 'Stop'
+
+function New-Finding {
+    param(
+        [string] $Code,
+        [string] $Stage,
+        [string] $Severity,
+        [string] $Message,
+        [string] $Path
+    )
+
+    [pscustomobject]@{
+        code = $Code
+        stage = $Stage
+        severity = $Severity
+        message = $Message
+        path = $Path
+    }
+}
+
+function Get-Sha256 {
+    param([string] $Path)
+    "sha256:$((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant())"
+}
+
+function Get-PeMachine {
+    param([string] $Path)
+
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -lt 0x40) {
+        return 'invalid'
+    }
+
+    $peOffset = [BitConverter]::ToInt32($bytes, 0x3c)
+    if ($peOffset -lt 0 -or ($peOffset + 6) -ge $bytes.Length) {
+        return 'invalid'
+    }
+
+    $machine = [BitConverter]::ToUInt16($bytes, $peOffset + 4)
+    switch ($machine) {
+        0x8664 { 'x64'; break }
+        0x14c { 'x86'; break }
+        default { ('0x{0:x}' -f $machine) }
+    }
+}
+
+$root = (Resolve-Path -LiteralPath $PackageRoot).Path
+$findings = New-Object System.Collections.Generic.List[object]
+
+function Get-RelativePackagePath {
+    param([string] $Path)
+
+    $fullPath = (Resolve-Path -LiteralPath $Path).Path
+    $fullPath.Substring($root.Length).TrimStart([char[]] @('\', '/')).Replace('\', '/')
+}
+
+$requiredFiles = @(
+    'winhttp.dll',
+    'doorstop_config.ini',
+    '.doorstop_version',
+    'changelog.txt',
+    'BepInEx\core\BepInEx.dll',
+    'BepInEx\core\BepInEx.Preloader.dll',
+    'BepInEx\core\0Harmony.dll',
+    'BepInEx\core\Mono.Cecil.dll',
+    'BepInEx\core\MonoMod.RuntimeDetour.dll',
+    'BepInEx\core\MonoMod.Utils.dll'
+)
+
+foreach ($relativePath in $requiredFiles) {
+    $path = Join-Path $root $relativePath
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        $findings.Add((New-Finding 'PKG-001' 'package-layout' 'Error' 'Required FoA Mono Loader file is missing.' $relativePath))
+    }
+}
+
+$requiredDirectories = @(
+    'BepInEx\core',
+    'BepInEx\plugins',
+    'BepInEx\patchers'
+)
+
+foreach ($relativePath in $requiredDirectories) {
+    $path = Join-Path $root $relativePath
+    if (-not (Test-Path -LiteralPath $path -PathType Container)) {
+        $findings.Add((New-Finding 'PKG-001' 'package-layout' 'Error' 'Required FoA Mono Loader directory is missing.' $relativePath))
+    }
+}
+
+$v6Markers = @(
+    'BepInEx\core\BepInEx.Core.dll',
+    'BepInEx\core\BepInEx.Unity.Mono.dll',
+    'BepInEx\core\BepInEx.Unity.Mono.Preloader.dll'
+)
+
+foreach ($relativePath in $v6Markers) {
+    $path = Join-Path $root $relativePath
+    if (Test-Path -LiteralPath $path -PathType Leaf) {
+        $findings.Add((New-Finding 'PKG-002' 'package-layout' 'Error' 'BepInEx 6 marker file exists in a v5 FoA Mono Loader package.' $relativePath))
+    }
+}
+
+$configPath = Join-Path $root 'doorstop_config.ini'
+if (Test-Path -LiteralPath $configPath -PathType Leaf) {
+    $config = Get-Content -LiteralPath $configPath -Raw
+    if ($config -notmatch '(?im)^\s*enabled\s*=\s*true\s*$') {
+        $findings.Add((New-Finding 'NAT-003' 'doorstop-config' 'Error' 'Doorstop is not enabled.' 'doorstop_config.ini'))
+    }
+    if ($config -notmatch '(?im)^\s*target_assembly\s*=\s*BepInEx\\core\\BepInEx\.Preloader\.dll\s*$') {
+        $findings.Add((New-Finding 'NAT-003' 'doorstop-config' 'Error' 'Doorstop target_assembly is not the v5 Mono preloader.' 'doorstop_config.ini'))
+    }
+    if ($config -notmatch '(?im)^\s*redirect_output_log\s*=\s*true\s*$') {
+        $findings.Add((New-Finding 'NAT-003' 'doorstop-config' 'Error' 'Doorstop output_log redirection is not enabled.' 'doorstop_config.ini'))
+    }
+}
+
+$winhttpPath = Join-Path $root 'winhttp.dll'
+if (Test-Path -LiteralPath $winhttpPath -PathType Leaf) {
+    $machine = Get-PeMachine $winhttpPath
+    if ($machine -ne 'x64') {
+        $findings.Add((New-Finding 'NAT-001' 'native-proxy' 'Error' "winhttp.dll is not x64. Detected machine: $machine." 'winhttp.dll'))
+    }
+}
+
+$manifestPath = Join-Path $root 'FoALoader.manifest.json'
+if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+    $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'FoALoader.manifest.json is missing.' 'FoALoader.manifest.json'))
+} else {
+    try {
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    } catch {
+        $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "FoALoader.manifest.json is not valid JSON: $($_.Exception.Message)" 'FoALoader.manifest.json'))
+        $manifest = $null
+    }
+
+    if ($null -ne $manifest) {
+        if ($manifest.schemaVersion -ne 'foa-loader-manifest-v1') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest schemaVersion is not foa-loader-manifest-v1.' 'FoALoader.manifest.json'))
+        }
+        if ($manifest.package -ne 'FoA Mono Loader') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest package identity is not FoA Mono Loader.' 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.BepInEx -ne '5.4.23.5') {
+            $findings.Add((New-Finding 'PKG-002' 'manifest' 'Error' "Manifest BepInEx component version is '$($manifest.components.BepInEx)', expected 5.4.23.5." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.UnityDoorstop -ne '4.5.0') {
+            $findings.Add((New-Finding 'PKG-002' 'manifest' 'Error' "Manifest UnityDoorstop component version is '$($manifest.components.UnityDoorstop)', expected 4.5.0." 'FoALoader.manifest.json'))
+        }
+
+        $attestedPaths = New-Object 'System.Collections.Generic.HashSet[string]' -ArgumentList ([StringComparer]::OrdinalIgnoreCase)
+        foreach ($entry in @($manifest.files)) {
+            if ([string]::IsNullOrWhiteSpace($entry.path) -or [string]::IsNullOrWhiteSpace($entry.sha256)) {
+                $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest file entry is missing path or sha256.' 'FoALoader.manifest.json'))
+                continue
+            }
+
+            $entryRelativePath = ([string] $entry.path).Replace('\', '/')
+            if (-not $attestedPaths.Add($entryRelativePath)) {
+                $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest file entry is duplicated.' $entryRelativePath))
+            }
+
+            $entryPath = Join-Path $root $entryRelativePath
+            if (-not (Test-Path -LiteralPath $entryPath -PathType Leaf)) {
+                $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest file entry is missing from disk.' $entryRelativePath))
+                continue
+            }
+
+            $actualHash = Get-Sha256 $entryPath
+            if ($actualHash -ne $entry.sha256) {
+                $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest hash mismatch. Expected $($entry.sha256), found $actualHash." $entryRelativePath))
+            }
+        }
+
+        $actualPackageFiles = Get-ChildItem -LiteralPath $root -Recurse -File |
+            Where-Object { $_.FullName -ne $manifestPath }
+
+        foreach ($file in @($actualPackageFiles)) {
+            $relativePath = Get-RelativePackagePath $file.FullName
+            if (-not $attestedPaths.Contains($relativePath)) {
+                $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Package file is not attested by FoALoader.manifest.json.' $relativePath))
+            }
+        }
+    }
+}
+
+try {
+    $zoneStreams = Get-ChildItem -LiteralPath $root -Recurse -File |
+        ForEach-Object {
+            Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue
+        }
+
+    foreach ($stream in @($zoneStreams)) {
+        if ($null -ne $stream) {
+            $relative = $stream.FileName.Substring($root.Length).TrimStart('\')
+            $findings.Add((New-Finding 'PKG-001' 'package-zone' 'Warning' 'Zone.Identifier alternate data stream is present; unblock before launch.' $relative))
+        }
+    }
+} catch {
+    $findings.Add((New-Finding 'PKG-001' 'package-zone' 'Warning' "Zone.Identifier scan could not run: $($_.Exception.Message)" $root))
+}
+
+$hasErrors = @($findings | Where-Object { $_.severity -eq 'Error' }).Count -gt 0
+$hasWarnings = @($findings | Where-Object { $_.severity -eq 'Warning' }).Count -gt 0
+$status = if ($hasErrors) { 'FAIL' } elseif ($hasWarnings) { 'WARN' } else { 'PASS' }
+
+$result = [pscustomobject]@{
+    status = $status
+    packageRoot = $root
+    checkedAtUtc = [DateTime]::UtcNow.ToString('o')
+    findings = @($findings)
+}
+
+if ($AsJson) {
+    $result | ConvertTo-Json -Depth 8
+} else {
+    $result
+}
+
+if ($hasErrors) {
+    throw "FoA Mono Loader package validation failed with $(@($findings | Where-Object { $_.severity -eq 'Error' }).Count) error finding(s)."
+}

@@ -1,0 +1,60 @@
+# FoA Mono Loader
+
+This fork is the Tainted Grail: The Fall of Avalon Mono loader track. Phase 1 keeps the BepInEx v5 plugin API intact and hardens the loader package around upstream BepInEx 5.4.23.5 and UnityDoorstop 4.5.0.
+
+## Baseline
+
+- BepInEx: 5.4.23.5
+- UnityDoorstop: 4.5.0
+- Runtime: Windows x64 Unity Mono
+- Doorstop target: `BepInEx\core\BepInEx.Preloader.dll`
+- Doorstop output redirection: `redirect_output_log = true`
+
+The current FoA Mono mod ecosystem expects the v5 assembly surface, especially `BepInEx.dll`, `BepInPlugin`, and `BaseUnityPlugin`. Do not migrate this loader track to BepInEx 6 without a separate compatibility plan.
+
+## Phase 1 Guarantees
+
+- The `win_x64` loader package includes `BepInEx\core`, `BepInEx\plugins`, and `BepInEx\patchers`.
+- The `win_x64` loader package includes `FoALoader.manifest.json`.
+- The manifest records package identity, FoA loader version, BepInEx version, Doorstop version, source commit, and SHA-256 hashes for packaged files.
+- The package includes `Verify-FoAMonoLoaderPackage.ps1` for file layout, hash, Doorstop config, x64 proxy, mixed-version, and Zone.Identifier checks.
+- The preloader writes `FoALoader.bootstrap.log` before normal BepInEx logging is guaranteed.
+
+## Failure Stage Codes
+
+Later stages are `NOT_RUN` when an earlier stage fails.
+
+| Code | Stage | Meaning |
+| --- | --- | --- |
+| `FOA-001` | Game branch | FoA executable or Mono branch is wrong or unknown. |
+| `PKG-001` | Package | Required file is missing, hash mismatched, or package state is blocked. |
+| `PKG-002` | Package | Mixed BepInEx generation or version layout detected. |
+| `NAT-001` | Native proxy | `winhttp.dll` is missing, wrong architecture, or cannot be used. |
+| `NAT-002` | Native proxy | Windows loads the system proxy instead of the local proxy. |
+| `NAT-003` | Doorstop config | Doorstop config is missing, invalid, or not read. |
+| `MON-001` | Mono runtime | Unity Mono runtime could not be located or loaded. |
+| `MON-002` | Managed preloader | Managed preloader was not invoked. |
+| `BEP-001` | Preloader | Required BepInEx preloader/core file is missing or wrong. |
+| `BEP-002` | Preloader | Exception occurred before normal chainloader logging. |
+| `BEP-003` | Chainloader | Chainloader did not start. |
+| `PLG-001` | Plugins | Plugin discovery failed. |
+| `PLG-002` | Plugins | Plugin dependency conflict. |
+| `PLG-003` | Plugins | Plugin exception during load. |
+| `UPD-001` | Update | Unknown FoA build invalidates the loader manifest. |
+| `UPD-002` | Update | Branch switch invalidated loader files. |
+
+## Validation
+
+Static Windows package-layout gate:
+
+```powershell
+.\scripts\foa-loader\Test-FoAMonoLoaderPackageLayout.ps1
+```
+
+Built package gate:
+
+```powershell
+.\scripts\foa-loader\Verify-FoAMonoLoaderPackage.ps1 -PackageRoot .\bin\dist\win_x64
+```
+
+These checks prove only source/package structure. They do not prove live Doorstop injection, plugin load, or gameplay behavior.

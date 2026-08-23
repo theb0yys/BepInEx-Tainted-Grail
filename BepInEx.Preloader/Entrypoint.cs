@@ -31,14 +31,14 @@ namespace BepInEx.Preloader
 		{
 			foreach (string criticalAssembly in CriticalAssemblies)
 			{
+				string criticalAssemblyPath = Path.Combine(Paths.BepInExAssemblyDirectory, criticalAssembly);
 				try
 				{
-					Assembly.LoadFile(Path.Combine(Paths.BepInExAssemblyDirectory, criticalAssembly));
+					Assembly.LoadFile(criticalAssemblyPath);
 				}
-				catch (Exception)
+				catch (Exception ex)
 				{
-					// Suppress error for now
-					// TODO: Should we crash here if load fails? Can't use logging at this point
+					FoABootstrapDiagnostics.Exception("BEP-001", "critical-assembly-load", "A required early BepInEx assembly could not be loaded.", ex, criticalAssemblyPath);
 				}
 			}
 		}
@@ -51,6 +51,9 @@ namespace BepInEx.Preloader
 
 			Paths.SetExecutablePath(EnvVars.DOORSTOP_PROCESS_PATH, bepinPath, EnvVars.DOORSTOP_MANAGED_FOLDER_DIR, EnvVars.DOORSTOP_DLL_SEARCH_DIRS);
 
+			FoABootstrapDiagnostics.Mark("FOA-BOOT-010", "preloader-premain", "Doorstop environment was accepted and BepInEx paths were initialized.",
+				FoABootstrapDiagnostics.RuntimeContext(Paths.GameRootPath, Paths.BepInExRootPath, Paths.BepInExAssemblyDirectory, Paths.PluginPath, Paths.PatcherPluginPath));
+			FoABootstrapDiagnostics.VerifyCoreLayout(Paths.BepInExAssemblyDirectory);
 			LoadCriticalAssemblies();
 			AppDomain.CurrentDomain.AssemblyResolve += LocalResolve;
 			// Remove temporary resolver early so it won't override local resolver
@@ -121,6 +124,7 @@ namespace Doorstop
 
 				string gamePath = Path.GetDirectoryName(EnvVars.DOORSTOP_PROCESS_PATH) ?? ".";
 				silentExceptionLog = Path.Combine(gamePath, silentExceptionLog);
+				FoABootstrapDiagnostics.Mark("FOA-BOOT-001", "doorstop-entry", "Doorstop invoked the FoA Mono Loader managed preloader.", FoABootstrapDiagnostics.DoorstopContext());
 
 				// Get the path of this DLL via Doorstop env var because Assembly.Location mangles non-ASCII characters on some versions of Mono for unknown reasons
 				preloaderPath = Path.GetDirectoryName(Path.GetFullPath(EnvVars.DOORSTOP_INVOKE_DLL_PATH));
@@ -135,6 +139,7 @@ namespace Doorstop
 			}
 			catch (Exception ex)
 			{
+				FoABootstrapDiagnostics.Exception("BEP-002", "doorstop-entry", "Exception before the BepInEx preloader completed startup.", ex, FoABootstrapDiagnostics.DoorstopContext());
 				File.WriteAllText(silentExceptionLog, ex.ToString());
 			}
 			finally
