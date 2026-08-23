@@ -123,7 +123,7 @@ namespace Doorstop
 				EnvVars.LoadVars();
 
 				string gamePath = Path.GetDirectoryName(EnvVars.DOORSTOP_PROCESS_PATH) ?? ".";
-				silentExceptionLog = Path.Combine(gamePath, silentExceptionLog);
+				silentExceptionLog = FoABootstrapDiagnostics.ResolveLogPath(gamePath, silentExceptionLog);
 				FoABootstrapDiagnostics.Mark("FOA-BOOT-001", "doorstop-entry", "Doorstop invoked the FoA Mono Loader managed preloader.", FoABootstrapDiagnostics.DoorstopContext());
 
 				// Get the path of this DLL via Doorstop env var because Assembly.Location mangles non-ASCII characters on some versions of Mono for unknown reasons
@@ -140,6 +140,8 @@ namespace Doorstop
 			catch (Exception ex)
 			{
 				FoABootstrapDiagnostics.Exception("BEP-002", "doorstop-entry", "Exception before the BepInEx preloader completed startup.", ex, FoABootstrapDiagnostics.DoorstopContext());
+				string silentExceptionLogDirectory = Path.GetDirectoryName(silentExceptionLog);
+				Directory.CreateDirectory(string.IsNullOrEmpty(silentExceptionLogDirectory) ? "." : silentExceptionLogDirectory);
 				File.WriteAllText(silentExceptionLog, ex.ToString());
 			}
 			finally

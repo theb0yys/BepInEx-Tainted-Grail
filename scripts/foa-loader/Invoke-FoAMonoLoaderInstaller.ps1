@@ -5,7 +5,7 @@ param(
 
     [string] $PackageRoot,
 
-    [ValidateSet('Check', 'Repair', 'Deploy', 'Unblock')]
+    [ValidateSet('Check', 'Repair', 'Deploy', 'Unblock', 'OrganizeLogs')]
     [string] $Mode = 'Check',
 
     [string] $HealthScriptPath,
@@ -16,6 +16,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+$FoALogRootRelativePath = 'FoALoader\logs'
+$InstallerLogRelativePath = 'FoALoader\logs\installer\FoALoader.installer.log'
 
 function New-InstallerFinding {
     param(
@@ -88,10 +91,95 @@ function Write-InstallerLog {
         [string] $Message
     )
 
-    $logPath = Join-Path $Root 'FoALoader.installer.log'
+    $logPath = Join-Path $Root $InstallerLogRelativePath
+    $logDirectory = Split-Path -Parent $logPath
+    if (-not (Test-Path -LiteralPath $logDirectory -PathType Container)) {
+        New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
+    }
+
     $line = "$(Get-Date -Format o) $Message"
     Add-Content -LiteralPath $logPath -Value $line
     $logPath
+}
+
+function Get-RelativeInstallerPath {
+    param(
+        [string] $Root,
+        [string] $Path
+    )
+
+    $rootPath = [System.IO.Path]::GetFullPath($Root).TrimEnd('\', '/')
+    $fullPath = [System.IO.Path]::GetFullPath($Path)
+    $prefix = $rootPath + [System.IO.Path]::DirectorySeparatorChar
+    if ($fullPath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+        return $fullPath.Substring($prefix.Length).Replace('\', '/')
+    }
+
+    $fullPath
+}
+
+function Get-UniqueLogDestination {
+    param(
+        [string] $Root,
+        [string] $Category,
+        [System.IO.FileInfo] $Source
+    )
+
+    $logDirectory = Join-Path (Join-Path $Root $FoALogRootRelativePath) $Category
+    if (-not (Test-Path -LiteralPath $logDirectory -PathType Container)) {
+        New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
+    }
+
+    $candidate = Join-Path $logDirectory $Source.Name
+    if (-not (Test-Path -LiteralPath $candidate)) {
+        return $candidate
+    }
+
+    $stamp = $Source.LastWriteTimeUtc.ToString('yyyyMMdd-HHmmssfff')
+    $baseName = [System.IO.Path]::GetFileNameWithoutExtension($Source.Name)
+    $extension = [System.IO.Path]::GetExtension($Source.Name)
+    $candidate = Join-Path $logDirectory "$baseName-$stamp$extension"
+    $index = 1
+    while (Test-Path -LiteralPath $candidate) {
+        $candidate = Join-Path $logDirectory "$baseName-$stamp-$index$extension"
+        $index++
+    }
+
+    $candidate
+}
+
+function Move-FoALoaderLogs {
+    param([string] $Root)
+
+    $actions = New-Object System.Collections.Generic.List[object]
+    $knownLogSets = @(
+        [pscustomobject]@{ Category = 'installer'; Filter = 'FoALoader.installer.log' },
+        [pscustomobject]@{ Category = 'bootstrap'; Filter = 'FoALoader.bootstrap.log' },
+        [pscustomobject]@{ Category = 'bootstrap'; Filter = 'preloader_*.log' },
+        [pscustomobject]@{ Category = 'doorstop'; Filter = 'doorstop_*.log' },
+        [pscustomobject]@{ Category = 'doorstop'; Filter = 'output_log.txt' }
+    )
+
+    foreach ($set in $knownLogSets) {
+        $files = @(Get-ChildItem -LiteralPath $Root -Filter $set.Filter -File -ErrorAction SilentlyContinue)
+        foreach ($file in $files) {
+            $destination = Get-UniqueLogDestination -Root $Root -Category $set.Category -Source $file
+            if ([string]::Equals($file.FullName, $destination, [StringComparison]::OrdinalIgnoreCase)) {
+                continue
+            }
+
+            Move-Item -LiteralPath $file.FullName -Destination $destination -Force
+            $actions.Add([pscustomobject]@{
+                action = 'organized-log'
+                category = $set.Category
+                path = Get-RelativeInstallerPath $Root $file.FullName
+                destination = Get-RelativeInstallerPath $Root $destination
+                copied = $false
+            })
+        }
+    }
+
+    $actions.ToArray()
 }
 
 function Copy-ManifestFiles {
@@ -217,10 +305,15 @@ function Clear-ZoneIdentifierStreams {
     $actions.ToArray()
 }
 
-if ([string]::IsNullOrWhiteSpace($PackageRoot)) {
-    $PackageRoot = $PSScriptRoot
+$package = $PSScriptRoot
+if ($Mode -eq 'Repair' -or $Mode -eq 'Deploy') {
+    if ([string]::IsNullOrWhiteSpace($PackageRoot)) {
+        $PackageRoot = $PSScriptRoot
+    }
+    $package = (Resolve-Path -LiteralPath $PackageRoot).Path
+} elseif (-not [string]::IsNullOrWhiteSpace($PackageRoot) -and (Test-Path -LiteralPath $PackageRoot -PathType Container)) {
+    $package = (Resolve-Path -LiteralPath $PackageRoot).Path
 }
-$package = (Resolve-Path -LiteralPath $PackageRoot).Path
 
 $deployment = [System.IO.Path]::GetFullPath($DeploymentRoot)
 if (-not (Test-Path -LiteralPath $deployment -PathType Container)) {
@@ -232,6 +325,7 @@ if (-not (Test-Path -LiteralPath $deployment -PathType Container)) {
         deploymentRoot = $deployment
         packageRoot = $package
         logPath = $null
+        logRoot = $null
         checkedAtUtc = [DateTime]::UtcNow.ToString('o')
         before = $null
         after = $null
@@ -286,6 +380,19 @@ if ($Mode -eq 'Repair' -or $Mode -eq 'Deploy' -or $Mode -eq 'Unblock') {
     }
 }
 
+if ($Mode -eq 'Check' -or $Mode -eq 'Repair' -or $Mode -eq 'Deploy' -or $Mode -eq 'Unblock' -or $Mode -eq 'OrganizeLogs') {
+    try {
+        $organizeActions = @(Move-FoALoaderLogs $deployment)
+        if ($organizeActions.Count -gt 0) {
+            $actions = @($actions) + $organizeActions
+        }
+        Write-InstallerLog $deployment "mode=$Mode organizedLogs=$($organizeActions.Count)" | Out-Null
+    } catch {
+        $findings.Add((New-InstallerFinding 'PKG-001' 'log-organization' 'Error' "Log organization failed: $($_.Exception.Message)" $deployment))
+        Write-InstallerLog $deployment "mode=$Mode organizeLogsError=$($_.Exception.Message)" | Out-Null
+    }
+}
+
 $after = Invoke-DeploymentHealth $deployment $healthScript
 Write-InstallerLog $deployment "mode=$Mode afterStatus=$($after.status) afterHealthState=$($after.healthState)" | Out-Null
 
@@ -309,7 +416,8 @@ $result = [pscustomobject]@{
     healthState = $after.healthState
     deploymentRoot = $deployment
     packageRoot = $package
-    logPath = (Join-Path $deployment 'FoALoader.installer.log')
+    logPath = (Join-Path $deployment $InstallerLogRelativePath)
+    logRoot = (Join-Path $deployment $FoALogRootRelativePath)
     checkedAtUtc = [DateTime]::UtcNow.ToString('o')
     before = $before
     after = $after

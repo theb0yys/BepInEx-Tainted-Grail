@@ -21,6 +21,8 @@ internal static class Program
 
 internal sealed class MainForm : Form
 {
+    private const int ActionButtonCount = 7;
+
     private readonly TextBox _deploymentRoot = new();
     private readonly TextBox _packageRoot = new();
     private readonly Label _state = new();
@@ -137,7 +139,7 @@ internal sealed class MainForm : Form
         var pathRowHeight = Math.Max(58, pathRowContent + 34);
         var pathPanelHeight = Math.Max(164, (pathRowHeight * 2) + 34);
         var actionRowHeight = Math.Max(56, TextHeight("Verify Package", actionButtonFont) + 30);
-        var mainPanelHeight = Math.Max(376, (actionRowHeight * 6) + 42);
+        var mainPanelHeight = Math.Max(432, (actionRowHeight * ActionButtonCount) + 42);
         var stateRowHeight = Math.Max(48, TextHeight("PASS / PACKAGE_HEALTHY", stateFont) + 18);
         var summaryRowHeight = Math.Max(40, TextHeight("No check has run in this session.", summaryFont) + 14);
         var pathLabelWidth = Math.Max(220, Math.Max(TextWidth("Game root", pathLabelFont), TextWidth("Package", pathLabelFont)) + 44);
@@ -314,10 +316,10 @@ internal sealed class MainForm : Form
             Dock = DockStyle.Top,
             AutoSize = true,
             ColumnCount = 1,
-            RowCount = 6,
+            RowCount = ActionButtonCount,
             BackColor = Color.Transparent
         };
-        for (var i = 0; i < 6; i++)
+        for (var i = 0; i < ActionButtonCount; i++)
             actionGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.ActionRowHeight));
         actions.Controls.Add(actionGrid);
 
@@ -328,7 +330,8 @@ internal sealed class MainForm : Form
         actionGrid.Controls.Add(ActionButton("Deploy", () => RunInstallerModeAsync("Deploy")), 0, 2);
         actionGrid.Controls.Add(ActionButton("Unblock", () => RunInstallerModeAsync("Unblock")), 0, 3);
         actionGrid.Controls.Add(ActionButton("Verify Package", RunPackageVerifyAsync), 0, 4);
-        actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 5);
+        actionGrid.Controls.Add(ActionButton("Organize Logs", () => RunInstallerModeAsync("OrganizeLogs")), 0, 5);
+        actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 6);
 
         var status = new FantasyPanel(_assets.Panel)
         {
@@ -525,7 +528,8 @@ internal sealed class MainForm : Form
             "-NoThrow"
         };
 
-        if (!string.Equals(mode, "Check", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(mode, "Repair", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(mode, "Deploy", StringComparison.OrdinalIgnoreCase))
         {
             args.Add("-PackageRoot");
             args.Add(packageRoot);
@@ -550,6 +554,7 @@ internal sealed class MainForm : Form
             script,
             "-PackageRoot",
             packageRoot,
+            "-AllowRuntimeFiles",
             "-AsJson",
             "-NoThrow"
         });
@@ -566,10 +571,12 @@ internal sealed class MainForm : Form
 
         try
         {
+            var logRoot = Path.Combine(root, "FoALoader", "logs");
+            Directory.CreateDirectory(logRoot);
             Process.Start(new ProcessStartInfo
             {
                 FileName = "explorer.exe",
-                Arguments = Quote(root),
+                Arguments = Quote(logRoot),
                 UseShellExecute = true
             });
         }

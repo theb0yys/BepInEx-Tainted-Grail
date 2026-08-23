@@ -73,6 +73,62 @@ function Get-RelativeDeploymentPath {
 $findings = New-Object System.Collections.Generic.List[object]
 $validator = Resolve-ValidatorPath $root
 
+function Get-UniqueLogFiles {
+    param([object[]] $Files)
+
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' -ArgumentList ([StringComparer]::OrdinalIgnoreCase)
+    function Add-LogCandidate {
+        param([object] $Candidate)
+
+        if ($null -eq $Candidate) {
+            return
+        }
+
+        if ($Candidate -is [System.Array]) {
+            foreach ($item in $Candidate) {
+                Add-LogCandidate $item
+            }
+            return
+        }
+
+        if ($Candidate -is [System.Collections.IEnumerable] -and -not ($Candidate -is [string]) -and -not ($Candidate -is [System.IO.FileInfo])) {
+            foreach ($item in $Candidate) {
+                Add-LogCandidate $item
+            }
+            return
+        }
+
+        $path = if ($Candidate -is [System.IO.FileInfo]) { $Candidate.FullName } else { [string] $Candidate }
+        if ([string]::IsNullOrWhiteSpace($path) -or -not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            return
+        }
+
+        $fullPath = (Resolve-Path -LiteralPath $path).Path
+        if ($seen.Add($fullPath)) {
+            Get-Item -LiteralPath $fullPath
+        }
+    }
+
+    foreach ($file in @($Files)) {
+        Add-LogCandidate $file
+    }
+}
+
+function Get-LogFiles {
+    param(
+        [string] $Root,
+        [string] $RelativeDirectory,
+        [string] $Filter
+    )
+
+    $directory = if ([string]::IsNullOrWhiteSpace($RelativeDirectory)) { $Root } else { Join-Path $Root $RelativeDirectory }
+    if (-not (Test-Path -LiteralPath $directory -PathType Container)) {
+        return @()
+    }
+
+    @(Get-ChildItem -LiteralPath $directory -Filter $Filter -File -ErrorAction SilentlyContinue)
+}
+
 if ([string]::IsNullOrWhiteSpace($validator)) {
     $findings.Add((New-Finding 'PKG-001' 'installer-contract' 'Error' 'FoA package validator could not be found.' 'Verify-FoAMonoLoaderPackage.ps1'))
 } else {
@@ -88,13 +144,26 @@ if ([string]::IsNullOrWhiteSpace($validator)) {
 }
 
 $manifestPath = Join-Path $root 'FoALoader.manifest.json'
-$bootstrapLogPath = Join-Path $root 'FoALoader.bootstrap.log'
-$outputLogPath = Join-Path $root 'output_log.txt'
+$organizedLogRoot = Join-Path $root 'FoALoader\logs'
 $bepInExLogPath = Join-Path $root 'BepInEx\LogOutput.log'
-$nativeDoorstopLogs = @(Get-ChildItem -LiteralPath $root -Filter 'doorstop_*.log' -File -ErrorAction SilentlyContinue)
-$preloaderLogs = @(Get-ChildItem -LiteralPath $root -Filter 'preloader_*.log' -File -ErrorAction SilentlyContinue)
+$bootstrapLogFiles = @(Get-UniqueLogFiles @(
+    (Join-Path $root 'FoALoader.bootstrap.log'),
+    (Get-LogFiles $root 'FoALoader\logs\bootstrap' 'FoALoader.bootstrap*.log')
+))
+$outputLogFiles = @(Get-UniqueLogFiles @(
+    (Join-Path $root 'output_log.txt'),
+    (Get-LogFiles $root 'FoALoader\logs\doorstop' 'output_log*.txt')
+))
+$nativeDoorstopLogs = @(Get-UniqueLogFiles @(
+    (Get-LogFiles $root '' 'doorstop_*.log'),
+    (Get-LogFiles $root 'FoALoader\logs\doorstop' 'doorstop_*.log')
+))
+$preloaderLogs = @(Get-UniqueLogFiles @(
+    (Get-LogFiles $root '' 'preloader_*.log'),
+    (Get-LogFiles $root 'FoALoader\logs\bootstrap' 'preloader_*.log')
+))
 
-$bootstrapLog = Read-OptionalFile $bootstrapLogPath
+$bootstrapLog = (@($bootstrapLogFiles) | ForEach-Object { Read-OptionalFile $_.FullName }) -join [Environment]::NewLine
 $hasBootstrapError = $false
 $hasBootstrapStarted = $false
 $hasPreloaderStarted = $false
@@ -129,7 +198,8 @@ if ($null -ne $bootstrapLog) {
 }
 
 if ($hasBootstrapError) {
-    $findings.Add((New-Finding 'BEP-002' 'runtime-health' 'Error' 'Bootstrap diagnostics reported an early preloader error.' 'FoALoader.bootstrap.log'))
+    $bootstrapFindingPath = if ($bootstrapLogFiles.Count -gt 0) { Get-RelativeDeploymentPath (($bootstrapLogFiles | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1).FullName) } else { 'FoALoader/logs/bootstrap/FoALoader.bootstrap.log' }
+    $findings.Add((New-Finding 'BEP-002' 'runtime-health' 'Error' 'Bootstrap diagnostics reported an early preloader error.' $bootstrapFindingPath))
 }
 
 if ($hasNativeDoorstopError) {
@@ -139,7 +209,8 @@ if ($hasNativeDoorstopError) {
 }
 
 if ($preloaderLogs.Count -gt 0) {
-    $findings.Add((New-Finding 'BEP-002' 'runtime-health' 'Error' 'preloader_*.log exists, indicating a preloader exception path was used.' 'preloader_*.log'))
+    $preloaderFindingPath = Get-RelativeDeploymentPath (($preloaderLogs | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1).FullName)
+    $findings.Add((New-Finding 'BEP-002' 'runtime-health' 'Error' 'preloader_*.log exists, indicating a preloader exception path was used.' $preloaderFindingPath))
 }
 
 $hasErrors = @($findings | Where-Object { $_.severity -eq 'Error' }).Count -gt 0
@@ -175,17 +246,19 @@ $result = [pscustomobject]@{
     healthState = $healthState
     deploymentRoot = $root
     manifestPath = $manifestPath
+    logRoot = $organizedLogRoot
     checkedAtUtc = [DateTime]::UtcNow.ToString('o')
     signals = [pscustomobject]@{
         manifestPresent = (Test-Path -LiteralPath $manifestPath -PathType Leaf)
         localProxyPresent = (Test-Path -LiteralPath (Join-Path $root 'winhttp.dll') -PathType Leaf)
+        organizedLogRootPresent = (Test-Path -LiteralPath $organizedLogRoot -PathType Container)
         nativeDoorstopLogCount = $nativeDoorstopLogs.Count
         nativeDoorstopLatestLog = if ($null -ne $nativeDoorstopLatestPath) { Get-RelativeDeploymentPath $nativeDoorstopLatestPath } else { $null }
         nativeDoorstopLatestHasError = $hasNativeDoorstopError
         nativeDoorstopEnabled = $hasNativeDoorstopEnabled
         nativeDoorstopManagedInvoke = $hasNativeDoorstopManagedInvoke
-        bootstrapLogPresent = (Test-Path -LiteralPath $bootstrapLogPath -PathType Leaf)
-        outputLogPresent = (Test-Path -LiteralPath $outputLogPath -PathType Leaf)
+        bootstrapLogPresent = $bootstrapLogFiles.Count -gt 0
+        outputLogPresent = $outputLogFiles.Count -gt 0
         bepinexLogPresent = (Test-Path -LiteralPath $bepInExLogPath -PathType Leaf)
         preloaderLogCount = $preloaderLogs.Count
     }

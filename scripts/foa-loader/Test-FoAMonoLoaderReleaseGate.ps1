@@ -441,9 +441,13 @@ Assert-Gate (@($contract.installerWrapper.checkArguments) -contains 'Invoke-FoAM
 Assert-Gate (@($contract.installerWrapper.repairArguments) -contains 'Repair') 'Packaged repair path must expose Repair mode.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.deployArguments) -contains 'Deploy') 'Packaged deploy path must expose Deploy mode.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.unblockArguments) -contains 'Unblock') 'Packaged unblock path must expose Unblock mode.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.installerWrapper.organizeLogsArguments) -contains 'OrganizeLogs') 'Packaged organize-logs path must expose OrganizeLogs mode.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.installerWrapper.log -eq 'FoALoader\logs\installer\FoALoader.installer.log') 'Packaged installer wrapper log must use the organized installer log path.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.installerWrapper.logRoot -eq 'FoALoader\logs') 'Packaged installer wrapper must expose FoALoader\logs as logRoot.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.executable -eq 'FoALoader.Tools.exe') 'Packaged contract must expose FoALoader.Tools.exe.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.targetFramework -eq 'net8.0-windows') 'Packaged desktop tool must target net8.0-windows.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.uiAssets.storage -eq 'embedded-resource') 'Packaged desktop tool must declare embedded-resource UI assets.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.desktopTool.modes) -contains 'OrganizeLogs') 'Packaged desktop tool modes must include OrganizeLogs.' 'FoALoader.vortex.contract.json'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.exe') -PathType Leaf) 'Packaged desktop repair/validation executable is missing.' 'FoALoader.Tools.exe'
 Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.assets'))) 'Packaged desktop tool must not leave raw FoALoader.Tools.assets files beside the executable.' 'FoALoader.Tools.assets'
 
@@ -471,8 +475,34 @@ Assert-Gate ($checkResult.exitCode -eq 0) "Installer Check exited with code $($c
 Assert-Gate ($checkResult.parsed.status -eq 'PASS') "Installer Check expected PASS, got '$($checkResult.parsed.status)'." $checkResult.uiOutputPath
 Assert-Gate ($successStates -contains $checkResult.parsed.healthState) "Installer Check returned unexpected healthState '$($checkResult.parsed.healthState)'." $checkResult.uiOutputPath
 Assert-Gate (@($checkResult.parsed.findings).Count -eq 0) 'Installer Check reported findings for a clean deployment.' $checkResult.uiOutputPath
-Assert-Gate (Test-Path -LiteralPath $checkResult.installerLogPath -PathType Leaf) 'Installer Check did not write FoALoader.installer.log.' $checkResult.installerLogPath
+Assert-Gate (Test-Path -LiteralPath $checkResult.installerLogPath -PathType Leaf) 'Installer Check did not write the organized installer log.' $checkResult.installerLogPath
 $caseResults.Add($checkResult)
+
+$organizeRoot = New-DeploymentFromPackage 'contract-organize-logs'
+Set-Content -LiteralPath (Join-Path $organizeRoot 'FoALoader.installer.log') -Value 'legacy installer log'
+Set-Content -LiteralPath (Join-Path $organizeRoot 'FoALoader.bootstrap.log') -Value @(
+    'severity=INFO code=FOA-BOOT-001 stage=doorstop-entry message=started',
+    'severity=INFO code=FOA-BOOT-100 stage=preloader message=started',
+    'severity=INFO code=FOA-BOOT-199 stage=preloader message=finished'
+)
+Set-Content -LiteralPath (Join-Path $organizeRoot 'doorstop_1.log') -Value "Doorstop enabled!`nInvoking method 00000000`nDone"
+Set-Content -LiteralPath (Join-Path $organizeRoot 'output_log.txt') -Value 'Doorstop output log exists.'
+$organizeResult = Invoke-ContractCommand 'contract-organize-logs' $contract.installerWrapper.command $contract.installerWrapper.organizeLogsArguments $organizeRoot $wrapperLog
+Assert-Gate ($organizeResult.exitCode -eq 0) "Installer OrganizeLogs exited with code $($organizeResult.exitCode)." $organizeResult.uiOutputPath
+Assert-Gate ($organizeResult.parsed.status -eq 'PASS') "Installer OrganizeLogs expected PASS, got '$($organizeResult.parsed.status)'." $organizeResult.uiOutputPath
+Assert-Gate ($successStates -contains $organizeResult.parsed.healthState) "Installer OrganizeLogs returned unexpected healthState '$($organizeResult.parsed.healthState)'." $organizeResult.uiOutputPath
+Assert-Gate (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs') -PathType Container) 'Installer OrganizeLogs did not create FoALoader\logs.' 'FoALoader\logs'
+Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader.bootstrap.log') -PathType Leaf)) 'Installer OrganizeLogs did not move root FoALoader.bootstrap.log.' 'FoALoader.bootstrap.log'
+Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $organizeRoot 'doorstop_1.log') -PathType Leaf)) 'Installer OrganizeLogs did not move root doorstop_*.log.' 'doorstop_1.log'
+Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $organizeRoot 'output_log.txt') -PathType Leaf)) 'Installer OrganizeLogs did not move root output_log.txt.' 'output_log.txt'
+Assert-Gate (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs\bootstrap\FoALoader.bootstrap.log') -PathType Leaf) 'Installer OrganizeLogs did not move bootstrap diagnostics into FoALoader\logs\bootstrap.' 'FoALoader\logs\bootstrap\FoALoader.bootstrap.log'
+Assert-Gate (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs\doorstop\doorstop_1.log') -PathType Leaf) 'Installer OrganizeLogs did not move Doorstop diagnostics into FoALoader\logs\doorstop.' 'FoALoader\logs\doorstop\doorstop_1.log'
+Assert-Gate (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs\doorstop\output_log.txt') -PathType Leaf) 'Installer OrganizeLogs did not move output_log.txt into FoALoader\logs\doorstop.' 'FoALoader\logs\doorstop\output_log.txt'
+Assert-Gate (@($organizeResult.parsed.actions | Where-Object { $_.action -eq 'organized-log' -and $_.category -eq 'installer' }).Count -eq 1) 'Installer OrganizeLogs did not report installer log organization.' $organizeResult.uiOutputPath
+Assert-Gate (@($organizeResult.parsed.actions | Where-Object { $_.action -eq 'organized-log' -and $_.category -eq 'bootstrap' }).Count -eq 1) 'Installer OrganizeLogs did not report bootstrap log organization.' $organizeResult.uiOutputPath
+Assert-Gate (@($organizeResult.parsed.actions | Where-Object { $_.action -eq 'organized-log' -and $_.category -eq 'doorstop' }).Count -eq 2) 'Installer OrganizeLogs did not report Doorstop log organization.' $organizeResult.uiOutputPath
+Assert-Gate (Test-Path -LiteralPath $organizeResult.installerLogPath -PathType Leaf) 'Installer OrganizeLogs did not write the organized installer log.' $organizeResult.installerLogPath
+$caseResults.Add($organizeResult)
 
 $unblockRoot = New-DeploymentFromPackage 'contract-unblock-zone-identifier'
 $blockedPath = Join-Path $unblockRoot 'BepInEx\plugins\.foa-loader-keep'
@@ -500,7 +530,7 @@ Assert-Gate ($repairResult.parsed.status -eq 'PASS') "Installer Repair expected 
 Assert-Gate ($repairResult.parsed.after.status -eq 'PASS') "Installer Repair expected PASS after-state, got '$($repairResult.parsed.after.status)'." $repairResult.uiOutputPath
 Assert-Gate (@($repairResult.parsed.actions | Where-Object { $_.path -eq 'winhttp.dll' -and $_.copied }).Count -eq 1) 'Installer Repair did not copy mismatched winhttp.dll from manifest evidence.' $repairResult.uiOutputPath
 Assert-Gate ((Get-Sha256 $winhttpPath) -eq $winhttpManifestEntry.sha256) 'Installer Repair did not restore winhttp.dll to the manifest hash.' 'winhttp.dll'
-Assert-Gate (Test-Path -LiteralPath $repairResult.installerLogPath -PathType Leaf) 'Installer Repair did not write FoALoader.installer.log.' $repairResult.installerLogPath
+Assert-Gate (Test-Path -LiteralPath $repairResult.installerLogPath -PathType Leaf) 'Installer Repair did not write the organized installer log.' $repairResult.installerLogPath
 Assert-ManifestDirectories $manifest $repairRoot 'contract-repair-winhttp-mismatch'
 Assert-ManifestFileHashes $manifest $repairRoot 'contract-repair-winhttp-mismatch'
 $caseResults.Add($repairResult)
@@ -515,7 +545,7 @@ Assert-Gate (@($deployResult.parsed.actions | Where-Object { $_.path -eq 'FoALoa
 Assert-Gate (@($deployResult.parsed.actions | Where-Object { $_.path -eq 'BepInEx/plugins' -and $_.copied }).Count -eq 1) 'Installer Deploy did not create BepInEx/plugins from manifest evidence.' $deployResult.uiOutputPath
 Assert-Gate (@($deployResult.parsed.actions | Where-Object { $_.path -eq 'BepInEx/patchers' -and $_.copied }).Count -eq 1) 'Installer Deploy did not create BepInEx/patchers from manifest evidence.' $deployResult.uiOutputPath
 Assert-Gate (@($deployResult.parsed.actions | Where-Object { $_.copied }).Count -ge @($manifest.files).Count) 'Installer Deploy did not copy the manifest file set.' $deployResult.uiOutputPath
-Assert-Gate (Test-Path -LiteralPath $deployResult.installerLogPath -PathType Leaf) 'Installer Deploy did not write FoALoader.installer.log.' $deployResult.installerLogPath
+Assert-Gate (Test-Path -LiteralPath $deployResult.installerLogPath -PathType Leaf) 'Installer Deploy did not write the organized installer log.' $deployResult.installerLogPath
 Assert-ManifestDirectories $manifest $deployRoot 'contract-deploy-empty-root'
 Assert-ManifestFileHashes $manifest $deployRoot 'contract-deploy-empty-root'
 $caseResults.Add($deployResult)

@@ -32,6 +32,7 @@ if (-not $WorkRoot.StartsWith($binPrefix, [StringComparison]::OrdinalIgnoreCase)
 $deploymentHealthPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderDeployment.ps1'
 $installerWrapperPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Invoke-FoAMonoLoaderInstaller.ps1'
 $contractPath = Join-Path $RepositoryRoot 'scripts\foa-loader\FoALoader.vortex.contract.json'
+$installerLogRelativePath = 'FoALoader\logs\installer\FoALoader.installer.log'
 if (-not (Test-Path -LiteralPath $deploymentHealthPath -PathType Leaf)) {
     throw "Deployment health script is missing: $deploymentHealthPath"
 }
@@ -155,13 +156,18 @@ Assert-True ($contract.schemaVersion -eq 'foa-loader-vortex-contract-v1') 'Vorte
 Assert-True ($contract.manifest -eq 'FoALoader.manifest.json') 'Vortex contract must name FoALoader.manifest.json.'
 Assert-True (@($contract.disallowedSignals) -contains 'BepInEx-directory-presence') 'Vortex contract must disallow BepInEx directory presence as a health signal.'
 Assert-True (@($contract.requiredSignals) -contains 'native-doorstop-diagnostics-enabled') 'Vortex contract must require native Doorstop diagnostics.'
+Assert-True (@($contract.requiredSignals) -contains 'organized-loader-logs') 'Vortex contract must require organized loader logs.'
 Assert-True (@($contract.healthCheck.failureStates) -contains 'NATIVE_BOOTSTRAP_REPORTED_ERROR') 'Vortex contract must expose native bootstrap errors as failure states.'
 Assert-True (@($contract.healthCheck.arguments) -contains 'Test-FoAMonoLoaderDeployment.ps1') 'Vortex contract must invoke the deployment health script.'
 Assert-True (@($contract.installerWrapper.checkArguments) -contains 'Invoke-FoAMonoLoaderInstaller.ps1') 'Vortex contract must expose the installer wrapper.'
 Assert-True (@($contract.installerWrapper.repairArguments) -contains 'Repair') 'Vortex contract must expose repair mode.'
 Assert-True (@($contract.installerWrapper.deployArguments) -contains 'Deploy') 'Vortex contract must expose deploy mode.'
 Assert-True (@($contract.installerWrapper.unblockArguments) -contains 'Unblock') 'Vortex contract must expose unblock mode.'
+Assert-True (@($contract.installerWrapper.organizeLogsArguments) -contains 'OrganizeLogs') 'Vortex contract must expose organize logs mode.'
+Assert-True ($contract.installerWrapper.log -eq $installerLogRelativePath) 'Vortex contract must expose the nested installer log path.'
+Assert-True ($contract.installerWrapper.logRoot -eq 'FoALoader\logs') 'Vortex contract must expose the organized log root.'
 Assert-True ($contract.desktopTool.executable -eq 'FoALoader.Tools.exe') 'Vortex contract must expose the desktop repair/validation executable.'
+Assert-True (@($contract.desktopTool.modes) -contains 'OrganizeLogs') 'Vortex contract desktop tool modes must include OrganizeLogs.'
 Assert-True ($contract.desktopTool.uiAssets.storage -eq 'embedded-resource') 'Vortex contract must state that desktop UI assets are embedded resources.'
 
 $baseline = Invoke-DeploymentHealth $PackageRoot
@@ -180,7 +186,7 @@ $checkRoot = Reset-CaseDeployment 'wrapper-check'
 $wrapperCheck = Invoke-InstallerWrapper $checkRoot 'Check'
 Assert-True ($wrapperCheck.status -eq 'PASS') "Wrapper Check expected PASS, got '$($wrapperCheck.status)'."
 Assert-True ($wrapperCheck.healthState -eq 'DEPLOYED_VERIFIED') "Wrapper Check expected DEPLOYED_VERIFIED, got '$($wrapperCheck.healthState)'."
-Assert-True (Test-Path -LiteralPath (Join-Path $checkRoot 'FoALoader.installer.log') -PathType Leaf) 'Wrapper Check must write FoALoader.installer.log.'
+Assert-True (Test-Path -LiteralPath (Join-Path $checkRoot $installerLogRelativePath) -PathType Leaf) 'Wrapper Check must write FoALoader\logs\installer\FoALoader.installer.log.'
 
 Run-IntegrationCase 'missing-manifest-keeps-bepinex-folder' {
     param([string] $caseRoot)
@@ -219,6 +225,29 @@ Assert-True ($repairZoneResult.status -eq 'PASS') "Wrapper Repair expected PASS 
 Assert-True (@($repairZoneResult.actions | Where-Object { $_.action -eq 'unblocked' -and $_.path -eq 'BepInEx/plugins/.foa-loader-keep' }).Count -eq 1) 'Wrapper Repair must clear Zone.Identifier as part of repair.'
 Assert-True (-not (Test-ZoneIdentifier $repairBlockedPath)) 'Wrapper Repair must remove Zone.Identifier.'
 
+$organizeRoot = Reset-CaseDeployment 'wrapper-organize-logs'
+Set-Content -LiteralPath (Join-Path $organizeRoot 'FoALoader.installer.log') -Value 'legacy installer log'
+Set-Content -LiteralPath (Join-Path $organizeRoot 'FoALoader.bootstrap.log') -Value @(
+    'severity=INFO code=FOA-BOOT-001 stage=doorstop-entry message=started',
+    'severity=INFO code=FOA-BOOT-100 stage=preloader message=started',
+    'severity=INFO code=FOA-BOOT-199 stage=preloader message=finished'
+)
+Set-Content -LiteralPath (Join-Path $organizeRoot 'doorstop_1.log') -Value "Doorstop enabled!`nInvoking method 00000000`nDone"
+Set-Content -LiteralPath (Join-Path $organizeRoot 'output_log.txt') -Value 'Doorstop output log exists.'
+$organizeResult = Invoke-InstallerWrapper $organizeRoot 'OrganizeLogs'
+Assert-True ($organizeResult.status -eq 'PASS') "Wrapper OrganizeLogs expected PASS, got '$($organizeResult.status)'."
+Assert-True ($organizeResult.healthState -eq 'PRELOADER_FINISHED') "Wrapper OrganizeLogs expected PRELOADER_FINISHED, got '$($organizeResult.healthState)'."
+Assert-True (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs') -PathType Container) 'Wrapper OrganizeLogs must create FoALoader\logs.'
+Assert-True (-not (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader.bootstrap.log') -PathType Leaf)) 'Wrapper OrganizeLogs must move root FoALoader.bootstrap.log.'
+Assert-True (-not (Test-Path -LiteralPath (Join-Path $organizeRoot 'doorstop_1.log') -PathType Leaf)) 'Wrapper OrganizeLogs must move root doorstop_*.log.'
+Assert-True (-not (Test-Path -LiteralPath (Join-Path $organizeRoot 'output_log.txt') -PathType Leaf)) 'Wrapper OrganizeLogs must move root output_log.txt.'
+Assert-True (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs\bootstrap\FoALoader.bootstrap.log') -PathType Leaf) 'Wrapper OrganizeLogs must move bootstrap logs into FoALoader\logs\bootstrap.'
+Assert-True (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs\doorstop\doorstop_1.log') -PathType Leaf) 'Wrapper OrganizeLogs must move Doorstop logs into FoALoader\logs\doorstop.'
+Assert-True (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs\doorstop\output_log.txt') -PathType Leaf) 'Wrapper OrganizeLogs must move output_log.txt into FoALoader\logs\doorstop.'
+Assert-True (@($organizeResult.actions | Where-Object { $_.action -eq 'organized-log' -and $_.category -eq 'installer' }).Count -eq 1) 'Wrapper OrganizeLogs must report installer log organization.'
+Assert-True (@($organizeResult.actions | Where-Object { $_.action -eq 'organized-log' -and $_.category -eq 'bootstrap' }).Count -eq 1) 'Wrapper OrganizeLogs must report bootstrap log organization.'
+Assert-True (@($organizeResult.actions | Where-Object { $_.action -eq 'organized-log' -and $_.category -eq 'doorstop' }).Count -eq 2) 'Wrapper OrganizeLogs must report Doorstop log organization.'
+
 $redeployRoot = Reset-CaseDeployment 'wrapper-deploy-missing-manifest'
 Remove-Item -LiteralPath (Join-Path $redeployRoot 'FoALoader.manifest.json') -Force
 $redeployResult = Invoke-InstallerWrapper $redeployRoot 'Deploy'
@@ -229,10 +258,12 @@ Assert-True (Test-Path -LiteralPath (Join-Path $redeployRoot 'FoALoader.manifest
 Run-IntegrationCase 'runtime-logs-allowed' {
     param([string] $caseRoot)
     New-Item -ItemType Directory -Path (Join-Path $caseRoot 'BepInEx') -Force | Out-Null
-    Set-Content -LiteralPath (Join-Path $caseRoot 'doorstop_1.log') -Value "Doorstop enabled!`nInvoking method 00000000`nDone"
-    Set-Content -LiteralPath (Join-Path $caseRoot 'output_log.txt') -Value 'Doorstop output log exists.'
+    New-Item -ItemType Directory -Path (Join-Path $caseRoot 'FoALoader\logs\bootstrap') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $caseRoot 'FoALoader\logs\doorstop') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $caseRoot 'FoALoader\logs\doorstop\doorstop_1.log') -Value "Doorstop enabled!`nInvoking method 00000000`nDone"
+    Set-Content -LiteralPath (Join-Path $caseRoot 'FoALoader\logs\doorstop\output_log.txt') -Value 'Doorstop output log exists.'
     Set-Content -LiteralPath (Join-Path $caseRoot 'BepInEx\LogOutput.log') -Value 'BepInEx chainloader log exists.'
-    Set-Content -LiteralPath (Join-Path $caseRoot 'FoALoader.bootstrap.log') -Value 'severity=INFO code=FOA-BOOT-199 stage=preloader message=finished'
+    Set-Content -LiteralPath (Join-Path $caseRoot 'FoALoader\logs\bootstrap\FoALoader.bootstrap.log') -Value 'severity=INFO code=FOA-BOOT-199 stage=preloader message=finished'
 } 'PASS' 'CHAINLOADER_LOG_PRESENT' $null $null
 
 Run-IntegrationCase 'native-proxy-only-health' {
@@ -247,7 +278,8 @@ Run-IntegrationCase 'native-bootstrap-error-health' {
 
 Run-IntegrationCase 'bootstrap-error-health' {
     param([string] $caseRoot)
-    Set-Content -LiteralPath (Join-Path $caseRoot 'FoALoader.bootstrap.log') -Value 'severity=ERROR code=BEP-002 stage=preloader message=injected'
+    New-Item -ItemType Directory -Path (Join-Path $caseRoot 'FoALoader\logs\bootstrap') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $caseRoot 'FoALoader\logs\bootstrap\FoALoader.bootstrap.log') -Value 'severity=ERROR code=BEP-002 stage=preloader message=injected'
 } 'FAIL' 'BOOTSTRAP_REPORTED_ERROR' 'BEP-002' 'runtime-health'
 
 if ($failures.Count -gt 0) {

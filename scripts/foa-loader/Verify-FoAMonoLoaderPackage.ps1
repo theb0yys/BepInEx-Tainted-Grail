@@ -184,6 +184,12 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         if ($manifest.components.monoDllSearchPathOverride -ne 'BepInEx\core') {
             $findings.Add((New-Finding 'NAT-003' 'manifest' 'Error' "Manifest monoDllSearchPathOverride is '$($manifest.components.monoDllSearchPathOverride)', expected BepInEx\core." 'FoALoader.manifest.json'))
         }
+        if ($manifest.components.organizedLogRoot -ne 'FoALoader\logs') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest organizedLogRoot is '$($manifest.components.organizedLogRoot)', expected FoALoader\logs." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.installerLog -ne 'FoALoader\logs\installer\FoALoader.installer.log') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest installerLog is '$($manifest.components.installerLog)', expected FoALoader\logs\installer\FoALoader.installer.log." 'FoALoader.manifest.json'))
+        }
 
         $attestedDirectories = New-Object 'System.Collections.Generic.HashSet[string]' -ArgumentList ([StringComparer]::OrdinalIgnoreCase)
         foreach ($entry in @($manifest.directories)) {

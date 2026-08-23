@@ -7,7 +7,7 @@
 const string DOORSTOP_VER = "4.5.0";
 const string DOORSTOP_WIN_FLAVOR = "verbose";
 const string FOA_LOADER_PACKAGE = "FoA Mono Loader";
-const string FOA_LOADER_VERSION = "1.1.3";
+const string FOA_LOADER_VERSION = "1.2.0";
 
 var target = Argument("target", "Build");
 var isBleedingEdge = Argument("bleeding_edge", false);
@@ -99,6 +99,8 @@ void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
                 ["redirectOutputLog"] = true,
                 ["ignoreDisableSwitch"] = true,
                 ["monoDllSearchPathOverride"] = "BepInEx\\core",
+                ["organizedLogRoot"] = "FoALoader\\logs",
+                ["installerLog"] = "FoALoader\\logs\\installer\\FoALoader.installer.log",
                 ["nativeDiagnostics"] = "UnityDoorstop Windows verbose proxy writes doorstop_<tick>.log",
                 ["preloader"] = "BepInEx.Preloader.dll"
             },

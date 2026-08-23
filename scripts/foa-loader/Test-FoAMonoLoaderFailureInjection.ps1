@@ -119,7 +119,7 @@ function Test-PreloaderExceptionDiagnostics {
     $caseRoot = Reset-CasePackage $name
     $coreRoot = Join-Path $caseRoot 'BepInEx\core'
     $preloaderPath = Join-Path $coreRoot 'BepInEx.Preloader.dll'
-    $logPath = Join-Path $caseRoot 'FoALoader.bootstrap.log'
+    $logPath = Join-Path $caseRoot 'FoALoader\logs\bootstrap\FoALoader.bootstrap.log'
 
     $resolver = [ResolveEventHandler] {
         param($sender, $args)
@@ -148,7 +148,7 @@ function Test-PreloaderExceptionDiagnostics {
         [AppDomain]::CurrentDomain.remove_AssemblyResolve($resolver)
     }
 
-    Assert-True (Test-Path -LiteralPath $logPath -PathType Leaf) "Case '$name' did not write FoALoader.bootstrap.log."
+    Assert-True (Test-Path -LiteralPath $logPath -PathType Leaf) "Case '$name' did not write FoALoader\logs\bootstrap\FoALoader.bootstrap.log."
     if (Test-Path -LiteralPath $logPath -PathType Leaf) {
         $log = Get-Content -LiteralPath $logPath -Raw
         Assert-True ($log -match 'code=BEP-002') "Case '$name' log did not include code=BEP-002."

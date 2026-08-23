@@ -136,7 +136,7 @@ namespace BepInEx.Preloader
 				catch { }
 
 				File.WriteAllText(
-					Path.Combine(Paths.GameRootPath, $"preloader_{DateTime.Now:yyyyMMdd_HHmmss_fff}.log"),
+					FoABootstrapDiagnostics.ResolveLogPath(Paths.GameRootPath, $"preloader_{DateTime.Now:yyyyMMdd_HHmmss_fff}.log"),
 					log + ex);
 				FoABootstrapDiagnostics.Exception("BEP-002", "preloader", "BepInEx preloader failed before normal chainloader startup.", ex,
 					FoABootstrapDiagnostics.RuntimeContext(Paths.GameRootPath, Paths.BepInExRootPath, Paths.BepInExAssemblyDirectory, Paths.PluginPath, Paths.PatcherPluginPath));

@@ -7,6 +7,7 @@ namespace BepInEx.Preloader
 	internal static class FoABootstrapDiagnostics
 	{
 		private const string LogFileName = "FoALoader.bootstrap.log";
+		private static readonly string[] LogPathSegments = { "FoALoader", "logs", "bootstrap" };
 
 		public static void Mark(string code, string stage, string message, string context = null)
 		{
@@ -69,7 +70,7 @@ namespace BepInEx.Preloader
 			try
 			{
 				string gameRoot = ResolveGameRoot();
-				string path = Path.Combine(gameRoot, LogFileName);
+				string path = ResolveLogPath(gameRoot, LogFileName);
 				var builder = new StringBuilder();
 				builder.Append(DateTime.UtcNow.ToString("o"));
 				builder.Append(" severity=");
@@ -100,6 +101,16 @@ namespace BepInEx.Preloader
 			{
 				// This logger must never become a new bootstrap failure source.
 			}
+		}
+
+		public static string ResolveLogPath(string gameRoot, string fileName)
+		{
+			string directory = gameRoot;
+			foreach (string segment in LogPathSegments)
+				directory = Path.Combine(directory, segment);
+
+			Directory.CreateDirectory(directory);
+			return Path.Combine(directory, fileName);
 		}
 
 		private static string ResolveGameRoot()

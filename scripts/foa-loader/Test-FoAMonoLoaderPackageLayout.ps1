@@ -34,7 +34,7 @@ $props = Read-RepoFile 'Directory.Build.props'
 Assert-True ($props -match '<BepInExVersionPrefix>5\.4\.23\.5</BepInExVersionPrefix>') 'BepInEx v5.4.23.5 must remain the Phase 1 FoA Mono baseline.'
 
 $build = Read-RepoFile 'build.cake'
-Assert-True ($build -match 'const string FOA_LOADER_VERSION = "1\.1\.3";') 'FoA Mono Loader product version must be 1.1.3 for the layout-polished desktop tooling release.'
+Assert-True ($build -match 'const string FOA_LOADER_VERSION = "1\.2\.0";') 'FoA Mono Loader product version must be 1.2.0 for the log-organization polish release.'
 Assert-True ($build -match 'const string DOORSTOP_VER = "4\.5\.0";') 'UnityDoorstop 4.5.0 must remain pinned.'
 Assert-True ($build -match 'const string DOORSTOP_WIN_FLAVOR = "verbose";') 'FoA Windows packages must use the official verbose Doorstop build for native bootstrap diagnostics.'
 Assert-True ($build -match 'doorstop_win_\{DOORSTOP_WIN_FLAVOR\}_\{DOORSTOP_VER\}\.zip') 'Build must download the configured Windows Doorstop flavor.'
@@ -54,6 +54,8 @@ Assert-True ($build -match 'FoA_Mono_Loader_win_x64') 'Build must produce a FoA-
 Assert-True ($build -match 'foa-loader-package-attestation-v1') 'Build must write a package hash attestation record.'
 Assert-True ($build -match '\.sha256') 'Build must write a package SHA-256 sidecar.'
 Assert-True ($build -match 'SHA256') 'Build must use SHA-256 package attestation.'
+Assert-True ($build -match 'organizedLogRoot') 'Build manifest must declare the organized FoALoader log root.'
+Assert-True ($build -match 'FoALoader\\\\logs\\\\installer\\\\FoALoader\.installer\.log') 'Build manifest must declare the nested installer log path.'
 
 $doorstop = Read-RepoFile 'doorstop\doorstop_config.ini'
 Assert-True ($doorstop -match '(?im)^\s*target_assembly\s*=\s*BepInEx\\core\\BepInEx\.Preloader\.dll\s*$') 'Doorstop target_assembly must be the v5 Mono preloader.'
@@ -64,6 +66,8 @@ Assert-True ($doorstop -notmatch 'BepInEx\.Unity\.Mono\.Preloader\.dll') 'Doorst
 
 $diagnostics = Read-RepoFile 'BepInEx.Preloader\FoABootstrapDiagnostics.cs'
 Assert-True ($diagnostics -match 'FoALoader\.bootstrap\.log') 'Preloader diagnostics must write FoALoader.bootstrap.log.'
+Assert-True ($diagnostics -match 'ResolveLogPath') 'Preloader diagnostics must resolve logs through the FoALoader log path helper.'
+Assert-True ($diagnostics -match '"FoALoader", "logs", "bootstrap"') 'Preloader diagnostics must write bootstrap logs under FoALoader\logs\bootstrap.'
 Assert-True ($diagnostics -match 'BEP-001') 'Preloader diagnostics must report missing/wrong core files as BEP-001.'
 Assert-True ($diagnostics -match 'PKG-002') 'Preloader diagnostics must report mixed BepInEx generation markers as PKG-002.'
 
@@ -82,6 +86,8 @@ Assert-True ((Get-Content -LiteralPath $validatorPath -Raw) -match '\$NoThrow') 
 Assert-True ((Get-Content -LiteralPath $validatorPath -Raw) -match '\$AllowRuntimeFiles') 'FoA validator must allow runtime-generated files for deployment health checks.'
 Assert-True ((Get-Content -LiteralPath $validatorPath -Raw) -match 'FoALoader\.Tools\.exe') 'FoA validator must require the desktop repair/validation executable.'
 Assert-True ((Get-Content -LiteralPath $validatorPath -Raw) -match 'FoALoader\.Tools\.assets') 'FoA validator must reject loose desktop UI asset folders.'
+Assert-True ((Get-Content -LiteralPath $validatorPath -Raw) -match 'organizedLogRoot') 'FoA validator must verify the organized log root manifest field.'
+Assert-True ((Get-Content -LiteralPath $validatorPath -Raw) -match 'installerLog') 'FoA validator must verify the installer log manifest field.'
 
 $deploymentHealthPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderDeployment.ps1'
 Assert-True (Test-Path -LiteralPath $deploymentHealthPath -PathType Leaf) 'FoA deployment health script must exist.'
@@ -94,17 +100,23 @@ Assert-True ($deploymentHealth -match 'doorstop_\*\.log') 'Deployment health mus
 Assert-True ($deploymentHealth -match 'NATIVE_BOOTSTRAP_REPORTED_ERROR') 'Deployment health must report native bootstrap errors.'
 Assert-True ($deploymentHealth -match 'NATIVE_PROXY_ONLY') 'Deployment health must distinguish native proxy-only runtime evidence.'
 Assert-True ($deploymentHealth -match 'BOOTSTRAP_REPORTED_ERROR') 'Deployment health must report bootstrap-error state.'
+Assert-True ($deploymentHealth -match 'FoALoader\\logs') 'Deployment health must inspect the organized FoALoader log root.'
+Assert-True ($deploymentHealth -match 'organizedLogRootPresent') 'Deployment health must expose an organized log root signal.'
+Assert-True ($deploymentHealth -match 'Get-UniqueLogFiles') 'Deployment health must deduplicate legacy and organized runtime logs.'
 
 $installerWrapperPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Invoke-FoAMonoLoaderInstaller.ps1'
 Assert-True (Test-Path -LiteralPath $installerWrapperPath -PathType Leaf) 'FoA installer wrapper must exist.'
 $installerWrapper = Get-Content -LiteralPath $installerWrapperPath -Raw
 $null = [scriptblock]::Create($installerWrapper)
-Assert-True ($installerWrapper -match "ValidateSet\('Check', 'Repair', 'Deploy', 'Unblock'\)") 'Installer wrapper must support Check, Repair, Deploy, and Unblock modes.'
+Assert-True ($installerWrapper -match "ValidateSet\('Check', 'Repair', 'Deploy', 'Unblock', 'OrganizeLogs'\)") 'Installer wrapper must support Check, Repair, Deploy, Unblock, and OrganizeLogs modes.'
 Assert-True ($installerWrapper -match 'Test-FoAMonoLoaderDeployment\.ps1') 'Installer wrapper must call deployment health.'
 Assert-True ($installerWrapper -match 'Copy-ManifestFiles') 'Installer wrapper must repair/redeploy from manifest evidence.'
 Assert-True ($installerWrapper -match 'Clear-ZoneIdentifierStreams') 'Installer wrapper must clear Zone.Identifier alternate data streams.'
 Assert-True ($installerWrapper -match 'Manifest\.directories') 'Installer wrapper must recreate manifest-attested directories.'
 Assert-True ($installerWrapper -match 'FoALoader\.installer\.log') 'Installer wrapper must write installer logs.'
+Assert-True ($installerWrapper -match 'Move-FoALoaderLogs') 'Installer wrapper must organize known loader/runtime logs.'
+Assert-True ($installerWrapper -match 'organized-log') 'Installer wrapper must report organized-log actions.'
+Assert-True ($installerWrapper -match 'FoALoader\\logs\\installer\\FoALoader\.installer\.log') 'Installer wrapper must write installer logs under FoALoader\logs\installer.'
 
 $installerIntegrationPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderInstallerIntegration.ps1'
 Assert-True (Test-Path -LiteralPath $installerIntegrationPath -PathType Leaf) 'FoA installer-integration test script must exist.'
@@ -112,11 +124,12 @@ $installerIntegration = Get-Content -LiteralPath $installerIntegrationPath -Raw
 $null = [scriptblock]::Create($installerIntegration)
 Assert-True ($installerIntegration -match 'missing-manifest-keeps-bepinex-folder') 'Installer integration tests must prove BepInEx folder presence is not enough.'
 Assert-True ($installerIntegration -match 'runtime-logs-allowed') 'Installer integration tests must cover expected runtime files.'
+Assert-True ($installerIntegration -match 'wrapper-organize-logs') 'Installer integration tests must cover log organization.'
 
 $contractPath = Join-Path $RepositoryRoot 'scripts\foa-loader\FoALoader.vortex.contract.json'
 Assert-True (Test-Path -LiteralPath $contractPath -PathType Leaf) 'FoA Vortex/installer contract must exist.'
 $contract = Get-Content -LiteralPath $contractPath -Raw | ConvertFrom-Json
-Assert-True ($contract.version -eq '1.1.3') 'FoA Vortex/installer contract version must match the 1.1.3 layout-polished desktop tooling release.'
+Assert-True ($contract.version -eq '1.2.0') 'FoA Vortex/installer contract version must match the 1.2.0 log-organization polish release.'
 
 $releaseGatePath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderReleaseGate.ps1'
 Assert-True (Test-Path -LiteralPath $releaseGatePath -PathType Leaf) 'FoA release gate script must exist.'
@@ -133,6 +146,7 @@ Assert-True ($releaseGate -match 'desktop-tool-startup-smoke') 'Release gate mus
 Assert-True ($releaseGate -match 'SkipDesktopToolStartupSmoke') 'Release gate must allow explicit desktop-startup smoke opt-out for non-interactive runners.'
 Assert-True ($releaseGate -match 'healthCheck') 'Release gate must exercise the health-check contract command.'
 Assert-True ($releaseGate -match 'FoALoader\.installer\.log') 'Release gate must capture installer logs.'
+Assert-True ($releaseGate -match 'organizeLogsArguments') 'Release gate must exercise installer log organization contract commands.'
 Assert-True ($releaseGate -match 'ui\.json') 'Release gate must capture UI JSON output.'
 Assert-True ($releaseGate -match 'Assert-ManifestDirectories') 'Release gate must prove manifest-attested directories are deployed.'
 Assert-True ($releaseGate -match 'Assert-ArchiveContainsDeploymentDirectories') 'Release gate must prove the zip preserves deployable plugin/patcher paths.'
@@ -144,15 +158,19 @@ $vortexContract = Get-Content -LiteralPath $vortexContractPath -Raw | ConvertFro
 Assert-True ($vortexContract.schemaVersion -eq 'foa-loader-vortex-contract-v1') 'FoA Vortex contract schemaVersion must be current.'
 Assert-True ($vortexContract.manifest -eq 'FoALoader.manifest.json') 'FoA Vortex contract must require FoALoader.manifest.json.'
 Assert-True (@($vortexContract.disallowedSignals) -contains 'BepInEx-directory-presence') 'FoA Vortex contract must disallow BepInEx folder presence as a health signal.'
-Assert-True ($vortexContract.installerWrapper.log -eq 'FoALoader.installer.log') 'FoA Vortex contract must expose the installer log path.'
+Assert-True ($vortexContract.installerWrapper.log -eq 'FoALoader\logs\installer\FoALoader.installer.log') 'FoA Vortex contract must expose the nested installer log path.'
+Assert-True ($vortexContract.installerWrapper.logRoot -eq 'FoALoader\logs') 'FoA Vortex contract must expose the organized log root.'
 Assert-True (@($vortexContract.installerWrapper.repairArguments) -contains 'Repair') 'FoA Vortex contract must expose repair mode.'
 Assert-True (@($vortexContract.installerWrapper.deployArguments) -contains 'Deploy') 'FoA Vortex contract must expose deploy mode.'
 Assert-True (@($vortexContract.installerWrapper.unblockArguments) -contains 'Unblock') 'FoA Vortex contract must expose unblock mode.'
+Assert-True (@($vortexContract.installerWrapper.organizeLogsArguments) -contains 'OrganizeLogs') 'FoA Vortex contract must expose log organization mode.'
 Assert-True ($vortexContract.desktopTool.executable -eq 'FoALoader.Tools.exe') 'FoA Vortex contract must expose FoALoader.Tools.exe.'
 Assert-True ($vortexContract.desktopTool.targetFramework -eq 'net8.0-windows') 'Desktop tool must target the installed Windows Desktop runtime lane.'
 Assert-True ($vortexContract.desktopTool.uiAssets.storage -eq 'embedded-resource') 'Desktop tool UI assets must be embedded resources, not package-root files.'
 Assert-True ($vortexContract.desktopTool.uiAssets.logo -eq 'theB0yys_tainted_grail_teal.png') 'Desktop tool contract must expose the embedded theB0yys teal logo.'
+Assert-True (@($vortexContract.desktopTool.modes) -contains 'OrganizeLogs') 'Desktop tool contract must expose OrganizeLogs.'
 Assert-True (@($vortexContract.requiredSignals) -contains 'zone-identifier-removal') 'FoA Vortex contract must require Zone.Identifier removal support.'
+Assert-True (@($vortexContract.requiredSignals) -contains 'organized-loader-logs') 'FoA Vortex contract must require organized loader log support.'
 
 $desktopToolProjectPath = Join-Path $RepositoryRoot 'FoALoader.Tools\FoALoader.Tools.csproj'
 Assert-True (Test-Path -LiteralPath $desktopToolProjectPath -PathType Leaf) 'FoA desktop tool project must exist.'
@@ -170,6 +188,10 @@ Assert-True (Test-Path -LiteralPath $desktopToolProgramPath -PathType Leaf) 'FoA
 $desktopToolProgram = Get-Content -LiteralPath $desktopToolProgramPath -Raw
 Assert-True ($desktopToolProgram -match 'Invoke-FoAMonoLoaderInstaller\.ps1') 'FoA desktop tool must call the installer wrapper.'
 Assert-True ($desktopToolProgram -match 'Verify-FoAMonoLoaderPackage\.ps1') 'FoA desktop tool must call the package verifier.'
+Assert-True ($desktopToolProgram -match 'ActionButtonCount = 7') 'FoA desktop tool must reserve layout space for all seven action buttons.'
+Assert-True ($desktopToolProgram -match 'Organize Logs') 'FoA desktop tool must expose log organization.'
+Assert-True ($desktopToolProgram -match 'AllowRuntimeFiles') 'FoA desktop package verification must tolerate runtime-generated logs/configs.'
+Assert-True ($desktopToolProgram -match 'FoALoader", "logs"') 'FoA desktop Open Logs action must target the organized FoALoader log root.'
 Assert-True ($desktopToolProgram -match 'GetManifestResourceStream') 'FoA desktop tool must load embedded UI resources.'
 Assert-True ($desktopToolProgram -match 'FindingsListView') 'FoA desktop tool must owner-draw the findings list instead of using default white headers.'
 Assert-True ($desktopToolProgram -match 'RichTextBoxScrollBars\.Vertical') 'FoA desktop tool must avoid forced always-visible white output scrollbars.'
