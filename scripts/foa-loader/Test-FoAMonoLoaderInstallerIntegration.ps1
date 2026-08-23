@@ -162,6 +162,7 @@ Assert-True (@($contract.installerWrapper.repairArguments) -contains 'Repair') '
 Assert-True (@($contract.installerWrapper.deployArguments) -contains 'Deploy') 'Vortex contract must expose deploy mode.'
 Assert-True (@($contract.installerWrapper.unblockArguments) -contains 'Unblock') 'Vortex contract must expose unblock mode.'
 Assert-True ($contract.desktopTool.executable -eq 'FoALoader.Tools.exe') 'Vortex contract must expose the desktop repair/validation executable.'
+Assert-True ($contract.desktopTool.uiAssets.storage -eq 'embedded-resource') 'Vortex contract must state that desktop UI assets are embedded resources.'
 
 $baseline = Invoke-DeploymentHealth $PackageRoot
 Assert-True ($baseline.status -eq 'PASS') "Baseline deployment health expected PASS, got '$($baseline.status)'."

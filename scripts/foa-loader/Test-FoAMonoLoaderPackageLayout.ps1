@@ -34,7 +34,7 @@ $props = Read-RepoFile 'Directory.Build.props'
 Assert-True ($props -match '<BepInExVersionPrefix>5\.4\.23\.5</BepInExVersionPrefix>') 'BepInEx v5.4.23.5 must remain the Phase 1 FoA Mono baseline.'
 
 $build = Read-RepoFile 'build.cake'
-Assert-True ($build -match 'const string FOA_LOADER_VERSION = "1\.1\.0";') 'FoA Mono Loader product version must be 1.1.0 for the desktop tooling release.'
+Assert-True ($build -match 'const string FOA_LOADER_VERSION = "1\.1\.1";') 'FoA Mono Loader product version must be 1.1.1 for the polished embedded desktop tooling release.'
 Assert-True ($build -match 'const string DOORSTOP_VER = "4\.5\.0";') 'UnityDoorstop 4.5.0 must remain pinned.'
 Assert-True ($build -match 'const string DOORSTOP_WIN_FLAVOR = "verbose";') 'FoA Windows packages must use the official verbose Doorstop build for native bootstrap diagnostics.'
 Assert-True ($build -match 'doorstop_win_\{DOORSTOP_WIN_FLAVOR\}_\{DOORSTOP_VER\}\.zip') 'Build must download the configured Windows Doorstop flavor.'
@@ -44,9 +44,8 @@ Assert-True ($build -match '\.foa-loader-keep') 'Build must preserve empty plugi
 Assert-True ($build -match 'FoALoader\.vortex\.contract\.json') 'Build must package the FoA Vortex/installer contract.'
 Assert-True ($build -match 'FoALoader\.Tools\.csproj') 'Build must publish the FoA desktop repair/validation tool.'
 Assert-True ($build -match 'FoALoader\.Tools\.exe') 'Build must package the FoA desktop repair/validation executable.'
-Assert-True ($build -match 'foa_ui_assets') 'Build must support package-time Dark Fantasy UI asset intake.'
-Assert-True ($build -match 'FoALoader\.Tools\.assets') 'Build must package desktop UI assets when the asset source is available.'
-Assert-True ($build -match 'RemoveZoneIdentifier') 'Build must strip Zone.Identifier streams from package-time UI asset intake.'
+Assert-True ($build -notmatch 'foa_ui_assets') 'Build must not depend on external package-time UI asset intake.'
+Assert-True ($build -notmatch 'FoALoader\.Tools\.assets') 'Build must not package loose desktop UI assets.'
 Assert-True ($build -match 'Invoke-FoAMonoLoaderInstaller\.ps1') 'Build must package the FoA installer wrapper.'
 Assert-True ($build -match 'Test-FoAMonoLoaderDeployment\.ps1') 'Build must package the FoA deployment health script.'
 Assert-True ($build -match 'Verify-FoAMonoLoaderPackage\.ps1') 'Build must package the FoA validator script.'
@@ -82,6 +81,7 @@ $null = [scriptblock]::Create((Get-Content -LiteralPath $validatorPath -Raw))
 Assert-True ((Get-Content -LiteralPath $validatorPath -Raw) -match '\$NoThrow') 'FoA validator must support non-throwing failure-injection checks.'
 Assert-True ((Get-Content -LiteralPath $validatorPath -Raw) -match '\$AllowRuntimeFiles') 'FoA validator must allow runtime-generated files for deployment health checks.'
 Assert-True ((Get-Content -LiteralPath $validatorPath -Raw) -match 'FoALoader\.Tools\.exe') 'FoA validator must require the desktop repair/validation executable.'
+Assert-True ((Get-Content -LiteralPath $validatorPath -Raw) -match 'FoALoader\.Tools\.assets') 'FoA validator must reject loose desktop UI asset folders.'
 
 $deploymentHealthPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderDeployment.ps1'
 Assert-True (Test-Path -LiteralPath $deploymentHealthPath -PathType Leaf) 'FoA deployment health script must exist.'
@@ -116,7 +116,7 @@ Assert-True ($installerIntegration -match 'runtime-logs-allowed') 'Installer int
 $contractPath = Join-Path $RepositoryRoot 'scripts\foa-loader\FoALoader.vortex.contract.json'
 Assert-True (Test-Path -LiteralPath $contractPath -PathType Leaf) 'FoA Vortex/installer contract must exist.'
 $contract = Get-Content -LiteralPath $contractPath -Raw | ConvertFrom-Json
-Assert-True ($contract.version -eq '1.1.0') 'FoA Vortex/installer contract version must match the 1.1.0 desktop tooling release.'
+Assert-True ($contract.version -eq '1.1.1') 'FoA Vortex/installer contract version must match the 1.1.1 polished desktop tooling release.'
 
 $releaseGatePath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderReleaseGate.ps1'
 Assert-True (Test-Path -LiteralPath $releaseGatePath -PathType Leaf) 'FoA release gate script must exist.'
@@ -148,6 +148,8 @@ Assert-True (@($vortexContract.installerWrapper.deployArguments) -contains 'Depl
 Assert-True (@($vortexContract.installerWrapper.unblockArguments) -contains 'Unblock') 'FoA Vortex contract must expose unblock mode.'
 Assert-True ($vortexContract.desktopTool.executable -eq 'FoALoader.Tools.exe') 'FoA Vortex contract must expose FoALoader.Tools.exe.'
 Assert-True ($vortexContract.desktopTool.targetFramework -eq 'net8.0-windows') 'Desktop tool must target the installed Windows Desktop runtime lane.'
+Assert-True ($vortexContract.desktopTool.uiAssets.storage -eq 'embedded-resource') 'Desktop tool UI assets must be embedded resources, not package-root files.'
+Assert-True ($vortexContract.desktopTool.uiAssets.logo -eq 'theB0yys_tainted_grail_teal.png') 'Desktop tool contract must expose the embedded theB0yys teal logo.'
 Assert-True (@($vortexContract.requiredSignals) -contains 'zone-identifier-removal') 'FoA Vortex contract must require Zone.Identifier removal support.'
 
 $desktopToolProjectPath = Join-Path $RepositoryRoot 'FoALoader.Tools\FoALoader.Tools.csproj'
@@ -157,13 +159,19 @@ $null = [xml] $desktopToolProject
 Assert-True ($desktopToolProject -match '<TargetFramework>net8\.0-windows</TargetFramework>') 'FoA desktop tool must target net8.0-windows.'
 Assert-True ($desktopToolProject -match '<UseWindowsForms>true</UseWindowsForms>') 'FoA desktop tool must use Windows Forms.'
 Assert-True ($desktopToolProject -match '<SelfContained>false</SelfContained>') 'FoA desktop tool must use the installed Windows Desktop runtime.'
+Assert-True ($desktopToolProject -match '<ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>') 'FoA desktop tool must opt into PerMonitorV2 DPI handling.'
+Assert-True ($desktopToolProject -match '<EmbeddedResource') 'FoA desktop tool must embed UI assets as resources.'
+Assert-True ($desktopToolProject -match 'theB0yys_tainted_grail_teal\.png') 'FoA desktop tool must embed the provided theB0yys teal logo.'
 
 $desktopToolProgramPath = Join-Path $RepositoryRoot 'FoALoader.Tools\Program.cs'
 Assert-True (Test-Path -LiteralPath $desktopToolProgramPath -PathType Leaf) 'FoA desktop tool program must exist.'
 $desktopToolProgram = Get-Content -LiteralPath $desktopToolProgramPath -Raw
 Assert-True ($desktopToolProgram -match 'Invoke-FoAMonoLoaderInstaller\.ps1') 'FoA desktop tool must call the installer wrapper.'
 Assert-True ($desktopToolProgram -match 'Verify-FoAMonoLoaderPackage\.ps1') 'FoA desktop tool must call the package verifier.'
-Assert-True ($desktopToolProgram -match 'FoALoader\.Tools\.assets') 'FoA desktop tool must load packaged Dark Fantasy UI assets.'
+Assert-True ($desktopToolProgram -match 'GetManifestResourceStream') 'FoA desktop tool must load embedded UI resources.'
+Assert-True ($desktopToolProgram -match 'FindingsListView') 'FoA desktop tool must owner-draw the findings list instead of using default white headers.'
+Assert-True ($desktopToolProgram -match 'RichTextBoxScrollBars\.Vertical') 'FoA desktop tool must avoid forced always-visible white output scrollbars.'
+Assert-True ($desktopToolProgram -cnotmatch 'FoALoader\.Tools\.assets') 'FoA desktop tool must not depend on loose package-root UI assets.'
 
 $failureInjectionPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderFailureInjection.ps1'
 Assert-True (Test-Path -LiteralPath $failureInjectionPath -PathType Leaf) 'FoA failure-injection test script must exist.'
@@ -178,6 +186,7 @@ Assert-True ($failureInjection -match 'preloader-exception-diagnostics') 'Failur
 
 if (-not [string]::IsNullOrWhiteSpace($PackageRoot)) {
     & $validatorPath -PackageRoot $PackageRoot | Out-Null
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.assets'))) 'Package root must not contain loose FoALoader.Tools.assets; UI assets belong inside FoALoader.Tools.exe.'
 }
 
 if ($failures.Count -gt 0) {

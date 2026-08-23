@@ -1,7 +1,7 @@
 {
   "schemaVersion": "foa-loader-vortex-contract-v1",
   "package": "FoA Mono Loader",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "targetGame": "Tainted Grail: The Fall of Avalon",
   "targetRuntime": "Windows x64 Unity Mono",
   "manifest": "FoALoader.manifest.json",
@@ -104,7 +104,11 @@
       "Unblock",
       "VerifyPackage"
     ],
-    "uiAssetRoot": "FoALoader.Tools.assets/DarkFantasy"
+    "uiAssets": {
+      "storage": "embedded-resource",
+      "theme": "Dark Fantasy UI",
+      "logo": "theB0yys_tainted_grail_teal.png"
+    }
   },
   "requiredSignals": [
     "manifest-hash-match",

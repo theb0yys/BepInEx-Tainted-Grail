@@ -23,6 +23,7 @@ The current FoA Mono mod ecosystem expects the v5 assembly surface, especially `
 - The `BepInEx\plugins` and `BepInEx\patchers` directories contain manifest-attested `.foa-loader-keep` placeholders so zip extraction preserves the directories.
 - The package includes `Verify-FoAMonoLoaderPackage.ps1` for file layout, hash, Doorstop config, x64 proxy, mixed-version, and Zone.Identifier checks.
 - The package includes `FoALoader.Tools.exe`, a Windows desktop repair/validation tool targeting `net8.0-windows` and the installed Microsoft Windows Desktop runtime.
+- The desktop tool embeds its Dark Fantasy UI images and theB0yys teal logo into the executable; the package must not expose loose `FoALoader.Tools.assets` image files.
 - The release zip has a `.sha256` sidecar and `.attestation.json` record for archive-level verification.
 - The preloader writes `FoALoader.bootstrap.log` before normal BepInEx logging is guaranteed.
 - The Windows native Doorstop proxy is the official verbose build and writes `doorstop_<tick>.log` before managed BepInEx diagnostics can run.
@@ -41,7 +42,7 @@ Runtime health also understands native `doorstop_*.log` output. A native log wit
 
 `Invoke-FoAMonoLoaderInstaller.ps1` is the package-local adapter for installers that do not embed a full Vortex extension. It calls the deployment health script, writes `FoALoader.installer.log`, emits JSON for UI/log consumers, and supports `Check`, `Repair`, `Deploy`, and `Unblock` modes. Repair/deploy copies only files listed in `FoALoader.manifest.json` from a package source into the deployment root. Repair, deploy, and unblock remove `Zone.Identifier` alternate data streams so downloaded plugin DLLs are not left in a Windows-blocked state. A missing deployment root reports `FOA-001` instead of creating a new directory.
 
-`FoALoader.Tools.exe` is the user-facing desktop adapter over the same contract. It provides validate, repair, deploy, unblock, package-verify, and log-folder actions without requiring users to invoke PowerShell directly. The tool loads optional Dark Fantasy UI PNG assets from `FoALoader.Tools.assets\DarkFantasy` when present and falls back to built-in styling when the assets are absent.
+`FoALoader.Tools.exe` is the user-facing desktop adapter over the same contract. It provides validate, repair, deploy, unblock, package-verify, and log-folder actions without requiring users to invoke PowerShell directly. The tool embeds the Dark Fantasy UI PNGs and theB0yys teal logo as .NET resources, so release packages ship the executable without a loose UI asset directory.
 
 ## Phase 5 Release Gate
 
@@ -51,15 +52,16 @@ The gate requires a release zip that preserves deployable plugin/patcher paths, 
 
 ## Phase 6 Stable Release
 
-FoA Mono Loader `1.1.0` is the desktop-tooling release for the FoA Windows x64 Unity Mono runtime. The package keeps the same BepInEx v5 plugin API and does not include gameplay mods.
+FoA Mono Loader `1.1.1` is the polished desktop-tooling release for the FoA Windows x64 Unity Mono runtime. The package keeps the same BepInEx v5 plugin API and does not include gameplay mods.
 
 Stable release criteria:
 
-- Product version is `1.1.0` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
+- Product version is `1.1.1` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
 - Source commit in `FoALoader.manifest.json` and `.attestation.json` matches the committed source used for packaging.
 - Windows proxy is official UnityDoorstop `4.5.0` verbose build and emits `doorstop_*.log`.
 - Doorstop config has `redirect_output_log = true`, `ignore_disable_switch = true`, and `dll_search_path_override = BepInEx\core`.
-- `FoALoader.Tools.exe` is present in the package and targets the installed Microsoft Windows Desktop runtime through `net8.0-windows`.
+- `FoALoader.Tools.exe` is present in the package, targets the installed Microsoft Windows Desktop runtime through `net8.0-windows`, and embeds all UI/logo images.
+- No `FoALoader.Tools.assets` directory is present in the package root.
 - The installer contract exposes `Unblock`; release tests prove `Zone.Identifier` streams are removed.
 - Package validation, failure injection, installer integration, and release gate all pass against the exact staged artifact.
 - A live FoA Mono launch must report `CHAINLOADER_LOG_PRESENT` before claiming plugin-load readiness. If BepInEx reports `0 plugins to load`, the loader is working and the deployment contains no plugin DLLs.

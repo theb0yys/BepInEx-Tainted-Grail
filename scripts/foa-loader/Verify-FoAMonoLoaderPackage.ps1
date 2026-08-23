@@ -105,6 +105,11 @@ foreach ($relativePath in $requiredDirectories) {
     }
 }
 
+$looseDesktopAssetsPath = Join-Path $root 'FoALoader.Tools.assets'
+if (Test-Path -LiteralPath $looseDesktopAssetsPath -PathType Container) {
+    $findings.Add((New-Finding 'PKG-001' 'package-layout' 'Error' 'FoALoader.Tools UI assets must be embedded in FoALoader.Tools.exe, not shipped as loose package-root files.' 'FoALoader.Tools.assets'))
+}
+
 $v6Markers = @(
     'BepInEx\core\BepInEx.Core.dll',
     'BepInEx\core\BepInEx.Unity.Mono.dll',
