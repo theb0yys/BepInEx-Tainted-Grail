@@ -68,7 +68,7 @@ function Reset-CasePackage {
 function Invoke-PackageValidator {
     param([string] $CaseRoot)
 
-    $json = & $validatorPath -PackageRoot $CaseRoot -AsJson -NoThrow
+    $json = & $validatorPath -PackageRoot $CaseRoot -AllowRuntimeFiles -AsJson -NoThrow
     $json | ConvertFrom-Json
 }
 

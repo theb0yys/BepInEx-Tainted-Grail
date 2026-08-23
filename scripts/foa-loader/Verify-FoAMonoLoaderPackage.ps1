@@ -72,7 +72,9 @@ $requiredFiles = @(
     [pscustomobject]@{ Path = 'FoALoader.vortex.contract.json'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA installer/Vortex contract is missing.' },
     [pscustomobject]@{ Path = 'FoALoader.Tools.exe'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA desktop repair/validation tool is missing.' },
     [pscustomobject]@{ Path = 'Invoke-FoAMonoLoaderInstaller.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA installer wrapper is missing.' },
+    [pscustomobject]@{ Path = 'New-FoAMonoLoaderSupportBundle.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA support bundle script is missing.' },
     [pscustomobject]@{ Path = 'Test-FoAMonoLoaderDeployment.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA deployment health script is missing.' },
+    [pscustomobject]@{ Path = 'Test-FoAMonoLoaderPlugins.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA plugin inventory script is missing.' },
     [pscustomobject]@{ Path = 'Verify-FoAMonoLoaderPackage.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA package validator script is missing.' },
     [pscustomobject]@{ Path = '.doorstop_version'; Code = 'PKG-001'; Stage = 'package-layout'; Message = 'Required package file is missing.' },
     [pscustomobject]@{ Path = 'changelog.txt'; Code = 'PKG-001'; Stage = 'package-layout'; Message = 'Required package file is missing.' },
@@ -189,6 +191,15 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         }
         if ($manifest.components.installerLog -ne 'FoALoader\logs\installer\FoALoader.installer.log') {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest installerLog is '$($manifest.components.installerLog)', expected FoALoader\logs\installer\FoALoader.installer.log." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.supportBundleRoot -ne 'FoALoader\support-bundles') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest supportBundleRoot is '$($manifest.components.supportBundleRoot)', expected FoALoader\support-bundles." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.pluginInventory -ne 'Test-FoAMonoLoaderPlugins.ps1') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest pluginInventory is '$($manifest.components.pluginInventory)', expected Test-FoAMonoLoaderPlugins.ps1." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.supportBundle -ne 'New-FoAMonoLoaderSupportBundle.ps1') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest supportBundle is '$($manifest.components.supportBundle)', expected New-FoAMonoLoaderSupportBundle.ps1." 'FoALoader.manifest.json'))
         }
 
         $attestedDirectories = New-Object 'System.Collections.Generic.HashSet[string]' -ArgumentList ([StringComparer]::OrdinalIgnoreCase)

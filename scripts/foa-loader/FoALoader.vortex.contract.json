@@ -1,7 +1,7 @@
 {
   "schemaVersion": "foa-loader-vortex-contract-v1",
   "package": "FoA Mono Loader",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "targetGame": "Tainted Grail: The Fall of Avalon",
   "targetRuntime": "Windows x64 Unity Mono",
   "manifest": "FoALoader.manifest.json",
@@ -104,8 +104,33 @@
       "-AsJson",
       "-NoThrow"
     ],
+    "pluginInventoryArguments": [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "Test-FoAMonoLoaderPlugins.ps1",
+      "-DeploymentRoot",
+      "{gameRoot}",
+      "-AsJson",
+      "-NoThrow"
+    ],
+    "supportBundleArguments": [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "New-FoAMonoLoaderSupportBundle.ps1",
+      "-DeploymentRoot",
+      "{gameRoot}",
+      "-PackageRoot",
+      "{packageRoot}",
+      "-AsJson",
+      "-NoThrow"
+    ],
     "log": "FoALoader\\logs\\installer\\FoALoader.installer.log",
-    "logRoot": "FoALoader\\logs"
+    "logRoot": "FoALoader\\logs",
+    "supportBundleRoot": "FoALoader\\support-bundles"
   },
   "desktopTool": {
     "executable": "FoALoader.Tools.exe",
@@ -117,6 +142,8 @@
       "Deploy",
       "Unblock",
       "OrganizeLogs",
+      "PluginInventory",
+      "SupportBundle",
       "VerifyPackage"
     ],
     "uiAssets": {
@@ -132,7 +159,9 @@
     "doorstop-config-valid",
     "package-file-attestation",
     "zone-identifier-removal",
-    "organized-loader-logs"
+    "organized-loader-logs",
+    "plugin-inventory",
+    "support-bundle-redaction"
   ],
   "disallowedSignals": [
     "BepInEx-directory-presence"

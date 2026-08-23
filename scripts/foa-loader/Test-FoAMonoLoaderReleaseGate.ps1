@@ -205,6 +205,44 @@ function Assert-ArchiveContainsDeploymentDirectories {
     }
 }
 
+function Get-ZipEntries {
+    param([string] $ZipPath)
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        @($zip.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
+    } finally {
+        $zip.Dispose()
+    }
+}
+
+function Get-ZipEntryText {
+    param(
+        [string] $ZipPath,
+        [string] $EntryName
+    )
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        $normalizedEntryName = $EntryName.Replace('\', '/')
+        $entry = $zip.Entries | Where-Object { $_.FullName.Replace('\', '/') -eq $normalizedEntryName } | Select-Object -First 1
+        if ($null -eq $entry) {
+            return $null
+        }
+
+        $reader = New-Object System.IO.StreamReader($entry.Open())
+        try {
+            return $reader.ReadToEnd()
+        } finally {
+            $reader.Dispose()
+        }
+    } finally {
+        $zip.Dispose()
+    }
+}
+
 function Set-ZoneIdentifier {
     param([string] $Path)
 
@@ -442,12 +480,17 @@ Assert-Gate (@($contract.installerWrapper.repairArguments) -contains 'Repair') '
 Assert-Gate (@($contract.installerWrapper.deployArguments) -contains 'Deploy') 'Packaged deploy path must expose Deploy mode.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.unblockArguments) -contains 'Unblock') 'Packaged unblock path must expose Unblock mode.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.organizeLogsArguments) -contains 'OrganizeLogs') 'Packaged organize-logs path must expose OrganizeLogs mode.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.installerWrapper.pluginInventoryArguments) -contains 'Test-FoAMonoLoaderPlugins.ps1') 'Packaged plugin-inventory path must expose Test-FoAMonoLoaderPlugins.ps1.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.installerWrapper.supportBundleArguments) -contains 'New-FoAMonoLoaderSupportBundle.ps1') 'Packaged support-bundle path must expose New-FoAMonoLoaderSupportBundle.ps1.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.installerWrapper.log -eq 'FoALoader\logs\installer\FoALoader.installer.log') 'Packaged installer wrapper log must use the organized installer log path.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.installerWrapper.logRoot -eq 'FoALoader\logs') 'Packaged installer wrapper must expose FoALoader\logs as logRoot.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.installerWrapper.supportBundleRoot -eq 'FoALoader\support-bundles') 'Packaged installer wrapper must expose FoALoader\support-bundles as supportBundleRoot.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.executable -eq 'FoALoader.Tools.exe') 'Packaged contract must expose FoALoader.Tools.exe.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.targetFramework -eq 'net8.0-windows') 'Packaged desktop tool must target net8.0-windows.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.uiAssets.storage -eq 'embedded-resource') 'Packaged desktop tool must declare embedded-resource UI assets.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'OrganizeLogs') 'Packaged desktop tool modes must include OrganizeLogs.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.desktopTool.modes) -contains 'PluginInventory') 'Packaged desktop tool modes must include PluginInventory.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.desktopTool.modes) -contains 'SupportBundle') 'Packaged desktop tool modes must include SupportBundle.' 'FoALoader.vortex.contract.json'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.exe') -PathType Leaf) 'Packaged desktop repair/validation executable is missing.' 'FoALoader.Tools.exe'
 Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.assets'))) 'Packaged desktop tool must not leave raw FoALoader.Tools.assets files beside the executable.' 'FoALoader.Tools.assets'
 
@@ -477,6 +520,39 @@ Assert-Gate ($successStates -contains $checkResult.parsed.healthState) "Installe
 Assert-Gate (@($checkResult.parsed.findings).Count -eq 0) 'Installer Check reported findings for a clean deployment.' $checkResult.uiOutputPath
 Assert-Gate (Test-Path -LiteralPath $checkResult.installerLogPath -PathType Leaf) 'Installer Check did not write the organized installer log.' $checkResult.installerLogPath
 $caseResults.Add($checkResult)
+
+$pluginInventoryRoot = New-DeploymentFromPackage 'contract-plugin-inventory'
+$pluginInventoryResult = Invoke-ContractCommand 'contract-plugin-inventory' $contract.installerWrapper.command $contract.installerWrapper.pluginInventoryArguments $pluginInventoryRoot $wrapperLog
+Assert-Gate ($pluginInventoryResult.exitCode -eq 0) "Plugin Inventory exited with code $($pluginInventoryResult.exitCode)." $pluginInventoryResult.uiOutputPath
+Assert-Gate ($pluginInventoryResult.parsed.status -eq 'PASS') "Plugin Inventory expected PASS, got '$($pluginInventoryResult.parsed.status)'." $pluginInventoryResult.uiOutputPath
+Assert-Gate ($pluginInventoryResult.parsed.pluginState -eq 'HEALTHY') "Plugin Inventory expected HEALTHY, got '$($pluginInventoryResult.parsed.pluginState)'." $pluginInventoryResult.uiOutputPath
+Assert-Gate ($pluginInventoryResult.parsed.pluginCount -eq 0) "Plugin Inventory expected 0 plugin DLLs, got '$($pluginInventoryResult.parsed.pluginCount)'." $pluginInventoryResult.uiOutputPath
+Assert-Gate (@($pluginInventoryResult.parsed.findings).Count -eq 0) 'Plugin Inventory reported findings for a clean deployment.' $pluginInventoryResult.uiOutputPath
+$caseResults.Add($pluginInventoryResult)
+
+$supportBundleRoot = New-DeploymentFromPackage 'contract-support-bundle'
+New-Item -ItemType Directory -Path (Join-Path $supportBundleRoot 'FoALoader\logs\installer') -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $supportBundleRoot 'FoALoader\logs\installer\redaction-test.log') -Value "path=$supportBundleRoot user=$env:USERNAME"
+$supportBundleResult = Invoke-ContractCommand 'contract-support-bundle' $contract.installerWrapper.command $contract.installerWrapper.supportBundleArguments $supportBundleRoot $wrapperLog
+Assert-Gate ($supportBundleResult.exitCode -eq 0) "Support Bundle exited with code $($supportBundleResult.exitCode)." $supportBundleResult.uiOutputPath
+Assert-Gate ($supportBundleResult.parsed.status -eq 'PASS') "Support Bundle expected PASS, got '$($supportBundleResult.parsed.status)'." $supportBundleResult.uiOutputPath
+Assert-Gate ($supportBundleResult.parsed.bundleState -eq 'CREATED') "Support Bundle expected CREATED, got '$($supportBundleResult.parsed.bundleState)'." $supportBundleResult.uiOutputPath
+Assert-Gate (Test-Path -LiteralPath $supportBundleResult.parsed.bundlePath -PathType Leaf) 'Support Bundle did not write a zip artifact.' $supportBundleResult.uiOutputPath
+Assert-Gate ($supportBundleResult.parsed.bundlePath.StartsWith((Join-Path $supportBundleRoot 'FoALoader\support-bundles'), [StringComparison]::OrdinalIgnoreCase)) 'Support Bundle zip was not created under FoALoader\support-bundles.' $supportBundleResult.uiOutputPath
+$supportEntries = @(Get-ZipEntries $supportBundleResult.parsed.bundlePath)
+Assert-Gate ($supportEntries -contains 'reports/plugin-inventory.json') 'Support Bundle does not include plugin inventory JSON.' $supportBundleResult.parsed.bundlePath
+Assert-Gate ($supportEntries -contains 'reports/deployment-health.json') 'Support Bundle does not include deployment health JSON.' $supportBundleResult.parsed.bundlePath
+Assert-Gate ($supportEntries -contains 'reports/package-verify.json') 'Support Bundle does not include package verification JSON.' $supportBundleResult.parsed.bundlePath
+Assert-Gate ($supportEntries -contains 'reports/file-hashes.json') 'Support Bundle does not include file hash evidence.' $supportBundleResult.parsed.bundlePath
+Assert-Gate ($supportEntries -contains 'support-summary.json') 'Support Bundle does not include support-summary.json.' $supportBundleResult.parsed.bundlePath
+Assert-Gate (@($supportEntries | Where-Object { $_ -match '\.dll$' }).Count -eq 0) 'Support Bundle must not include raw DLL files.' $supportBundleResult.parsed.bundlePath
+$supportRedactedLog = Get-ZipEntryText $supportBundleResult.parsed.bundlePath 'logs/FoALoader/logs/installer/redaction-test.log'
+Assert-Gate ($supportRedactedLog -match '<DEPLOYMENT_ROOT>') 'Support Bundle did not redact deployment root paths.' $supportBundleResult.parsed.bundlePath
+Assert-Gate ($supportRedactedLog -notmatch [regex]::Escape($supportBundleRoot)) 'Support Bundle retained a raw deployment root path.' $supportBundleResult.parsed.bundlePath
+if (-not [string]::IsNullOrWhiteSpace($env:USERNAME)) {
+    Assert-Gate ($supportRedactedLog -notmatch [regex]::Escape($env:USERNAME)) 'Support Bundle retained the Windows username.' $supportBundleResult.parsed.bundlePath
+}
+$caseResults.Add($supportBundleResult)
 
 $organizeRoot = New-DeploymentFromPackage 'contract-organize-logs'
 Set-Content -LiteralPath (Join-Path $organizeRoot 'FoALoader.installer.log') -Value 'legacy installer log'
