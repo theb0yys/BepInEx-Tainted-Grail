@@ -250,6 +250,8 @@ Task("MakeDist")
         CopyFiles(doorstopVersionFiles.ToString(), doorstopTargetDir);
         if(os == "win" && arch == "x64")
         {
+            FileWriteText(bepinDir + Directory("plugins") + File(".foa-loader-keep"), "FoA Mono Loader keeps this directory present for installer validation.\r\n");
+            FileWriteText(bepinDir + Directory("patchers") + File(".foa-loader-keep"), "FoA Mono Loader keeps this directory present for installer validation.\r\n");
             CopyFileToDirectory(File("./scripts/foa-loader/FoALoader.vortex.contract.json"), distArchDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Invoke-FoAMonoLoaderInstaller.ps1"), distArchDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Test-FoAMonoLoaderDeployment.ps1"), distArchDir);

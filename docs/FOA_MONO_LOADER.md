@@ -18,6 +18,7 @@ The current FoA Mono mod ecosystem expects the v5 assembly surface, especially `
 - The `win_x64` loader package includes `FoALoader.manifest.json`.
 - The manifest records package identity, FoA loader version, BepInEx version, Doorstop version, source commit, and SHA-256 hashes for packaged files.
 - The manifest records required package directories so installer repair/deploy can recreate empty `BepInEx\plugins` and `BepInEx\patchers` directories.
+- The `BepInEx\plugins` and `BepInEx\patchers` directories contain manifest-attested `.foa-loader-keep` placeholders so zip extraction preserves the directories.
 - The package includes `Verify-FoAMonoLoaderPackage.ps1` for file layout, hash, Doorstop config, x64 proxy, mixed-version, and Zone.Identifier checks.
 - The release zip has a `.sha256` sidecar and `.attestation.json` record for archive-level verification.
 - The preloader writes `FoALoader.bootstrap.log` before normal BepInEx logging is guaranteed.
@@ -38,7 +39,7 @@ The current FoA Mono mod ecosystem expects the v5 assembly surface, especially `
 
 `Test-FoAMonoLoaderReleaseGate.ps1` exercises the actual packaged installer/Vortex distribution path by reading `FoALoader.vortex.contract.json` from `bin\dist\win_x64` and invoking the packaged PowerShell commands from that package root. It captures structured UI JSON and `FoALoader.installer.log` evidence under `bin\foa-loader-release-gate\evidence`.
 
-The gate requires a clean health check, a clean wrapper `Check`, manifest-backed `Repair` of a corrupted `winhttp.dll`, and manifest-backed `Deploy` into an empty deployment root. Deploy must recreate both manifest-attested files and manifest-attested directories. A failed repair/redeploy leaves the release state at `RELEASE_BLOCKED`.
+The gate requires a release zip that preserves deployable plugin/patcher paths, a clean health check, a clean wrapper `Check`, manifest-backed `Repair` of a corrupted `winhttp.dll`, and manifest-backed `Deploy` into an empty deployment root. Deploy must recreate both manifest-attested files and manifest-attested directories. A failed repair/redeploy leaves the release state at `RELEASE_BLOCKED`.
 
 ## Failure Stage Codes
 

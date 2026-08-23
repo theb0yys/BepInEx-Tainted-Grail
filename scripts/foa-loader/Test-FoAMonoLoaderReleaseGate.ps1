@@ -2,6 +2,7 @@
 param(
     [string] $RepositoryRoot,
     [string] $PackageRoot,
+    [string] $ArtifactPath,
     [string] $WorkRoot,
     [switch] $AsJson,
     [switch] $NoThrow
@@ -19,6 +20,18 @@ if ([string]::IsNullOrWhiteSpace($PackageRoot)) {
     $PackageRoot = Join-Path $RepositoryRoot 'bin\dist\win_x64'
 }
 $PackageRoot = (Resolve-Path -LiteralPath $PackageRoot).Path
+
+if ([string]::IsNullOrWhiteSpace($ArtifactPath)) {
+    $artifactCandidates = @(Get-ChildItem -LiteralPath (Join-Path $RepositoryRoot 'bin\dist') -Filter 'FoA_Mono_Loader_win_x64_v*_BepInEx_*.zip' -File -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTimeUtc -Descending)
+    if ($artifactCandidates.Count -gt 0) {
+        $ArtifactPath = $artifactCandidates[0].FullName
+    }
+}
+
+if (-not [string]::IsNullOrWhiteSpace($ArtifactPath)) {
+    $ArtifactPath = (Resolve-Path -LiteralPath $ArtifactPath).Path
+}
 
 if ([string]::IsNullOrWhiteSpace($WorkRoot)) {
     $WorkRoot = Join-Path $RepositoryRoot 'bin\foa-loader-release-gate'
@@ -165,6 +178,32 @@ function Assert-ManifestDirectories {
     }
 }
 
+function Assert-ArchiveContainsDeploymentDirectories {
+    param([string] $ZipPath)
+
+    Assert-Gate (-not [string]::IsNullOrWhiteSpace($ZipPath)) 'Release artifact zip was not found for archive deployment-directory proof.' 'bin/dist'
+    if ([string]::IsNullOrWhiteSpace($ZipPath)) {
+        return
+    }
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        $entryNames = @($zip.Entries | ForEach-Object { $_.FullName })
+    } finally {
+        $zip.Dispose()
+    }
+
+    foreach ($requiredPrefix in @('BepInEx/plugins/', 'BepInEx/patchers/')) {
+        $hasEntry = @($entryNames | Where-Object {
+            $_.Equals($requiredPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+            $_.StartsWith($requiredPrefix, [StringComparison]::OrdinalIgnoreCase)
+        }).Count -gt 0
+
+        Assert-Gate $hasEntry "Release artifact does not preserve extractable path '$requiredPrefix'." $ZipPath
+    }
+}
+
 function New-DeploymentFromPackage {
     param([string] $Name)
 
@@ -267,6 +306,7 @@ function Invoke-ContractCommand {
 
 $manifest = Read-PackageManifest
 Assert-Gate (@($manifest.directories).Count -gt 0) 'Manifest does not attest required package directories.' 'FoALoader.manifest.json'
+Assert-ArchiveContainsDeploymentDirectories $ArtifactPath
 $contractPath = Join-Path $PackageRoot 'FoALoader.vortex.contract.json'
 if (-not (Test-Path -LiteralPath $contractPath -PathType Leaf)) {
     throw "FoALoader.vortex.contract.json is missing from package root: $PackageRoot"
@@ -343,6 +383,7 @@ $result = [pscustomobject]@{
     workRoot = $WorkRoot
     evidenceRoot = $evidenceRoot
     checkedAtUtc = [DateTime]::UtcNow.ToString('o')
+    artifactPath = $ArtifactPath
     contractPath = $contractPath
     manifestPath = (Join-Path $PackageRoot 'FoALoader.manifest.json')
     cases = $caseResults.ToArray()
