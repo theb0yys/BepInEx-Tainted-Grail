@@ -21,7 +21,7 @@ internal static class Program
 
 internal sealed class MainForm : Form
 {
-    private const int ActionButtonCount = 10;
+    private const int ActionButtonCount = 12;
 
     private readonly TextBox _deploymentRoot = new();
     private readonly TextBox _packageRoot = new();
@@ -49,7 +49,7 @@ internal sealed class MainForm : Form
 
         Text = "FoA Mono Loader Tools";
         StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(1120, 820);
+        MinimumSize = new Size(1160, 940);
         Size = GetInitialSize();
         BackColor = Theme.Window;
         ForeColor = Theme.Text;
@@ -138,13 +138,29 @@ internal sealed class MainForm : Form
         var pathRowContent = Math.Max(TextHeight("Game root", pathLabelFont), TextHeight("Browse", compactButtonFont));
         var pathRowHeight = Math.Max(58, pathRowContent + 34);
         var pathPanelHeight = Math.Max(164, (pathRowHeight * 2) + 34);
+        var actionLabels = new[]
+        {
+            "Full Diagnostics",
+            "Validate",
+            "Repair",
+            "Deploy",
+            "Unblock",
+            "Verify Package",
+            "Plugin Inventory",
+            "Support Bundle",
+            "Organize Logs",
+            "Open Reports",
+            "Open Bundles",
+            "Open Logs"
+        };
+        var maxActionTextWidth = actionLabels.Select(label => TextWidth(label, actionButtonFont)).Max();
         var actionRowHeight = Math.Max(50, TextHeight("Full Diagnostics", actionButtonFont) + 26);
         var mainPanelHeight = Math.Max(540, (actionRowHeight * ActionButtonCount) + 42);
         var stateRowHeight = Math.Max(48, TextHeight("PASS / PACKAGE_HEALTHY", stateFont) + 18);
         var summaryRowHeight = Math.Max(40, TextHeight("No check has run in this session.", summaryFont) + 14);
         var pathLabelWidth = Math.Max(220, Math.Max(TextWidth("Game root", pathLabelFont), TextWidth("Package", pathLabelFont)) + 44);
         var browseButtonWidth = Math.Max(184, TextWidth("Browse", compactButtonFont) + 64);
-        var commandRailWidth = Math.Max(380, Math.Max(TextWidth("Full Diagnostics", actionButtonFont), TextWidth("Plugin Inventory", actionButtonFont)) + 112);
+        var commandRailWidth = Math.Max(380, maxActionTextWidth + 112);
 
         return new LayoutMetrics(
             headerHeight,
@@ -334,7 +350,9 @@ internal sealed class MainForm : Form
         actionGrid.Controls.Add(ActionButton("Plugin Inventory", RunPluginInventoryAsync), 0, 6);
         actionGrid.Controls.Add(ActionButton("Support Bundle", RunSupportBundleAsync), 0, 7);
         actionGrid.Controls.Add(ActionButton("Organize Logs", () => RunInstallerModeAsync("OrganizeLogs")), 0, 8);
-        actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 9);
+        actionGrid.Controls.Add(ActionButton("Open Reports", OpenReportFolder), 0, 9);
+        actionGrid.Controls.Add(ActionButton("Open Bundles", OpenSupportBundleFolder), 0, 10);
+        actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 11);
 
         var status = new FantasyPanel(_assets.Panel)
         {
@@ -636,6 +654,21 @@ internal sealed class MainForm : Form
 
     private Task OpenLogFolder()
     {
+        return OpenDeploymentFolder("Open Logs", "FoALoader", "logs");
+    }
+
+    private Task OpenReportFolder()
+    {
+        return OpenDeploymentFolder("Open Reports", "FoALoader", "reports");
+    }
+
+    private Task OpenSupportBundleFolder()
+    {
+        return OpenDeploymentFolder("Open Bundles", "FoALoader", "support-bundles");
+    }
+
+    private Task OpenDeploymentFolder(string action, params string[] relativeParts)
+    {
         var root = _deploymentRoot.Text.Trim();
         if (!Directory.Exists(root))
         {
@@ -645,18 +678,19 @@ internal sealed class MainForm : Form
 
         try
         {
-            var logRoot = Path.Combine(root, "FoALoader", "logs");
-            Directory.CreateDirectory(logRoot);
+            var targetRoot = relativeParts.Aggregate(root, Path.Combine);
+            Directory.CreateDirectory(targetRoot);
             Process.Start(new ProcessStartInfo
             {
                 FileName = "explorer.exe",
-                Arguments = Quote(logRoot),
+                Arguments = Quote(targetRoot),
                 UseShellExecute = true
             });
+            SetResult("PASS", action.ToUpperInvariant().Replace(' ', '_'), $"Opened {targetRoot}.", Array.Empty<Finding>(), string.Empty);
         }
         catch (Exception ex)
         {
-            SetResult("FAIL", "OPEN_LOGS", ex.Message, Array.Empty<Finding>(), ex.ToString());
+            SetResult("FAIL", action.ToUpperInvariant().Replace(' ', '_'), ex.Message, Array.Empty<Finding>(), ex.ToString());
         }
 
         return Task.CompletedTask;
@@ -783,6 +817,8 @@ internal sealed record ToolJson(
     string? SupportBundlePath,
     string? ReportPath,
     string? LatestReportPath,
+    string? SummaryTextPath,
+    string? LatestSummaryTextPath,
     string? JsonReportPath,
     string? CsvReportPath,
     string Summary,
@@ -828,15 +864,17 @@ internal sealed record ToolJson(
         var supportBundlePath = ReadNullableString(obj, "supportBundlePath");
         var reportPath = ReadNullableString(obj, "reportPath");
         var latestReportPath = ReadNullableString(obj, "latestReportPath");
+        var summaryTextPath = ReadNullableString(obj, "summaryTextPath");
+        var latestSummaryTextPath = ReadNullableString(obj, "latestSummaryTextPath");
         var jsonReportPath = ReadNullableString(obj, "jsonReportPath") ?? ReadNullableString(obj, "pluginJsonReportPath");
         var csvReportPath = ReadNullableString(obj, "csvReportPath") ?? ReadNullableString(obj, "pluginCsvReportPath");
         var actionCount = obj["actions"] is JsonArray actions ? actions.Count : 0;
-        var summary = BuildSummary(status, healthState, diagnosticsState, pluginState, bundleState, releaseState, bundlePath ?? supportBundlePath, reportPath ?? latestReportPath, jsonReportPath, csvReportPath, findings.Count, actionCount);
+        var summary = BuildSummary(status, healthState, diagnosticsState, pluginState, bundleState, releaseState, bundlePath ?? supportBundlePath, reportPath ?? latestReportPath, summaryTextPath ?? latestSummaryTextPath, jsonReportPath, csvReportPath, findings.Count, actionCount);
 
-        return new ToolJson(status, healthState, diagnosticsState, pluginState, bundleState, releaseState, mode, bundlePath, supportBundlePath, reportPath, latestReportPath, jsonReportPath, csvReportPath, summary, findings);
+        return new ToolJson(status, healthState, diagnosticsState, pluginState, bundleState, releaseState, mode, bundlePath, supportBundlePath, reportPath, latestReportPath, summaryTextPath, latestSummaryTextPath, jsonReportPath, csvReportPath, summary, findings);
     }
 
-    private static string BuildSummary(string? status, string? healthState, string? diagnosticsState, string? pluginState, string? bundleState, string? releaseState, string? bundlePath, string? reportPath, string? jsonReportPath, string? csvReportPath, int findingCount, int actionCount)
+    private static string BuildSummary(string? status, string? healthState, string? diagnosticsState, string? pluginState, string? bundleState, string? releaseState, string? bundlePath, string? reportPath, string? summaryTextPath, string? jsonReportPath, string? csvReportPath, int findingCount, int actionCount)
     {
         var builder = new StringBuilder();
         builder.Append(status ?? "UNKNOWN");
@@ -855,6 +893,8 @@ internal sealed record ToolJson(
             builder.Append(" and ").Append(actionCount).Append(actionCount == 1 ? " action" : " actions");
         if (!string.IsNullOrWhiteSpace(reportPath))
             builder.Append(" Report: ").Append(reportPath);
+        if (!string.IsNullOrWhiteSpace(summaryTextPath))
+            builder.Append(" Summary: ").Append(summaryTextPath);
         if (!string.IsNullOrWhiteSpace(jsonReportPath))
             builder.Append(" Plugin JSON: ").Append(jsonReportPath);
         if (!string.IsNullOrWhiteSpace(csvReportPath))

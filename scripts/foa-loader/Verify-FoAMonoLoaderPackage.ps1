@@ -202,8 +202,17 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         if ($manifest.components.diagnosticsReportRoot -ne 'FoALoader\reports\diagnostics') {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest diagnosticsReportRoot is '$($manifest.components.diagnosticsReportRoot)', expected FoALoader\reports\diagnostics." 'FoALoader.manifest.json'))
         }
+        if ($manifest.components.diagnosticsSummary -ne 'FoALoaderDiagnostics_latest.txt') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest diagnosticsSummary is '$($manifest.components.diagnosticsSummary)', expected FoALoaderDiagnostics_latest.txt." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.diagnosticsSummaryPath -ne 'FoALoader\reports\diagnostics\FoALoaderDiagnostics_latest.txt') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest diagnosticsSummaryPath is '$($manifest.components.diagnosticsSummaryPath)', expected FoALoader\reports\diagnostics\FoALoaderDiagnostics_latest.txt." 'FoALoader.manifest.json'))
+        }
         if ($manifest.components.supportBundleRoot -ne 'FoALoader\support-bundles') {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest supportBundleRoot is '$($manifest.components.supportBundleRoot)', expected FoALoader\support-bundles." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.supportBundleReportCollection -ne $true) {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest supportBundleReportCollection=true.' 'FoALoader.manifest.json'))
         }
         if ($manifest.components.pluginInventory -ne 'Test-FoAMonoLoaderPlugins.ps1') {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest pluginInventory is '$($manifest.components.pluginInventory)', expected Test-FoAMonoLoaderPlugins.ps1." 'FoALoader.manifest.json'))

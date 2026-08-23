@@ -229,8 +229,10 @@ Assert-True (@($contract.disallowedSignals) -contains 'BepInEx-directory-presenc
 Assert-True (@($contract.requiredSignals) -contains 'native-doorstop-diagnostics-enabled') 'Vortex contract must require native Doorstop diagnostics.'
 Assert-True (@($contract.requiredSignals) -contains 'organized-loader-logs') 'Vortex contract must require organized loader logs.'
 Assert-True (@($contract.requiredSignals) -contains 'full-diagnostics') 'Vortex contract must require full diagnostics.'
+Assert-True (@($contract.requiredSignals) -contains 'diagnostics-summary-text') 'Vortex contract must require diagnostics summary text output.'
 Assert-True (@($contract.requiredSignals) -contains 'plugin-inventory') 'Vortex contract must require plugin inventory.'
 Assert-True (@($contract.requiredSignals) -contains 'plugin-inventory-report-files') 'Vortex contract must require plugin inventory report files.'
+Assert-True (@($contract.requiredSignals) -contains 'report-folder-shortcuts') 'Vortex contract must require report/support folder shortcuts.'
 Assert-True (@($contract.requiredSignals) -contains 'support-bundle-redaction') 'Vortex contract must require support bundle redaction.'
 Assert-True (@($contract.healthCheck.failureStates) -contains 'NATIVE_BOOTSTRAP_REPORTED_ERROR') 'Vortex contract must expose native bootstrap errors as failure states.'
 Assert-True (@($contract.healthCheck.arguments) -contains 'Test-FoAMonoLoaderDeployment.ps1') 'Vortex contract must invoke the deployment health script.'
@@ -248,12 +250,16 @@ Assert-True ($contract.installerWrapper.logRoot -eq 'FoALoader\logs') 'Vortex co
 Assert-True ($contract.installerWrapper.reportRoot -eq 'FoALoader\reports') 'Vortex contract must expose the organized report root.'
 Assert-True ($contract.installerWrapper.pluginInventoryReportRoot -eq 'FoALoader\reports\plugin-inventory') 'Vortex contract must expose the plugin inventory report root.'
 Assert-True ($contract.installerWrapper.diagnosticsReportRoot -eq 'FoALoader\reports\diagnostics') 'Vortex contract must expose the diagnostics report root.'
+Assert-True ($contract.installerWrapper.diagnosticsSummary -eq 'FoALoader\reports\diagnostics\FoALoaderDiagnostics_latest.txt') 'Vortex contract must expose the diagnostics text summary path.'
 Assert-True ($contract.installerWrapper.supportBundleRoot -eq 'FoALoader\support-bundles') 'Vortex contract must expose the support bundle root.'
 Assert-True ($contract.desktopTool.executable -eq 'FoALoader.Tools.exe') 'Vortex contract must expose the desktop repair/validation executable.'
 Assert-True (@($contract.desktopTool.modes) -contains 'OrganizeLogs') 'Vortex contract desktop tool modes must include OrganizeLogs.'
 Assert-True (@($contract.desktopTool.modes) -contains 'FullDiagnostics') 'Vortex contract desktop tool modes must include FullDiagnostics.'
 Assert-True (@($contract.desktopTool.modes) -contains 'PluginInventory') 'Vortex contract desktop tool modes must include PluginInventory.'
 Assert-True (@($contract.desktopTool.modes) -contains 'SupportBundle') 'Vortex contract desktop tool modes must include SupportBundle.'
+Assert-True (@($contract.desktopTool.modes) -contains 'OpenLogs') 'Vortex contract desktop tool modes must include OpenLogs.'
+Assert-True (@($contract.desktopTool.modes) -contains 'OpenReports') 'Vortex contract desktop tool modes must include OpenReports.'
+Assert-True (@($contract.desktopTool.modes) -contains 'OpenSupportBundles') 'Vortex contract desktop tool modes must include OpenSupportBundles.'
 Assert-True ($contract.desktopTool.uiAssets.storage -eq 'embedded-resource') 'Vortex contract must state that desktop UI assets are embedded resources.'
 
 $baseline = Invoke-DeploymentHealth $PackageRoot
@@ -305,11 +311,15 @@ Assert-True ($diagnosticsResult.status -eq 'PASS') "Full diagnostics clean case 
 Assert-True ($diagnosticsResult.diagnosticsState -eq 'DIAGNOSTICS_READY') "Full diagnostics clean case expected DIAGNOSTICS_READY, got '$($diagnosticsResult.diagnosticsState)'."
 Assert-True (Test-Path -LiteralPath $diagnosticsResult.reportPath -PathType Leaf) 'Full diagnostics must write a timestamped report file.'
 Assert-True (Test-Path -LiteralPath $diagnosticsResult.latestReportPath -PathType Leaf) 'Full diagnostics must maintain a latest report file.'
+Assert-True (Test-Path -LiteralPath $diagnosticsResult.summaryTextPath -PathType Leaf) 'Full diagnostics must write a timestamped text summary file.'
+Assert-True (Test-Path -LiteralPath $diagnosticsResult.latestSummaryTextPath -PathType Leaf) 'Full diagnostics must maintain a latest text summary file.'
 Assert-True (Test-Path -LiteralPath $diagnosticsResult.pluginJsonReportPath -PathType Leaf) 'Full diagnostics must write plugin inventory JSON report.'
 Assert-True (Test-Path -LiteralPath $diagnosticsResult.pluginCsvReportPath -PathType Leaf) 'Full diagnostics must write plugin inventory CSV report.'
 Assert-True (Test-Path -LiteralPath $diagnosticsResult.supportBundlePath -PathType Leaf) 'Full diagnostics must create a support bundle zip.'
 Assert-True (@($diagnosticsResult.components | Where-Object { $_.name -eq 'Deployment Health' }).Count -eq 1) 'Full diagnostics must include a deployment health component.'
 Assert-True (@($diagnosticsResult.components | Where-Object { $_.name -eq 'Plugin Inventory' }).Count -eq 1) 'Full diagnostics must include a plugin inventory component.'
+$diagnosticsEntries = @(Get-ZipEntries $diagnosticsResult.supportBundlePath)
+Assert-True (@($diagnosticsEntries | Where-Object { $_ -match '^collected-reports/FoALoader/reports/diagnostics/.+\.txt$' }).Count -ge 1) 'Full diagnostics support bundle must collect a diagnostics text summary.'
 
 $supportRoot = Reset-CaseDeployment 'support-bundle-clean'
 New-Item -ItemType Directory -Path (Join-Path $supportRoot 'FoALoader\logs\installer') -Force | Out-Null

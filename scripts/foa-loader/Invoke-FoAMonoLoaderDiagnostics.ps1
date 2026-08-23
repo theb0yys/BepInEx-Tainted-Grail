@@ -170,6 +170,81 @@ function Get-ComponentStatus {
     return 'PASS'
 }
 
+function Format-SummaryValue {
+    param([object] $Value)
+
+    if ($null -eq $Value) {
+        return 'None'
+    }
+
+    $text = [string] $Value
+    if ([string]::IsNullOrWhiteSpace($text)) {
+        return 'None'
+    }
+
+    $text
+}
+
+function Write-DiagnosticsSummary {
+    param(
+        [object] $Result,
+        [string] $SummaryPath,
+        [string] $LatestSummaryPath
+    )
+
+    if ([string]::IsNullOrWhiteSpace($SummaryPath) -or [string]::IsNullOrWhiteSpace($LatestSummaryPath)) {
+        return
+    }
+
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add('FoA Mono Loader Diagnostics')
+    $lines.Add('')
+    $lines.Add("Status: $(Format-SummaryValue $Result.status)")
+    $lines.Add("State: $(Format-SummaryValue $Result.diagnosticsState)")
+    $lines.Add("Checked UTC: $(Format-SummaryValue $Result.checkedAtUtc)")
+    $lines.Add("Deployment: $(Format-SummaryValue $Result.deploymentRoot)")
+    $lines.Add("Package: $(Format-SummaryValue $Result.packageRoot)")
+    $lines.Add('')
+    $lines.Add('Components:')
+    foreach ($component in @($Result.components)) {
+        $componentName = Format-SummaryValue $component.name
+        $componentStatus = Format-SummaryValue $component.status
+        $componentState = Format-SummaryValue $component.state
+        $lines.Add("- ${componentName}: $componentStatus / $componentState")
+    }
+    if (@($Result.components).Count -eq 0) {
+        $lines.Add('- None')
+    }
+
+    $lines.Add('')
+    $lines.Add('Findings:')
+    if (@($Result.findings).Count -eq 0) {
+        $lines.Add('- None')
+    } else {
+        foreach ($finding in @($Result.findings)) {
+            $severity = Format-SummaryValue $finding.severity
+            $code = Format-SummaryValue $finding.code
+            $stage = Format-SummaryValue $finding.stage
+            $path = Format-SummaryValue $finding.path
+            $message = Format-SummaryValue $finding.message
+            $lines.Add("- [$severity] $code $stage $path - $message")
+        }
+    }
+
+    $lines.Add('')
+    $lines.Add('Artifacts:')
+    $lines.Add("- Diagnostics JSON: $(Format-SummaryValue $Result.reportPath)")
+    $lines.Add("- Latest diagnostics JSON: $(Format-SummaryValue $Result.latestReportPath)")
+    $lines.Add("- Diagnostics summary: $(Format-SummaryValue $Result.summaryTextPath)")
+    $lines.Add("- Latest diagnostics summary: $(Format-SummaryValue $Result.latestSummaryTextPath)")
+    $lines.Add("- Plugin inventory JSON: $(Format-SummaryValue $Result.pluginJsonReportPath)")
+    $lines.Add("- Plugin inventory CSV: $(Format-SummaryValue $Result.pluginCsvReportPath)")
+    $lines.Add("- Support bundle: $(Format-SummaryValue $Result.supportBundlePath)")
+
+    Set-Content -LiteralPath $SummaryPath -Value $lines.ToArray() -Encoding UTF8
+    Set-Content -LiteralPath $LatestSummaryPath -Value $lines.ToArray() -Encoding UTF8
+}
+
 try {
     $deployment = (Resolve-Path -LiteralPath $DeploymentRoot).Path
 } catch {
@@ -211,6 +286,8 @@ if (-not (Test-Path -LiteralPath $deployment -PathType Container)) {
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $reportPath = Join-Path $reportRoot "FoALoaderDiagnostics_$stamp.json"
     $latestReportPath = Join-Path $reportRoot 'FoALoaderDiagnostics_latest.json'
+    $summaryTextPath = Join-Path $reportRoot "FoALoaderDiagnostics_$stamp.txt"
+    $latestSummaryTextPath = Join-Path $reportRoot 'FoALoaderDiagnostics_latest.txt'
 
     $preSupportResult = [pscustomobject]@{
         status = $preSupportStatus
@@ -220,6 +297,8 @@ if (-not (Test-Path -LiteralPath $deployment -PathType Container)) {
         reportRoot = $reportRoot
         reportPath = $reportPath
         latestReportPath = $latestReportPath
+        summaryTextPath = $summaryTextPath
+        latestSummaryTextPath = $latestSummaryTextPath
         supportBundlePath = $null
         pluginJsonReportPath = $components | Where-Object { $_.name -eq 'Plugin Inventory' } | Select-Object -ExpandProperty parsed -ErrorAction SilentlyContinue | Select-Object -ExpandProperty jsonReportPath -ErrorAction SilentlyContinue
         pluginCsvReportPath = $components | Where-Object { $_.name -eq 'Plugin Inventory' } | Select-Object -ExpandProperty parsed -ErrorAction SilentlyContinue | Select-Object -ExpandProperty csvReportPath -ErrorAction SilentlyContinue
@@ -231,6 +310,7 @@ if (-not (Test-Path -LiteralPath $deployment -PathType Container)) {
     $preSupportJson = $preSupportResult | ConvertTo-Json -Depth 14
     Set-Content -LiteralPath $reportPath -Value $preSupportJson -Encoding UTF8
     Set-Content -LiteralPath $latestReportPath -Value $preSupportJson -Encoding UTF8
+    Write-DiagnosticsSummary $preSupportResult $summaryTextPath $latestSummaryTextPath
 
     $components.Add((Invoke-Component 'Support Bundle' 'New-FoAMonoLoaderSupportBundle.ps1' $SupportBundleScriptPath @{
         DeploymentRoot = $deployment
@@ -250,6 +330,8 @@ if ([string]::IsNullOrWhiteSpace($reportPath) -and (Test-Path -LiteralPath $depl
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $reportPath = Join-Path $reportRoot "FoALoaderDiagnostics_$stamp.json"
     $latestReportPath = Join-Path $reportRoot 'FoALoaderDiagnostics_latest.json'
+    $summaryTextPath = Join-Path $reportRoot "FoALoaderDiagnostics_$stamp.txt"
+    $latestSummaryTextPath = Join-Path $reportRoot 'FoALoaderDiagnostics_latest.txt'
 }
 
 $pluginComponent = $components | Where-Object { $_.name -eq 'Plugin Inventory' } | Select-Object -First 1
@@ -263,6 +345,8 @@ $result = [pscustomobject]@{
     reportRoot = if ([string]::IsNullOrWhiteSpace($reportRoot)) { $null } else { $reportRoot }
     reportPath = if ([string]::IsNullOrWhiteSpace($reportPath)) { $null } else { $reportPath }
     latestReportPath = if ([string]::IsNullOrWhiteSpace($latestReportPath)) { $null } else { $latestReportPath }
+    summaryTextPath = if ([string]::IsNullOrWhiteSpace($summaryTextPath)) { $null } else { $summaryTextPath }
+    latestSummaryTextPath = if ([string]::IsNullOrWhiteSpace($latestSummaryTextPath)) { $null } else { $latestSummaryTextPath }
     supportBundlePath = if ($null -ne $supportComponent -and $null -ne $supportComponent.parsed) { $supportComponent.parsed.bundlePath } else { $null }
     pluginJsonReportPath = if ($null -ne $pluginComponent -and $null -ne $pluginComponent.parsed) { $pluginComponent.parsed.jsonReportPath } else { $null }
     pluginCsvReportPath = if ($null -ne $pluginComponent -and $null -ne $pluginComponent.parsed) { $pluginComponent.parsed.csvReportPath } else { $null }
@@ -275,6 +359,7 @@ if (-not [string]::IsNullOrWhiteSpace($reportPath)) {
     $jsonText = $result | ConvertTo-Json -Depth 14
     Set-Content -LiteralPath $reportPath -Value $jsonText -Encoding UTF8
     Set-Content -LiteralPath $latestReportPath -Value $jsonText -Encoding UTF8
+    Write-DiagnosticsSummary $result $summaryTextPath $latestSummaryTextPath
 }
 
 if ($AsJson) {

@@ -474,6 +474,8 @@ $contract = Get-Content -LiteralPath $contractPath -Raw | ConvertFrom-Json
 
 Assert-Gate ($contract.schemaVersion -eq 'foa-loader-vortex-contract-v1') 'Packaged Vortex/installer contract schema is wrong.' 'FoALoader.vortex.contract.json'
 Assert-ReleaseProvenance $manifest $contract $ArtifactPath
+Assert-Gate (@($contract.requiredSignals) -contains 'diagnostics-summary-text') 'Packaged contract must require diagnostics summary text output.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'report-folder-shortcuts') 'Packaged contract must require report/support folder shortcuts.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.installerWrapper.command -eq 'powershell') 'Packaged installer wrapper command must be powershell.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.checkArguments) -contains 'Invoke-FoAMonoLoaderInstaller.ps1') 'Packaged check path must invoke the installer wrapper.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.repairArguments) -contains 'Repair') 'Packaged repair path must expose Repair mode.' 'FoALoader.vortex.contract.json'
@@ -489,6 +491,7 @@ Assert-Gate ($contract.installerWrapper.logRoot -eq 'FoALoader\logs') 'Packaged 
 Assert-Gate ($contract.installerWrapper.reportRoot -eq 'FoALoader\reports') 'Packaged installer wrapper must expose FoALoader\reports as reportRoot.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.installerWrapper.pluginInventoryReportRoot -eq 'FoALoader\reports\plugin-inventory') 'Packaged installer wrapper must expose the plugin inventory report root.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.installerWrapper.diagnosticsReportRoot -eq 'FoALoader\reports\diagnostics') 'Packaged installer wrapper must expose the diagnostics report root.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.installerWrapper.diagnosticsSummary -eq 'FoALoader\reports\diagnostics\FoALoaderDiagnostics_latest.txt') 'Packaged installer wrapper must expose the latest diagnostics summary path.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.installerWrapper.supportBundleRoot -eq 'FoALoader\support-bundles') 'Packaged installer wrapper must expose FoALoader\support-bundles as supportBundleRoot.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.executable -eq 'FoALoader.Tools.exe') 'Packaged contract must expose FoALoader.Tools.exe.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.targetFramework -eq 'net8.0-windows') 'Packaged desktop tool must target net8.0-windows.' 'FoALoader.vortex.contract.json'
@@ -497,6 +500,9 @@ Assert-Gate (@($contract.desktopTool.modes) -contains 'OrganizeLogs') 'Packaged 
 Assert-Gate (@($contract.desktopTool.modes) -contains 'FullDiagnostics') 'Packaged desktop tool modes must include FullDiagnostics.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'PluginInventory') 'Packaged desktop tool modes must include PluginInventory.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'SupportBundle') 'Packaged desktop tool modes must include SupportBundle.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.desktopTool.modes) -contains 'OpenLogs') 'Packaged desktop tool modes must include OpenLogs.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.desktopTool.modes) -contains 'OpenReports') 'Packaged desktop tool modes must include OpenReports.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.desktopTool.modes) -contains 'OpenSupportBundles') 'Packaged desktop tool modes must include OpenSupportBundles.' 'FoALoader.vortex.contract.json'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.exe') -PathType Leaf) 'Packaged desktop repair/validation executable is missing.' 'FoALoader.Tools.exe'
 Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.assets'))) 'Packaged desktop tool must not leave raw FoALoader.Tools.assets files beside the executable.' 'FoALoader.Tools.assets'
 
@@ -545,6 +551,8 @@ Assert-Gate ($diagnosticsResult.parsed.status -eq 'PASS') "Full Diagnostics expe
 Assert-Gate ($diagnosticsResult.parsed.diagnosticsState -eq 'DIAGNOSTICS_READY') "Full Diagnostics expected DIAGNOSTICS_READY, got '$($diagnosticsResult.parsed.diagnosticsState)'." $diagnosticsResult.uiOutputPath
 Assert-Gate (Test-Path -LiteralPath $diagnosticsResult.parsed.reportPath -PathType Leaf) 'Full Diagnostics did not write a timestamped diagnostics report.' $diagnosticsResult.uiOutputPath
 Assert-Gate (Test-Path -LiteralPath $diagnosticsResult.parsed.latestReportPath -PathType Leaf) 'Full Diagnostics did not write latest diagnostics report.' $diagnosticsResult.uiOutputPath
+Assert-Gate (Test-Path -LiteralPath $diagnosticsResult.parsed.summaryTextPath -PathType Leaf) 'Full Diagnostics did not write a timestamped diagnostics text summary.' $diagnosticsResult.uiOutputPath
+Assert-Gate (Test-Path -LiteralPath $diagnosticsResult.parsed.latestSummaryTextPath -PathType Leaf) 'Full Diagnostics did not write latest diagnostics text summary.' $diagnosticsResult.uiOutputPath
 Assert-Gate (Test-Path -LiteralPath $diagnosticsResult.parsed.pluginJsonReportPath -PathType Leaf) 'Full Diagnostics did not write plugin inventory JSON report.' $diagnosticsResult.uiOutputPath
 Assert-Gate (Test-Path -LiteralPath $diagnosticsResult.parsed.pluginCsvReportPath -PathType Leaf) 'Full Diagnostics did not write plugin inventory CSV report.' $diagnosticsResult.uiOutputPath
 Assert-Gate (Test-Path -LiteralPath $diagnosticsResult.parsed.supportBundlePath -PathType Leaf) 'Full Diagnostics did not create a support bundle.' $diagnosticsResult.uiOutputPath
@@ -552,6 +560,8 @@ Assert-Gate (@($diagnosticsResult.parsed.components | Where-Object { $_.name -eq
 Assert-Gate (@($diagnosticsResult.parsed.components | Where-Object { $_.name -eq 'Package Verification' }).Count -eq 1) 'Full Diagnostics did not include package verification component output.' $diagnosticsResult.uiOutputPath
 Assert-Gate (@($diagnosticsResult.parsed.components | Where-Object { $_.name -eq 'Plugin Inventory' }).Count -eq 1) 'Full Diagnostics did not include plugin inventory component output.' $diagnosticsResult.uiOutputPath
 Assert-Gate (@($diagnosticsResult.parsed.components | Where-Object { $_.name -eq 'Support Bundle' }).Count -eq 1) 'Full Diagnostics did not include support bundle component output.' $diagnosticsResult.uiOutputPath
+$diagnosticsEntries = @(Get-ZipEntries $diagnosticsResult.parsed.supportBundlePath)
+Assert-Gate (@($diagnosticsEntries | Where-Object { $_ -match '^collected-reports/FoALoader/reports/diagnostics/.+\.txt$' }).Count -ge 1) 'Full Diagnostics support bundle did not collect a diagnostics text summary.' $diagnosticsResult.parsed.supportBundlePath
 $caseResults.Add($diagnosticsResult)
 
 $supportBundleRoot = New-DeploymentFromPackage 'contract-support-bundle'
