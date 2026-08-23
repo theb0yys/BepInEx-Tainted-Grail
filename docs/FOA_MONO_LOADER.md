@@ -46,6 +46,19 @@ Runtime health also understands native `doorstop_*.log` output. A native log wit
 
 The gate requires a release zip that preserves deployable plugin/patcher paths, a clean health check, a clean wrapper `Check`, manifest-backed `Repair` of a corrupted `winhttp.dll`, and manifest-backed `Deploy` into an empty deployment root. Deploy must recreate both manifest-attested files and manifest-attested directories. A failed repair/redeploy leaves the release state at `RELEASE_BLOCKED`.
 
+## Phase 6 Stable Release
+
+FoA Mono Loader `1.0.0` is the stable line for the FoA Windows x64 Unity Mono runtime. The stable package keeps the same BepInEx v5 plugin API and does not include gameplay mods.
+
+Stable release criteria:
+
+- Product version is `1.0.0` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
+- Source commit in `FoALoader.manifest.json` and `.attestation.json` matches the committed source used for packaging.
+- Windows proxy is official UnityDoorstop `4.5.0` verbose build and emits `doorstop_*.log`.
+- Doorstop config has `redirect_output_log = true`, `ignore_disable_switch = true`, and `dll_search_path_override = BepInEx\core`.
+- Package validation, failure injection, installer integration, and release gate all pass against the exact staged artifact.
+- A live FoA Mono launch must report `CHAINLOADER_LOG_PRESENT` before claiming plugin-load readiness. If BepInEx reports `0 plugins to load`, the loader is working and the deployment contains no plugin DLLs.
+
 ## Failure Stage Codes
 
 Later stages are `NOT_RUN` when an earlier stage fails.

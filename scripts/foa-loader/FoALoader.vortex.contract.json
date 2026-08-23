@@ -1,7 +1,7 @@
 {
   "schemaVersion": "foa-loader-vortex-contract-v1",
   "package": "FoA Mono Loader",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "targetGame": "Tainted Grail: The Fall of Avalon",
   "targetRuntime": "Windows x64 Unity Mono",
   "manifest": "FoALoader.manifest.json",

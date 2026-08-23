@@ -204,6 +204,51 @@ function Assert-ArchiveContainsDeploymentDirectories {
     }
 }
 
+function Assert-ReleaseProvenance {
+    param(
+        [object] $Manifest,
+        [object] $Contract,
+        [string] $ZipPath
+    )
+
+    Assert-Gate ($Manifest.version -eq $Contract.version) "Manifest version '$($Manifest.version)' does not match contract version '$($Contract.version)'." 'FoALoader.vortex.contract.json'
+    Assert-Gate (-not [string]::IsNullOrWhiteSpace($ZipPath)) 'Release artifact zip was not found for provenance proof.' 'bin/dist'
+    if ([string]::IsNullOrWhiteSpace($ZipPath)) {
+        return
+    }
+
+    $artifactName = Split-Path -Leaf $ZipPath
+    $expectedArtifactName = "FoA_Mono_Loader_win_x64_v$($Manifest.version)_BepInEx_$($Manifest.components.BepInEx).zip"
+    Assert-Gate ($artifactName -eq $expectedArtifactName) "Release artifact name '$artifactName' does not match manifest version/components '$expectedArtifactName'." $ZipPath
+
+    $artifactHash = Get-Sha256 $ZipPath
+    $shaPath = "$ZipPath.sha256"
+    Assert-Gate (Test-Path -LiteralPath $shaPath -PathType Leaf) 'Release artifact SHA-256 sidecar is missing.' $shaPath
+    if (Test-Path -LiteralPath $shaPath -PathType Leaf) {
+        $shaText = Get-Content -LiteralPath $shaPath -Raw
+        Assert-Gate ($shaText -match [regex]::Escape($artifactHash)) 'Release artifact SHA-256 sidecar does not contain the artifact hash.' $shaPath
+        Assert-Gate ($shaText -match [regex]::Escape($artifactName)) 'Release artifact SHA-256 sidecar does not contain the artifact filename.' $shaPath
+    }
+
+    $attestationPath = "$ZipPath.attestation.json"
+    Assert-Gate (Test-Path -LiteralPath $attestationPath -PathType Leaf) 'Release artifact attestation is missing.' $attestationPath
+    if (Test-Path -LiteralPath $attestationPath -PathType Leaf) {
+        try {
+            $attestation = Get-Content -LiteralPath $attestationPath -Raw | ConvertFrom-Json
+            Assert-Gate ($attestation.schemaVersion -eq 'foa-loader-package-attestation-v1') 'Release attestation schema is wrong.' $attestationPath
+            Assert-Gate ($attestation.version -eq $Manifest.version) "Release attestation version '$($attestation.version)' does not match manifest version '$($Manifest.version)'." $attestationPath
+            Assert-Gate ($attestation.artifact -eq $artifactName) "Release attestation artifact '$($attestation.artifact)' does not match zip filename '$artifactName'." $attestationPath
+            Assert-Gate ($attestation.sha256 -eq $artifactHash) 'Release attestation hash does not match the artifact hash.' $attestationPath
+            Assert-Gate ($attestation.sourceCommit -eq $Manifest.sourceCommit) 'Release attestation source commit does not match the manifest source commit.' $attestationPath
+            Assert-Gate ($attestation.components.BepInEx -eq $Manifest.components.BepInEx) 'Release attestation BepInEx version does not match the manifest.' $attestationPath
+            Assert-Gate ($attestation.components.UnityDoorstop -eq $Manifest.components.UnityDoorstop) 'Release attestation UnityDoorstop version does not match the manifest.' $attestationPath
+            Assert-Gate ($attestation.components.UnityDoorstopWindowsFlavor -eq $Manifest.components.UnityDoorstopWindowsFlavor) 'Release attestation Doorstop Windows flavor does not match the manifest.' $attestationPath
+        } catch {
+            Add-Finding 'REL-001' 'release-provenance' 'Error' "Release attestation could not be parsed: $($_.Exception.Message)" $attestationPath
+        }
+    }
+}
+
 function New-DeploymentFromPackage {
     param([string] $Name)
 
@@ -314,6 +359,7 @@ if (-not (Test-Path -LiteralPath $contractPath -PathType Leaf)) {
 $contract = Get-Content -LiteralPath $contractPath -Raw | ConvertFrom-Json
 
 Assert-Gate ($contract.schemaVersion -eq 'foa-loader-vortex-contract-v1') 'Packaged Vortex/installer contract schema is wrong.' 'FoALoader.vortex.contract.json'
+Assert-ReleaseProvenance $manifest $contract $ArtifactPath
 Assert-Gate ($contract.installerWrapper.command -eq 'powershell') 'Packaged installer wrapper command must be powershell.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.checkArguments) -contains 'Invoke-FoAMonoLoaderInstaller.ps1') 'Packaged check path must invoke the installer wrapper.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.repairArguments) -contains 'Repair') 'Packaged repair path must expose Repair mode.' 'FoALoader.vortex.contract.json'

@@ -34,6 +34,7 @@ $props = Read-RepoFile 'Directory.Build.props'
 Assert-True ($props -match '<BepInExVersionPrefix>5\.4\.23\.5</BepInExVersionPrefix>') 'BepInEx v5.4.23.5 must remain the Phase 1 FoA Mono baseline.'
 
 $build = Read-RepoFile 'build.cake'
+Assert-True ($build -match 'const string FOA_LOADER_VERSION = "1\.0\.0";') 'FoA Mono Loader stable product version must be 1.0.0.'
 Assert-True ($build -match 'const string DOORSTOP_VER = "4\.5\.0";') 'UnityDoorstop 4.5.0 must remain pinned.'
 Assert-True ($build -match 'const string DOORSTOP_WIN_FLAVOR = "verbose";') 'FoA Windows packages must use the official verbose Doorstop build for native bootstrap diagnostics.'
 Assert-True ($build -match 'doorstop_win_\{DOORSTOP_WIN_FLAVOR\}_\{DOORSTOP_VER\}\.zip') 'Build must download the configured Windows Doorstop flavor.'
@@ -105,11 +106,19 @@ $null = [scriptblock]::Create($installerIntegration)
 Assert-True ($installerIntegration -match 'missing-manifest-keeps-bepinex-folder') 'Installer integration tests must prove BepInEx folder presence is not enough.'
 Assert-True ($installerIntegration -match 'runtime-logs-allowed') 'Installer integration tests must cover expected runtime files.'
 
+$contractPath = Join-Path $RepositoryRoot 'scripts\foa-loader\FoALoader.vortex.contract.json'
+Assert-True (Test-Path -LiteralPath $contractPath -PathType Leaf) 'FoA Vortex/installer contract must exist.'
+$contract = Get-Content -LiteralPath $contractPath -Raw | ConvertFrom-Json
+Assert-True ($contract.version -eq '1.0.0') 'FoA Vortex/installer contract version must match stable 1.0.0.'
+
 $releaseGatePath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderReleaseGate.ps1'
 Assert-True (Test-Path -LiteralPath $releaseGatePath -PathType Leaf) 'FoA release gate script must exist.'
 $releaseGate = Get-Content -LiteralPath $releaseGatePath -Raw
 $null = [scriptblock]::Create($releaseGate)
 Assert-True ($releaseGate -match 'FoALoader\.vortex\.contract\.json') 'Release gate must consume the packaged Vortex/installer contract.'
+Assert-True ($releaseGate -match 'Assert-ReleaseProvenance') 'Release gate must verify stable artifact provenance.'
+Assert-True ($releaseGate -match '\.attestation\.json') 'Release gate must verify package attestation.'
+Assert-True ($releaseGate -match '\.sha256') 'Release gate must verify package SHA-256 sidecar.'
 Assert-True ($releaseGate -match 'installerWrapper') 'Release gate must exercise installer wrapper contract commands.'
 Assert-True ($releaseGate -match 'healthCheck') 'Release gate must exercise the health-check contract command.'
 Assert-True ($releaseGate -match 'FoALoader\.installer\.log') 'Release gate must capture installer logs.'
