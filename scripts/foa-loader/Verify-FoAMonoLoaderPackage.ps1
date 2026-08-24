@@ -229,6 +229,18 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         if ($manifest.components.diagnostics -ne 'Invoke-FoAMonoLoaderDiagnostics.ps1') {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest diagnostics is '$($manifest.components.diagnostics)', expected Invoke-FoAMonoLoaderDiagnostics.ps1." 'FoALoader.manifest.json'))
         }
+        if ($manifest.components.transactionalInstaller -ne $true) {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest transactionalInstaller=true.' 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.installedState -ne 'FoALoader\state\FoALoader.installed-state.json') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest installedState is '$($manifest.components.installedState)', expected FoALoader\state\FoALoader.installed-state.json." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.lastTransaction -ne 'FoALoader\state\FoALoader.last-transaction.json') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest lastTransaction is '$($manifest.components.lastTransaction)', expected FoALoader\state\FoALoader.last-transaction.json." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.safeUninstall -ne $true) {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest safeUninstall=true.' 'FoALoader.manifest.json'))
+        }
 
         $attestedDirectories = New-Object 'System.Collections.Generic.HashSet[string]' -ArgumentList ([StringComparer]::OrdinalIgnoreCase)
         foreach ($entry in @($manifest.directories)) {

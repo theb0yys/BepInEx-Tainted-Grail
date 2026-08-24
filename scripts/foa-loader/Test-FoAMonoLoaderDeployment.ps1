@@ -144,6 +144,7 @@ if ([string]::IsNullOrWhiteSpace($validator)) {
 }
 
 $manifestPath = Join-Path $root 'FoALoader.manifest.json'
+$installedStatePath = Join-Path $root 'FoALoader\state\FoALoader.installed-state.json'
 $organizedLogRoot = Join-Path $root 'FoALoader\logs'
 $bepInExLogPath = Join-Path $root 'BepInEx\LogOutput.log'
 $bootstrapLogFiles = @(Get-UniqueLogFiles @(
@@ -164,6 +165,18 @@ $preloaderLogs = @(Get-UniqueLogFiles @(
 ))
 
 $bootstrapLog = (@($bootstrapLogFiles) | ForEach-Object { Read-OptionalFile $_.FullName }) -join [Environment]::NewLine
+$installedStateValid = $false
+if (Test-Path -LiteralPath $installedStatePath -PathType Leaf) {
+    try {
+        $installedState = Get-Content -LiteralPath $installedStatePath -Raw | ConvertFrom-Json
+        $installedStateValid = $installedState.schemaVersion -eq 'foa-loader-installed-state-v1'
+        if (-not $installedStateValid) {
+            $findings.Add((New-Finding 'OWN-001' 'ownership-state' 'Warning' 'Installed-state ownership record schema is not recognized.' 'FoALoader/state/FoALoader.installed-state.json'))
+        }
+    } catch {
+        $findings.Add((New-Finding 'OWN-001' 'ownership-state' 'Warning' "Installed-state ownership record could not be parsed: $($_.Exception.Message)" 'FoALoader/state/FoALoader.installed-state.json'))
+    }
+}
 $hasBootstrapError = $false
 $hasBootstrapStarted = $false
 $hasPreloaderStarted = $false
@@ -250,6 +263,8 @@ $result = [pscustomobject]@{
     checkedAtUtc = [DateTime]::UtcNow.ToString('o')
     signals = [pscustomobject]@{
         manifestPresent = (Test-Path -LiteralPath $manifestPath -PathType Leaf)
+        installedStatePresent = (Test-Path -LiteralPath $installedStatePath -PathType Leaf)
+        installedStateValid = $installedStateValid
         localProxyPresent = (Test-Path -LiteralPath (Join-Path $root 'winhttp.dll') -PathType Leaf)
         organizedLogRootPresent = (Test-Path -LiteralPath $organizedLogRoot -PathType Container)
         nativeDoorstopLogCount = $nativeDoorstopLogs.Count

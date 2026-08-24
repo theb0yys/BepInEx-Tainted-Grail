@@ -7,7 +7,7 @@
 const string DOORSTOP_VER = "4.5.0";
 const string DOORSTOP_WIN_FLAVOR = "verbose";
 const string FOA_LOADER_PACKAGE = "FoA Mono Loader";
-const string FOA_LOADER_VERSION = "1.6.1";
+const string FOA_LOADER_VERSION = "1.7.0";
 
 var target = Argument("target", "Build");
 var isBleedingEdge = Argument("bleeding_edge", false);
@@ -114,7 +114,11 @@ void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
                 ["supportBundle"] = "New-FoAMonoLoaderSupportBundle.ps1",
                 ["diagnostics"] = "Invoke-FoAMonoLoaderDiagnostics.ps1",
                 ["nativeDiagnostics"] = "UnityDoorstop Windows verbose proxy writes doorstop_<tick>.log",
-                ["preloader"] = "BepInEx.Preloader.dll"
+                ["preloader"] = "BepInEx.Preloader.dll",
+                ["transactionalInstaller"] = true,
+                ["installedState"] = "FoALoader\\state\\FoALoader.installed-state.json",
+                ["lastTransaction"] = "FoALoader\\state\\FoALoader.last-transaction.json",
+                ["safeUninstall"] = true
             },
             ["failureModel"] = new [] { "FOA-001", "PKG-001", "PKG-002", "NAT-001", "NAT-002", "NAT-003", "MON-001", "MON-002", "BEP-001", "BEP-002", "BEP-003", "PLG-001", "PLG-002", "PLG-003", "UPD-001", "UPD-002" },
             ["generatedAtUtc"] = DateTime.UtcNow.ToString("o"),

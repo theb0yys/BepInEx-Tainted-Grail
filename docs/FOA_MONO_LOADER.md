@@ -44,7 +44,7 @@ The current FoA Mono mod ecosystem expects the v5 assembly surface, especially `
 
 Runtime health also understands native `doorstop_*.log` output. A native log with disable, missing target, IAT hook, assembly load, or entrypoint errors reports `NATIVE_BOOTSTRAP_REPORTED_ERROR`. A native log with no managed FoA bootstrap marker or BepInEx chainloader log reports `NATIVE_PROXY_ONLY` as a warning, which means the proxy ran but the managed loader has not been proven.
 
-`Invoke-FoAMonoLoaderInstaller.ps1` is the package-local adapter for installers that do not embed a full Vortex extension. It calls the deployment health script, writes `FoALoader\logs\installer\FoALoader.installer.log`, emits JSON for UI/log consumers, and supports `Check`, `Repair`, `Deploy`, `Unblock`, and `OrganizeLogs` modes. Repair/deploy copies only files listed in `FoALoader.manifest.json` from a package source into the deployment root. Repair, deploy, and unblock remove `Zone.Identifier` alternate data streams so downloaded plugin DLLs are not left in a Windows-blocked state. A missing deployment root reports `FOA-001` instead of creating a new directory.
+`Invoke-FoAMonoLoaderInstaller.ps1` is the package-local adapter for installers that do not embed a full Vortex extension. It calls the deployment health script, writes `FoALoader\logs\installer\FoALoader.installer.log`, emits JSON for UI/log consumers, and supports `Check`, `Repair`, `Deploy`, `Unblock`, `OrganizeLogs`, and `Uninstall` modes. Repair/deploy copies only files listed in `FoALoader.manifest.json` from a package source into the deployment root through a transaction: existing files are replaced through `System.IO.File.Replace`, new files are staged first, and failures trigger rollback. Successful repair/deploy writes ownership state to `FoALoader\state\FoALoader.installed-state.json` and last-operation evidence to `FoALoader\state\FoALoader.last-transaction.json`. Safe uninstall reads that ownership state and removes only matching loader-owned files, preserving modified files, user plugins, and non-empty plugin folders. Repair, deploy, and unblock remove `Zone.Identifier` alternate data streams so downloaded plugin DLLs are not left in a Windows-blocked state. A missing deployment root reports `FOA-001` instead of creating a new directory.
 
 `FoALoader.Tools.exe` is the user-facing desktop adapter over the same contract. It provides full diagnostics, validate, repair, deploy, unblock, package-verify, plugin-inventory, support-bundle, organize-logs, log-folder, report-folder, and support-bundle-folder actions without requiring users to invoke PowerShell directly. It also includes an in-app report viewer with tabs for command output, the latest diagnostics summary, plugin inventory, and package health, plus a one-click copy action for the latest support bundle path. The tool embeds the Dark Fantasy UI PNGs and theB0yys teal logo as .NET resources, so release packages ship the executable without a loose UI asset directory.
 
@@ -91,11 +91,11 @@ The gate requires a release zip that preserves deployable plugin/patcher paths, 
 
 ## Phase 6 Stable Release
 
-FoA Mono Loader `1.6.1` is the in-app report viewer utility release for the FoA Windows x64 Unity Mono runtime. The package keeps the same BepInEx v5 plugin API and does not include gameplay mods.
+FoA Mono Loader `1.7.0` is the safe lifecycle release for the FoA Windows x64 Unity Mono runtime. The package keeps the same BepInEx v5 plugin API and does not include gameplay mods.
 
 Stable release criteria:
 
-- Product version is `1.6.1` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
+- Product version is `1.7.0` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
 - Source commit in `FoALoader.manifest.json` and `.attestation.json` matches the committed source used for packaging.
 - Windows proxy is official UnityDoorstop `4.5.0` verbose build and emits `doorstop_*.log`.
 - Doorstop config has `redirect_output_log = true`, `ignore_disable_switch = true`, and `dll_search_path_override = BepInEx\core`.
@@ -103,6 +103,7 @@ Stable release criteria:
 - No `FoALoader.Tools.assets` directory is present in the package root.
 - The installer contract exposes `Unblock`; release tests prove `Zone.Identifier` streams are removed.
 - The installer contract exposes `OrganizeLogs`; release tests prove legacy root-level loader logs move into `FoALoader\logs`.
+- The installer contract exposes transactional deploy/repair and safe uninstall; release tests prove ownership state, last-transaction evidence, and preservation of user plugin files during uninstall.
 - `Open Logs`, `Open Reports`, and `Open Bundles` in the desktop tool open `FoALoader\logs`, `FoALoader\reports`, and `FoALoader\support-bundles`, creating those folders when needed.
 - The desktop tool's report viewer has tabs for command output, latest diagnostics summary, plugin inventory, and package health.
 - `Refresh Reports` and `Copy Bundle Path` use measured toolbar button widths and wider report tabs so labels are readable under high-DPI scaling.

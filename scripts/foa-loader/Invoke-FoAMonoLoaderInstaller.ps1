@@ -5,10 +5,12 @@ param(
 
     [string] $PackageRoot,
 
-    [ValidateSet('Check', 'Repair', 'Deploy', 'Unblock', 'OrganizeLogs')]
+    [ValidateSet('Check', 'Repair', 'Deploy', 'Unblock', 'OrganizeLogs', 'Uninstall')]
     [string] $Mode = 'Check',
 
     [string] $HealthScriptPath,
+
+    [string] $SimulateFailureAfterPath,
 
     [switch] $AsJson,
 
@@ -19,6 +21,9 @@ $ErrorActionPreference = 'Stop'
 
 $FoALogRootRelativePath = 'FoALoader\logs'
 $InstallerLogRelativePath = 'FoALoader\logs\installer\FoALoader.installer.log'
+$FoAStateRootRelativePath = 'FoALoader\state'
+$InstalledStateRelativePath = 'FoALoader\state\FoALoader.installed-state.json'
+$LastTransactionRelativePath = 'FoALoader\state\FoALoader.last-transaction.json'
 
 function New-InstallerFinding {
     param(
@@ -118,6 +123,98 @@ function Get-RelativeInstallerPath {
     $fullPath
 }
 
+function Normalize-InstallerRelativePath {
+    param([string] $Path)
+
+    ([string] $Path).Replace('\', '/').TrimStart('/')
+}
+
+function Resolve-InstallerRelativePath {
+    param(
+        [string] $Root,
+        [string] $RelativePath
+    )
+
+    if ([string]::IsNullOrWhiteSpace($RelativePath)) {
+        throw 'Manifest path is empty.'
+    }
+
+    $normalized = ([string] $RelativePath).Replace('/', [System.IO.Path]::DirectorySeparatorChar).TrimStart([char[]] @('\', '/'))
+    if ([System.IO.Path]::IsPathRooted($normalized)) {
+        throw "Manifest path is rooted: $RelativePath"
+    }
+
+    $segments = @($normalized -split '[\\/]') | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+    if (@($segments | Where-Object { $_ -eq '..' }).Count -gt 0) {
+        throw "Manifest path escapes the deployment root: $RelativePath"
+    }
+
+    $rootPath = [System.IO.Path]::GetFullPath($Root).TrimEnd('\', '/')
+    $candidate = [System.IO.Path]::GetFullPath((Join-Path $Root $normalized))
+    $prefix = $rootPath + [System.IO.Path]::DirectorySeparatorChar
+    if (-not $candidate.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Manifest path escapes the deployment root: $RelativePath"
+    }
+
+    $candidate
+}
+
+function Get-RelativeInstallerPathFromFull {
+    param(
+        [string] $Root,
+        [string] $Path
+    )
+
+    $rootPath = [System.IO.Path]::GetFullPath($Root).TrimEnd('\', '/')
+    $fullPath = [System.IO.Path]::GetFullPath($Path)
+    $prefix = $rootPath + [System.IO.Path]::DirectorySeparatorChar
+    if ($fullPath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+        return $fullPath.Substring($prefix.Length).Replace('\', '/')
+    }
+
+    $fullPath
+}
+
+function New-InstallerTransaction {
+    param(
+        [string] $Root,
+        [string] $Mode
+    )
+
+    $transactionId = "{0}-{1}" -f ([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmssfff')), ([Guid]::NewGuid().ToString('N').Substring(0, 8))
+    $transactionRoot = Join-Path (Join-Path $Root $FoAStateRootRelativePath) "transactions\$transactionId"
+    $tempRoot = Join-Path $transactionRoot 'staged'
+    $backupRoot = Join-Path $transactionRoot 'backup'
+    New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
+    New-Item -ItemType Directory -Path $backupRoot -Force | Out-Null
+
+    [pscustomobject]@{
+        id = $transactionId
+        mode = $Mode
+        root = $transactionRoot
+        tempRoot = $tempRoot
+        backupRoot = $backupRoot
+        operations = (New-Object System.Collections.Generic.List[object])
+    }
+}
+
+function New-TransactionArtifactPath {
+    param(
+        [object] $Transaction,
+        [string] $RelativePath,
+        [string] $Suffix
+    )
+
+    $safeName = (Normalize-InstallerRelativePath $RelativePath) -replace '[^A-Za-z0-9._-]', '_'
+    if ($safeName.Length -gt 120) {
+        $safeName = $safeName.Substring($safeName.Length - 120)
+    }
+
+    $index = $Transaction.operations.Count
+    $root = $Transaction.PSObject.Properties[$Suffix].Value
+    Join-Path $root ("{0:D4}-{1}" -f $index, $safeName)
+}
+
 function Get-UniqueLogDestination {
     param(
         [string] $Root,
@@ -182,6 +279,236 @@ function Move-FoALoaderLogs {
     $actions.ToArray()
 }
 
+function Write-InstallerTransactionRecord {
+    param(
+        [string] $Root,
+        [object] $Record
+    )
+
+    $recordPath = Resolve-InstallerRelativePath $Root $LastTransactionRelativePath
+    $recordDirectory = Split-Path -Parent $recordPath
+    if (-not (Test-Path -LiteralPath $recordDirectory -PathType Container)) {
+        New-Item -ItemType Directory -Path $recordDirectory -Force | Out-Null
+    }
+
+    $Record | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $recordPath -Encoding UTF8
+    $recordPath
+}
+
+function Write-InstalledState {
+    param(
+        [string] $Root,
+        [object] $Manifest,
+        [string] $TransactionId
+    )
+
+    $statePath = Resolve-InstallerRelativePath $Root $InstalledStateRelativePath
+    $stateDirectory = Split-Path -Parent $statePath
+    if (-not (Test-Path -LiteralPath $stateDirectory -PathType Container)) {
+        New-Item -ItemType Directory -Path $stateDirectory -Force | Out-Null
+    }
+
+    $managedFiles = New-Object System.Collections.Generic.List[object]
+    $manifestPath = Resolve-InstallerRelativePath $Root 'FoALoader.manifest.json'
+    if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
+        $managedFiles.Add([pscustomobject]@{
+            path = 'FoALoader.manifest.json'
+            sha256 = Get-Sha256 $manifestPath
+        })
+    }
+
+    foreach ($entry in @($Manifest.files)) {
+        $relativePath = Normalize-InstallerRelativePath $entry.path
+        $managedFiles.Add([pscustomobject]@{
+            path = $relativePath
+            sha256 = $entry.sha256
+        })
+    }
+
+    $managedDirectories = @($Manifest.directories | ForEach-Object {
+        [pscustomobject]@{
+            path = Normalize-InstallerRelativePath $_.path
+        }
+    })
+
+    $state = [pscustomobject]@{
+        schemaVersion = 'foa-loader-installed-state-v1'
+        package = $Manifest.package
+        version = $Manifest.version
+        targetGame = $Manifest.targetGame
+        targetRuntime = $Manifest.targetRuntime
+        sourceCommit = $Manifest.sourceCommit
+        installedAtUtc = [DateTime]::UtcNow.ToString('o')
+        transactionId = $TransactionId
+        managedFiles = $managedFiles.ToArray()
+        managedDirectories = $managedDirectories
+    }
+
+    $state | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $statePath -Encoding UTF8
+    $statePath
+}
+
+function Invoke-InstallerTransactionRollback {
+    param(
+        [string] $Root,
+        [object] $Transaction
+    )
+
+    $rollbackActions = New-Object System.Collections.Generic.List[object]
+    for ($index = $Transaction.operations.Count - 1; $index -ge 0; $index--) {
+        $operation = $Transaction.operations[$index]
+        try {
+            if ($operation.kind -eq 'created-file') {
+                if (Test-Path -LiteralPath $operation.target -PathType Leaf) {
+                    Remove-Item -LiteralPath $operation.target -Force
+                }
+
+                $rollbackActions.Add([pscustomobject]@{
+                    action = 'rollback-removed-created-file'
+                    path = $operation.path
+                    copied = $false
+                })
+            } elseif ($operation.kind -eq 'replaced-file') {
+                if (Test-Path -LiteralPath $operation.backup -PathType Leaf) {
+                    $targetDirectory = Split-Path -Parent $operation.target
+                    if (-not (Test-Path -LiteralPath $targetDirectory -PathType Container)) {
+                        New-Item -ItemType Directory -Path $targetDirectory -Force | Out-Null
+                    }
+
+                    $backupLeafName = (Split-Path -Leaf $operation.backup) -replace '[^A-Za-z0-9._-]', '_'
+                    $restoreSourcePath = Join-Path $Transaction.tempRoot ("rollback-restore-{0:D4}-{1}" -f $index, $backupLeafName)
+                    Copy-Item -LiteralPath $operation.backup -Destination $restoreSourcePath -Force
+
+                    if (Test-Path -LiteralPath $operation.target -PathType Leaf) {
+                        $rollbackBackupPath = Join-Path $Transaction.backupRoot ("rollback-current-{0:D4}-{1}" -f $index, $backupLeafName)
+                        [System.IO.File]::Replace($restoreSourcePath, $operation.target, $rollbackBackupPath, $true)
+                    } else {
+                        Move-Item -LiteralPath $restoreSourcePath -Destination $operation.target -Force
+                    }
+                }
+
+                $rollbackActions.Add([pscustomobject]@{
+                    action = 'rollback-restored-backup'
+                    path = $operation.path
+                    copied = $false
+                })
+            } elseif ($operation.kind -eq 'created-directory') {
+                if (Test-Path -LiteralPath $operation.target -PathType Container) {
+                    $children = @(Get-ChildItem -LiteralPath $operation.target -Force -ErrorAction SilentlyContinue)
+                    if ($children.Count -eq 0) {
+                        Remove-Item -LiteralPath $operation.target -Force
+                        $rollbackActions.Add([pscustomobject]@{
+                            action = 'rollback-removed-created-directory'
+                            path = $operation.path
+                            copied = $false
+                        })
+                    } else {
+                        $rollbackActions.Add([pscustomobject]@{
+                            action = 'rollback-preserved-nonempty-directory'
+                            path = $operation.path
+                            copied = $false
+                        })
+                    }
+                }
+            }
+        } catch {
+            $rollbackActions.Add([pscustomobject]@{
+                action = 'rollback-error'
+                path = $operation.path
+                message = $_.Exception.Message
+                copied = $false
+            })
+        }
+    }
+
+    $rollbackActions.ToArray()
+}
+
+function Copy-TransactionalFile {
+    param(
+        [string] $SourceRoot,
+        [string] $TargetRoot,
+        [string] $RelativePath,
+        [string] $ExpectedSha256,
+        [bool] $OnlyWhenMissingOrMismatched,
+        [object] $Transaction
+    )
+
+    $normalizedPath = Normalize-InstallerRelativePath $RelativePath
+    $sourcePath = Resolve-InstallerRelativePath $SourceRoot $normalizedPath
+    $targetPath = Resolve-InstallerRelativePath $TargetRoot $normalizedPath
+
+    if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
+        return [pscustomobject]@{
+            action = 'source-missing'
+            path = $normalizedPath
+            copied = $false
+        }
+    }
+
+    $needsCopy = -not (Test-Path -LiteralPath $targetPath -PathType Leaf)
+    if (-not $needsCopy -and $OnlyWhenMissingOrMismatched) {
+        $expectedHash = if ([string]::IsNullOrWhiteSpace($ExpectedSha256)) { Get-Sha256 $sourcePath } else { $ExpectedSha256 }
+        $needsCopy = (Get-Sha256 $targetPath) -ne $expectedHash
+    } elseif (-not $OnlyWhenMissingOrMismatched) {
+        $needsCopy = $true
+    }
+
+    if (-not $needsCopy) {
+        return [pscustomobject]@{
+            action = 'unchanged'
+            path = $normalizedPath
+            copied = $false
+        }
+    }
+
+    $targetDirectory = Split-Path -Parent $targetPath
+    if (-not (Test-Path -LiteralPath $targetDirectory -PathType Container)) {
+        New-Item -ItemType Directory -Path $targetDirectory -Force | Out-Null
+        $Transaction.operations.Add([pscustomobject]@{
+            kind = 'created-directory'
+            path = Normalize-InstallerRelativePath (Get-RelativeInstallerPathFromFull $TargetRoot $targetDirectory)
+            target = $targetDirectory
+        })
+    }
+
+    $stagedPath = New-TransactionArtifactPath $Transaction $normalizedPath 'tempRoot'
+    Copy-Item -LiteralPath $sourcePath -Destination $stagedPath -Force
+    $sourceHash = Get-Sha256 $sourcePath
+
+    if (Test-Path -LiteralPath $targetPath -PathType Leaf) {
+        $backupPath = New-TransactionArtifactPath $Transaction $normalizedPath 'backupRoot'
+        [System.IO.File]::Replace($stagedPath, $targetPath, $backupPath, $true)
+        $Transaction.operations.Add([pscustomobject]@{
+            kind = 'replaced-file'
+            path = $normalizedPath
+            target = $targetPath
+            backup = $backupPath
+            sha256 = $sourceHash
+        })
+    } else {
+        Move-Item -LiteralPath $stagedPath -Destination $targetPath -Force
+        $Transaction.operations.Add([pscustomobject]@{
+            kind = 'created-file'
+            path = $normalizedPath
+            target = $targetPath
+            sha256 = $sourceHash
+        })
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($SimulateFailureAfterPath) -and
+        [string]::Equals($normalizedPath, (Normalize-InstallerRelativePath $SimulateFailureAfterPath), [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Simulated transactional failure after $normalizedPath."
+    }
+
+    [pscustomobject]@{
+        action = 'copied'
+        path = $normalizedPath
+        copied = $true
+        transactional = $true
+    }
+}
+
 function Copy-ManifestFiles {
     param(
         [string] $SourceRoot,
@@ -191,88 +518,212 @@ function Copy-ManifestFiles {
     )
 
     $actions = New-Object System.Collections.Generic.List[object]
-    $manifestSourcePath = Join-Path $SourceRoot 'FoALoader.manifest.json'
-    $manifestTargetPath = Join-Path $TargetRoot 'FoALoader.manifest.json'
+    $findings = New-Object System.Collections.Generic.List[object]
+    $transactionMode = if ($OnlyWhenMissingOrMismatched) { 'Repair' } else { 'Deploy' }
+    $transaction = New-InstallerTransaction -Root $TargetRoot -Mode $transactionMode
 
-    if (Test-Path -LiteralPath $manifestSourcePath -PathType Leaf) {
-        $manifestNeedsCopy = -not (Test-Path -LiteralPath $manifestTargetPath -PathType Leaf)
-        if (-not $manifestNeedsCopy -and $OnlyWhenMissingOrMismatched) {
-            $manifestNeedsCopy = (Get-Sha256 $manifestTargetPath) -ne (Get-Sha256 $manifestSourcePath)
-        } elseif (-not $OnlyWhenMissingOrMismatched) {
-            $manifestNeedsCopy = $true
-        }
+    try {
+        $manifestAction = Copy-TransactionalFile `
+            -SourceRoot $SourceRoot `
+            -TargetRoot $TargetRoot `
+            -RelativePath 'FoALoader.manifest.json' `
+            -ExpectedSha256 (Get-Sha256 (Resolve-InstallerRelativePath $SourceRoot 'FoALoader.manifest.json')) `
+            -OnlyWhenMissingOrMismatched:$OnlyWhenMissingOrMismatched `
+            -Transaction $transaction
+        $actions.Add($manifestAction)
 
-        if ($manifestNeedsCopy) {
-            Copy-Item -LiteralPath $manifestSourcePath -Destination $manifestTargetPath -Force
-        }
+        foreach ($entry in @($Manifest.directories)) {
+            $normalizedPath = Normalize-InstallerRelativePath $entry.path
+            $targetPath = Resolve-InstallerRelativePath $TargetRoot $normalizedPath
+            $needsCreate = -not (Test-Path -LiteralPath $targetPath -PathType Container)
+            if ($needsCreate) {
+                New-Item -ItemType Directory -Path $targetPath -Force | Out-Null
+                $transaction.operations.Add([pscustomobject]@{
+                    kind = 'created-directory'
+                    path = $normalizedPath
+                    target = $targetPath
+                })
+            }
 
-        $actions.Add([pscustomobject]@{
-            action = if ($manifestNeedsCopy) { 'copied' } else { 'unchanged' }
-            path = 'FoALoader.manifest.json'
-            copied = $manifestNeedsCopy
-        })
-    } else {
-        $actions.Add([pscustomobject]@{
-            action = 'source-missing'
-            path = 'FoALoader.manifest.json'
-            copied = $false
-        })
-    }
-
-    foreach ($entry in @($Manifest.directories)) {
-        $relativePath = ([string] $entry.path).Replace('/', [System.IO.Path]::DirectorySeparatorChar)
-        $targetPath = Join-Path $TargetRoot $relativePath
-
-        $needsCreate = -not (Test-Path -LiteralPath $targetPath -PathType Container)
-        if ($needsCreate) {
-            New-Item -ItemType Directory -Path $targetPath -Force | Out-Null
-        }
-
-        $actions.Add([pscustomobject]@{
-            action = if ($needsCreate) { 'created-directory' } else { 'unchanged-directory' }
-            path = $entry.path
-            copied = $needsCreate
-        })
-    }
-
-    foreach ($entry in @($Manifest.files)) {
-        $relativePath = ([string] $entry.path).Replace('/', [System.IO.Path]::DirectorySeparatorChar)
-        $sourcePath = Join-Path $SourceRoot $relativePath
-        $targetPath = Join-Path $TargetRoot $relativePath
-
-        if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
             $actions.Add([pscustomobject]@{
-                action = 'source-missing'
-                path = $entry.path
+                action = if ($needsCreate) { 'created-directory' } else { 'unchanged-directory' }
+                path = $normalizedPath
+                copied = $needsCreate
+            })
+        }
+
+        foreach ($entry in @($Manifest.files)) {
+            $actions.Add((Copy-TransactionalFile `
+                -SourceRoot $SourceRoot `
+                -TargetRoot $TargetRoot `
+                -RelativePath $entry.path `
+                -ExpectedSha256 $entry.sha256 `
+                -OnlyWhenMissingOrMismatched:$OnlyWhenMissingOrMismatched `
+                -Transaction $transaction))
+        }
+
+        $statePath = Write-InstalledState $TargetRoot $Manifest $transaction.id
+        $actions.Add([pscustomobject]@{
+            action = 'installed-state-written'
+            path = Get-RelativeInstallerPathFromFull $TargetRoot $statePath
+            copied = $false
+            transactionId = $transaction.id
+        })
+
+        Write-InstallerTransactionRecord $TargetRoot ([pscustomobject]@{
+            schemaVersion = 'foa-loader-installer-transaction-v1'
+            transactionId = $transaction.id
+            mode = $transaction.mode
+            status = 'COMMITTED'
+            completedAtUtc = [DateTime]::UtcNow.ToString('o')
+            operationCount = $transaction.operations.Count
+            actions = $actions.ToArray()
+        }) | Out-Null
+
+        if (Test-Path -LiteralPath $transaction.root -PathType Container) {
+            Remove-Item -LiteralPath $transaction.root -Recurse -Force
+        }
+    } catch {
+        $errorMessage = $_.Exception.Message
+        $rollbackActions = @(Invoke-InstallerTransactionRollback $TargetRoot $transaction)
+        foreach ($rollbackAction in $rollbackActions) {
+            $actions.Add($rollbackAction)
+        }
+        $actions.Add([pscustomobject]@{
+            action = 'transaction-rolled-back'
+            path = $FoAStateRootRelativePath.Replace('\', '/')
+            copied = $false
+            transactionId = $transaction.id
+        })
+
+        Write-InstallerTransactionRecord $TargetRoot ([pscustomobject]@{
+            schemaVersion = 'foa-loader-installer-transaction-v1'
+            transactionId = $transaction.id
+            mode = $transaction.mode
+            status = 'ROLLED_BACK'
+            error = $errorMessage
+            completedAtUtc = [DateTime]::UtcNow.ToString('o')
+            operationCount = $transaction.operations.Count
+            rollbackActions = $rollbackActions
+            actions = $actions.ToArray()
+        }) | Out-Null
+
+        if (Test-Path -LiteralPath $transaction.root -PathType Container) {
+            Remove-Item -LiteralPath $transaction.root -Recurse -Force
+        }
+
+        $findings.Add((New-InstallerFinding 'PKG-001' 'installer-transaction' 'Error' "Transactional repair/deploy failed and rollback was attempted: $errorMessage" $TargetRoot))
+    }
+
+    [pscustomobject]@{
+        actions = $actions.ToArray()
+        findings = $findings.ToArray()
+        transactionId = $transaction.id
+    }
+}
+
+function Invoke-ManagedUninstall {
+    param([string] $Root)
+
+    $actions = New-Object System.Collections.Generic.List[object]
+    $findings = New-Object System.Collections.Generic.List[object]
+    $statePath = Resolve-InstallerRelativePath $Root $InstalledStateRelativePath
+
+    if (-not (Test-Path -LiteralPath $statePath -PathType Leaf)) {
+        $findings.Add((New-InstallerFinding 'OWN-001' 'ownership-state' 'Warning' 'Installed-state ownership record is missing; safe uninstall will not remove files without ownership evidence.' $InstalledStateRelativePath))
+        return [pscustomobject]@{
+            actions = $actions.ToArray()
+            findings = $findings.ToArray()
+        }
+    }
+
+    try {
+        $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+    } catch {
+        $findings.Add((New-InstallerFinding 'OWN-001' 'ownership-state' 'Error' "Installed-state ownership record is not valid JSON: $($_.Exception.Message)" $InstalledStateRelativePath))
+        return [pscustomobject]@{
+            actions = $actions.ToArray()
+            findings = $findings.ToArray()
+        }
+    }
+
+    foreach ($file in @($state.managedFiles) | Sort-Object { ([string] $_.path).Length } -Descending) {
+        $relativePath = Normalize-InstallerRelativePath $file.path
+        $targetPath = Resolve-InstallerRelativePath $Root $relativePath
+        if (-not (Test-Path -LiteralPath $targetPath -PathType Leaf)) {
+            $actions.Add([pscustomobject]@{
+                action = 'already-missing'
+                path = $relativePath
                 copied = $false
             })
             continue
         }
 
-        $needsCopy = -not (Test-Path -LiteralPath $targetPath -PathType Leaf)
-        if (-not $needsCopy -and $OnlyWhenMissingOrMismatched) {
-            $needsCopy = (Get-Sha256 $targetPath) -ne $entry.sha256
-        } elseif (-not $OnlyWhenMissingOrMismatched) {
-            $needsCopy = $true
+        $actualHash = Get-Sha256 $targetPath
+        if ($actualHash -ne $file.sha256) {
+            $findings.Add((New-InstallerFinding 'OWN-001' 'safe-uninstall' 'Warning' "Managed file was modified after install; preserving it instead of deleting it. Expected $($file.sha256), found $actualHash." $relativePath))
+            $actions.Add([pscustomobject]@{
+                action = 'preserved-modified'
+                path = $relativePath
+                copied = $false
+            })
+            continue
         }
 
-        if ($needsCopy) {
-            $targetDirectory = Split-Path -Parent $targetPath
-            if (-not (Test-Path -LiteralPath $targetDirectory -PathType Container)) {
-                New-Item -ItemType Directory -Path $targetDirectory -Force | Out-Null
-            }
-
-            Copy-Item -LiteralPath $sourcePath -Destination $targetPath -Force
-        }
-
+        Remove-Item -LiteralPath $targetPath -Force
         $actions.Add([pscustomobject]@{
-            action = if ($needsCopy) { 'copied' } else { 'unchanged' }
-            path = $entry.path
-            copied = $needsCopy
+            action = 'removed-owned-file'
+            path = $relativePath
+            copied = $false
         })
     }
 
-    $actions.ToArray()
+    foreach ($directory in @($state.managedDirectories) | Sort-Object { ([string] $_.path).Length } -Descending) {
+        $relativePath = Normalize-InstallerRelativePath $directory.path
+        $targetPath = Resolve-InstallerRelativePath $Root $relativePath
+        if (-not (Test-Path -LiteralPath $targetPath -PathType Container)) {
+            continue
+        }
+
+        $children = @(Get-ChildItem -LiteralPath $targetPath -Force -ErrorAction SilentlyContinue)
+        if ($children.Count -eq 0) {
+            Remove-Item -LiteralPath $targetPath -Force
+            $actions.Add([pscustomobject]@{
+                action = 'removed-empty-owned-directory'
+                path = $relativePath
+                copied = $false
+            })
+        } else {
+            $actions.Add([pscustomobject]@{
+                action = 'preserved-nonempty-directory'
+                path = $relativePath
+                copied = $false
+            })
+        }
+    }
+
+    if (Test-Path -LiteralPath $statePath -PathType Leaf) {
+        Remove-Item -LiteralPath $statePath -Force
+        $actions.Add([pscustomobject]@{
+            action = 'removed-installed-state'
+            path = $InstalledStateRelativePath.Replace('\', '/')
+            copied = $false
+        })
+    }
+
+    Write-InstallerTransactionRecord $Root ([pscustomobject]@{
+        schemaVersion = 'foa-loader-installer-transaction-v1'
+        transactionId = "{0}-{1}" -f ([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmssfff')), ([Guid]::NewGuid().ToString('N').Substring(0, 8))
+        mode = 'Uninstall'
+        status = 'COMMITTED'
+        completedAtUtc = [DateTime]::UtcNow.ToString('o')
+        actions = $actions.ToArray()
+    }) | Out-Null
+
+    [pscustomobject]@{
+        actions = $actions.ToArray()
+        findings = $findings.ToArray()
+    }
 }
 
 function Clear-ZoneIdentifierStreams {
@@ -359,11 +810,27 @@ Write-InstallerLog $deployment "mode=$Mode beforeStatus=$($before.status) before
 if ($Mode -eq 'Repair' -or $Mode -eq 'Deploy') {
     try {
         $manifest = Read-PackageManifest $package
-        $actions = @(Copy-ManifestFiles -SourceRoot $package -TargetRoot $deployment -Manifest $manifest -OnlyWhenMissingOrMismatched:($Mode -eq 'Repair'))
+        $transactionResult = Copy-ManifestFiles -SourceRoot $package -TargetRoot $deployment -Manifest $manifest -OnlyWhenMissingOrMismatched:($Mode -eq 'Repair')
+        $actions = @($transactionResult.actions)
+        foreach ($finding in @($transactionResult.findings)) {
+            $findings.Add($finding)
+        }
         Write-InstallerLog $deployment "mode=$Mode copied=$(@($actions | Where-Object { $_.copied }).Count) source=$package" | Out-Null
     } catch {
         $findings.Add((New-InstallerFinding 'PKG-001' 'installer-repair' 'Error' "Repair/redeploy failed: $($_.Exception.Message)" $package))
         Write-InstallerLog $deployment "mode=$Mode repairError=$($_.Exception.Message)" | Out-Null
+    }
+} elseif ($Mode -eq 'Uninstall') {
+    try {
+        $uninstallResult = Invoke-ManagedUninstall $deployment
+        $actions = @($uninstallResult.actions)
+        foreach ($finding in @($uninstallResult.findings)) {
+            $findings.Add($finding)
+        }
+        Write-InstallerLog $deployment "mode=$Mode removed=$(@($actions | Where-Object { $_.action -eq 'removed-owned-file' }).Count)" | Out-Null
+    } catch {
+        $findings.Add((New-InstallerFinding 'OWN-001' 'safe-uninstall' 'Error' "Safe uninstall failed: $($_.Exception.Message)" $deployment))
+        Write-InstallerLog $deployment "mode=$Mode uninstallError=$($_.Exception.Message)" | Out-Null
     }
 }
 
@@ -393,11 +860,27 @@ if ($Mode -eq 'Check' -or $Mode -eq 'Repair' -or $Mode -eq 'Deploy' -or $Mode -e
     }
 }
 
-$after = Invoke-DeploymentHealth $deployment $healthScript
-Write-InstallerLog $deployment "mode=$Mode afterStatus=$($after.status) afterHealthState=$($after.healthState)" | Out-Null
+$after = $null
+$healthState = $before.healthState
+if ($Mode -eq 'Uninstall') {
+    $hasUninstallErrors = @($findings | Where-Object { $_.severity -eq 'Error' }).Count -gt 0
+    $hasUninstallWarnings = @($findings | Where-Object { $_.severity -eq 'Warning' }).Count -gt 0
+    if ($hasUninstallErrors) {
+        $healthState = 'UNINSTALL_INCOMPLETE'
+    } elseif ($hasUninstallWarnings) {
+        $healthState = 'UNINSTALL_REVIEW'
+    } else {
+        $healthState = 'UNINSTALLED'
+    }
+    Write-InstallerLog $deployment "mode=$Mode afterStatus=SKIPPED afterHealthState=$healthState" | Out-Null
+} else {
+    $after = Invoke-DeploymentHealth $deployment $healthScript
+    $healthState = $after.healthState
+    Write-InstallerLog $deployment "mode=$Mode afterStatus=$($after.status) afterHealthState=$healthState" | Out-Null
 
-foreach ($finding in @($after.findings)) {
-    $findings.Add($finding)
+    foreach ($finding in @($after.findings)) {
+        $findings.Add($finding)
+    }
 }
 
 $hasErrors = @($findings | Where-Object { $_.severity -eq 'Error' }).Count -gt 0
@@ -413,7 +896,7 @@ if ($hasErrors) {
 $result = [pscustomobject]@{
     status = $status
     mode = $Mode
-    healthState = $after.healthState
+    healthState = $healthState
     deploymentRoot = $deployment
     packageRoot = $package
     logPath = (Join-Path $deployment $InstallerLogRelativePath)
@@ -428,7 +911,7 @@ $result = [pscustomobject]@{
 if ($AsJson) {
     $result | ConvertTo-Json -Depth 10
 } else {
-    Write-Host "FoA Mono Loader installer $Mode status=$status healthState=$($after.healthState)"
+    Write-Host "FoA Mono Loader installer $Mode status=$status healthState=$healthState"
     foreach ($finding in @($findings)) {
         Write-Host "[$($finding.severity)] $($finding.code) $($finding.stage) $($finding.path): $($finding.message)"
     }

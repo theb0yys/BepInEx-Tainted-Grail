@@ -478,12 +478,16 @@ Assert-Gate (@($contract.requiredSignals) -contains 'diagnostics-summary-text') 
 Assert-Gate (@($contract.requiredSignals) -contains 'report-folder-shortcuts') 'Packaged contract must require report/support folder shortcuts.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'in-app-report-viewer') 'Packaged contract must require in-app report viewer support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'copy-support-bundle-path') 'Packaged contract must require copy support bundle path support.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'transactional-deploy-repair') 'Packaged contract must require transactional deploy/repair support.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'installed-state-ownership') 'Packaged contract must require installed-state ownership support.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'safe-uninstall') 'Packaged contract must require safe uninstall support.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.installerWrapper.command -eq 'powershell') 'Packaged installer wrapper command must be powershell.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.checkArguments) -contains 'Invoke-FoAMonoLoaderInstaller.ps1') 'Packaged check path must invoke the installer wrapper.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.repairArguments) -contains 'Repair') 'Packaged repair path must expose Repair mode.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.deployArguments) -contains 'Deploy') 'Packaged deploy path must expose Deploy mode.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.unblockArguments) -contains 'Unblock') 'Packaged unblock path must expose Unblock mode.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.organizeLogsArguments) -contains 'OrganizeLogs') 'Packaged organize-logs path must expose OrganizeLogs mode.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.installerWrapper.uninstallArguments) -contains 'Uninstall') 'Packaged uninstall path must expose Uninstall mode.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.diagnosticsArguments) -contains 'Invoke-FoAMonoLoaderDiagnostics.ps1') 'Packaged full-diagnostics path must expose Invoke-FoAMonoLoaderDiagnostics.ps1.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.pluginInventoryArguments) -contains 'Test-FoAMonoLoaderPlugins.ps1') 'Packaged plugin-inventory path must expose Test-FoAMonoLoaderPlugins.ps1.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.pluginInventoryArguments) -contains '-WriteReport') 'Packaged plugin-inventory path must write report files.' 'FoALoader.vortex.contract.json'
@@ -646,6 +650,11 @@ Assert-Gate ($repairResult.parsed.status -eq 'PASS') "Installer Repair expected 
 Assert-Gate ($repairResult.parsed.after.status -eq 'PASS') "Installer Repair expected PASS after-state, got '$($repairResult.parsed.after.status)'." $repairResult.uiOutputPath
 Assert-Gate (@($repairResult.parsed.actions | Where-Object { $_.path -eq 'winhttp.dll' -and $_.copied }).Count -eq 1) 'Installer Repair did not copy mismatched winhttp.dll from manifest evidence.' $repairResult.uiOutputPath
 Assert-Gate ((Get-Sha256 $winhttpPath) -eq $winhttpManifestEntry.sha256) 'Installer Repair did not restore winhttp.dll to the manifest hash.' 'winhttp.dll'
+Assert-Gate (Test-Path -LiteralPath (Join-Path $repairRoot 'FoALoader\state\FoALoader.installed-state.json') -PathType Leaf) 'Installer Repair did not write installed-state ownership evidence.' 'FoALoader\state\FoALoader.installed-state.json'
+$repairState = Get-Content -LiteralPath (Join-Path $repairRoot 'FoALoader\state\FoALoader.installed-state.json') -Raw | ConvertFrom-Json
+Assert-Gate ($repairState.schemaVersion -eq 'foa-loader-installed-state-v1') 'Installer Repair wrote an invalid installed-state schema.' 'FoALoader\state\FoALoader.installed-state.json'
+Assert-Gate (@($repairState.managedFiles | Where-Object { $_.path -eq 'winhttp.dll' }).Count -eq 1) 'Installer Repair installed-state did not include winhttp.dll ownership.' 'FoALoader\state\FoALoader.installed-state.json'
+Assert-Gate (Test-Path -LiteralPath (Join-Path $repairRoot 'FoALoader\state\FoALoader.last-transaction.json') -PathType Leaf) 'Installer Repair did not write last transaction evidence.' 'FoALoader\state\FoALoader.last-transaction.json'
 Assert-Gate (Test-Path -LiteralPath $repairResult.installerLogPath -PathType Leaf) 'Installer Repair did not write the organized installer log.' $repairResult.installerLogPath
 Assert-ManifestDirectories $manifest $repairRoot 'contract-repair-winhttp-mismatch'
 Assert-ManifestFileHashes $manifest $repairRoot 'contract-repair-winhttp-mismatch'
@@ -661,10 +670,30 @@ Assert-Gate (@($deployResult.parsed.actions | Where-Object { $_.path -eq 'FoALoa
 Assert-Gate (@($deployResult.parsed.actions | Where-Object { $_.path -eq 'BepInEx/plugins' -and $_.copied }).Count -eq 1) 'Installer Deploy did not create BepInEx/plugins from manifest evidence.' $deployResult.uiOutputPath
 Assert-Gate (@($deployResult.parsed.actions | Where-Object { $_.path -eq 'BepInEx/patchers' -and $_.copied }).Count -eq 1) 'Installer Deploy did not create BepInEx/patchers from manifest evidence.' $deployResult.uiOutputPath
 Assert-Gate (@($deployResult.parsed.actions | Where-Object { $_.copied }).Count -ge @($manifest.files).Count) 'Installer Deploy did not copy the manifest file set.' $deployResult.uiOutputPath
+Assert-Gate (Test-Path -LiteralPath (Join-Path $deployRoot 'FoALoader\state\FoALoader.installed-state.json') -PathType Leaf) 'Installer Deploy did not write installed-state ownership evidence.' 'FoALoader\state\FoALoader.installed-state.json'
+Assert-Gate (Test-Path -LiteralPath (Join-Path $deployRoot 'FoALoader\state\FoALoader.last-transaction.json') -PathType Leaf) 'Installer Deploy did not write last transaction evidence.' 'FoALoader\state\FoALoader.last-transaction.json'
 Assert-Gate (Test-Path -LiteralPath $deployResult.installerLogPath -PathType Leaf) 'Installer Deploy did not write the organized installer log.' $deployResult.installerLogPath
 Assert-ManifestDirectories $manifest $deployRoot 'contract-deploy-empty-root'
 Assert-ManifestFileHashes $manifest $deployRoot 'contract-deploy-empty-root'
 $caseResults.Add($deployResult)
+
+$uninstallRoot = New-DeploymentFromPackage 'contract-safe-uninstall'
+$deployForUninstall = Invoke-ContractCommand 'contract-safe-uninstall-deploy' $contract.installerWrapper.command $contract.installerWrapper.deployArguments $uninstallRoot $wrapperLog
+Assert-Gate ($deployForUninstall.exitCode -eq 0) "Installer Deploy before safe uninstall exited with code $($deployForUninstall.exitCode)." $deployForUninstall.uiOutputPath
+Assert-Gate ($deployForUninstall.parsed.status -eq 'PASS') "Installer Deploy before safe uninstall expected PASS, got '$($deployForUninstall.parsed.status)'." $deployForUninstall.uiOutputPath
+$caseResults.Add($deployForUninstall)
+$userPlugin = Join-Path $uninstallRoot 'BepInEx\plugins\User.Plugin.dll'
+Set-Content -LiteralPath $userPlugin -Value 'user-owned-plugin'
+$uninstallResult = Invoke-ContractCommand 'contract-safe-uninstall' $contract.installerWrapper.command $contract.installerWrapper.uninstallArguments $uninstallRoot $wrapperLog
+Assert-Gate ($uninstallResult.exitCode -eq 0) "Installer Uninstall exited with code $($uninstallResult.exitCode)." $uninstallResult.uiOutputPath
+Assert-Gate ($uninstallResult.parsed.status -eq 'PASS') "Installer Uninstall expected PASS, got '$($uninstallResult.parsed.status)'." $uninstallResult.uiOutputPath
+Assert-Gate ($uninstallResult.parsed.healthState -eq 'UNINSTALLED') "Installer Uninstall expected UNINSTALLED, got '$($uninstallResult.parsed.healthState)'." $uninstallResult.uiOutputPath
+Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $uninstallRoot 'winhttp.dll') -PathType Leaf)) 'Installer Uninstall did not remove owned winhttp.dll.' 'winhttp.dll'
+Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $uninstallRoot 'FoALoader.manifest.json') -PathType Leaf)) 'Installer Uninstall did not remove owned FoALoader.manifest.json.' 'FoALoader.manifest.json'
+Assert-Gate (Test-Path -LiteralPath $userPlugin -PathType Leaf) 'Installer Uninstall removed a user plugin file.' $userPlugin
+Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $uninstallRoot 'FoALoader\state\FoALoader.installed-state.json') -PathType Leaf)) 'Installer Uninstall did not remove installed-state ownership record.' 'FoALoader\state\FoALoader.installed-state.json'
+Assert-Gate (@($uninstallResult.parsed.actions | Where-Object { $_.action -eq 'removed-owned-file' -and $_.path -eq 'winhttp.dll' }).Count -eq 1) 'Installer Uninstall did not report owned winhttp.dll removal.' $uninstallResult.uiOutputPath
+$caseResults.Add($uninstallResult)
 
 $hasErrors = @($findings | Where-Object { $_.severity -eq 'Error' }).Count -gt 0
 $status = if ($hasErrors) { 'FAIL' } else { 'PASS' }

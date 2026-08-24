@@ -97,10 +97,27 @@ function Invoke-InstallerWrapper {
     param(
         [string] $DeploymentRoot,
         [string] $Mode,
-        [string] $SourceRoot = $PackageRoot
+        [string] $SourceRoot = $PackageRoot,
+        [string] $SimulateFailureAfterPath
     )
 
-    $json = & $installerWrapperPath -DeploymentRoot $DeploymentRoot -PackageRoot $SourceRoot -Mode $Mode -AsJson -NoThrow
+    if (-not [string]::IsNullOrWhiteSpace($SimulateFailureAfterPath)) {
+        $json = & $installerWrapperPath `
+            -DeploymentRoot $DeploymentRoot `
+            -PackageRoot $SourceRoot `
+            -Mode $Mode `
+            -SimulateFailureAfterPath $SimulateFailureAfterPath `
+            -AsJson `
+            -NoThrow
+    } else {
+        $json = & $installerWrapperPath `
+            -DeploymentRoot $DeploymentRoot `
+            -PackageRoot $SourceRoot `
+            -Mode $Mode `
+            -AsJson `
+            -NoThrow
+    }
+
     $json | ConvertFrom-Json
 }
 
@@ -150,6 +167,12 @@ function Test-ZoneIdentifier {
     param([string] $Path)
 
     $null -ne (Get-Item -LiteralPath $Path -Stream Zone.Identifier -ErrorAction SilentlyContinue)
+}
+
+function Get-Sha256 {
+    param([string] $Path)
+
+    "sha256:$((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant())"
 }
 
 function Get-ZipEntries {
@@ -236,6 +259,9 @@ Assert-True (@($contract.requiredSignals) -contains 'report-folder-shortcuts') '
 Assert-True (@($contract.requiredSignals) -contains 'in-app-report-viewer') 'Vortex contract must require in-app report viewer support.'
 Assert-True (@($contract.requiredSignals) -contains 'copy-support-bundle-path') 'Vortex contract must require copy support bundle path support.'
 Assert-True (@($contract.requiredSignals) -contains 'support-bundle-redaction') 'Vortex contract must require support bundle redaction.'
+Assert-True (@($contract.requiredSignals) -contains 'transactional-deploy-repair') 'Vortex contract must require transactional deploy/repair.'
+Assert-True (@($contract.requiredSignals) -contains 'installed-state-ownership') 'Vortex contract must require installed-state ownership.'
+Assert-True (@($contract.requiredSignals) -contains 'safe-uninstall') 'Vortex contract must require safe uninstall.'
 Assert-True (@($contract.healthCheck.failureStates) -contains 'NATIVE_BOOTSTRAP_REPORTED_ERROR') 'Vortex contract must expose native bootstrap errors as failure states.'
 Assert-True (@($contract.healthCheck.arguments) -contains 'Test-FoAMonoLoaderDeployment.ps1') 'Vortex contract must invoke the deployment health script.'
 Assert-True (@($contract.installerWrapper.checkArguments) -contains 'Invoke-FoAMonoLoaderInstaller.ps1') 'Vortex contract must expose the installer wrapper.'
@@ -243,6 +269,7 @@ Assert-True (@($contract.installerWrapper.repairArguments) -contains 'Repair') '
 Assert-True (@($contract.installerWrapper.deployArguments) -contains 'Deploy') 'Vortex contract must expose deploy mode.'
 Assert-True (@($contract.installerWrapper.unblockArguments) -contains 'Unblock') 'Vortex contract must expose unblock mode.'
 Assert-True (@($contract.installerWrapper.organizeLogsArguments) -contains 'OrganizeLogs') 'Vortex contract must expose organize logs mode.'
+Assert-True (@($contract.installerWrapper.uninstallArguments) -contains 'Uninstall') 'Vortex contract must expose uninstall mode.'
 Assert-True (@($contract.installerWrapper.diagnosticsArguments) -contains 'Invoke-FoAMonoLoaderDiagnostics.ps1') 'Vortex contract must expose full diagnostics mode.'
 Assert-True (@($contract.installerWrapper.pluginInventoryArguments) -contains 'Test-FoAMonoLoaderPlugins.ps1') 'Vortex contract must expose plugin inventory mode.'
 Assert-True (@($contract.installerWrapper.pluginInventoryArguments) -contains '-WriteReport') 'Vortex contract plugin inventory mode must write report files.'
@@ -365,6 +392,38 @@ $repairResult = Invoke-InstallerWrapper $repairRoot 'Repair'
 Assert-True ($repairResult.status -eq 'PASS') "Wrapper Repair expected PASS after copying manifest-attested files, got '$($repairResult.status)'."
 Assert-True ($repairResult.healthState -eq 'DEPLOYED_VERIFIED') "Wrapper Repair expected DEPLOYED_VERIFIED, got '$($repairResult.healthState)'."
 Assert-True (@($repairResult.actions | Where-Object { $_.path -eq 'winhttp.dll' -and $_.copied }).Count -eq 1) 'Wrapper Repair must copy mismatched winhttp.dll from package source.'
+Assert-True (Test-Path -LiteralPath (Join-Path $repairRoot 'FoALoader\state\FoALoader.installed-state.json') -PathType Leaf) 'Wrapper Repair must write installed-state ownership evidence.'
+$repairState = Get-Content -LiteralPath (Join-Path $repairRoot 'FoALoader\state\FoALoader.installed-state.json') -Raw | ConvertFrom-Json
+Assert-True ($repairState.schemaVersion -eq 'foa-loader-installed-state-v1') 'Installed-state ownership record schema must be current.'
+Assert-True (@($repairState.managedFiles | Where-Object { $_.path -eq 'winhttp.dll' }).Count -eq 1) 'Installed-state ownership record must include winhttp.dll.'
+Assert-True (Test-Path -LiteralPath (Join-Path $repairRoot 'FoALoader\state\FoALoader.last-transaction.json') -PathType Leaf) 'Wrapper Repair must write last transaction evidence.'
+
+$rollbackRoot = Reset-CaseDeployment 'wrapper-transactional-rollback'
+$rollbackTarget = Join-Path $rollbackRoot 'winhttp.dll'
+Add-Content -LiteralPath $rollbackTarget -Value 'rollback-original' -NoNewline
+$rollbackOriginalHash = Get-Sha256 $rollbackTarget
+$rollbackResult = Invoke-InstallerWrapper $rollbackRoot 'Repair' -SimulateFailureAfterPath 'winhttp.dll'
+Assert-True ($rollbackResult.status -eq 'FAIL') "Wrapper transactional rollback expected FAIL after simulated failure, got '$($rollbackResult.status)'."
+Assert-True (@($rollbackResult.findings | Where-Object { $_.code -eq 'PKG-001' -and $_.stage -eq 'installer-transaction' }).Count -eq 1) 'Wrapper transactional rollback must report installer-transaction failure.'
+Assert-True (@($rollbackResult.actions | Where-Object { $_.action -eq 'transaction-rolled-back' }).Count -eq 1) 'Wrapper transactional rollback must report rollback action.'
+Assert-True ((Get-Sha256 $rollbackTarget) -eq $rollbackOriginalHash) 'Wrapper transactional rollback must restore the original destination file.'
+$rollbackRecord = Get-Content -LiteralPath (Join-Path $rollbackRoot 'FoALoader\state\FoALoader.last-transaction.json') -Raw | ConvertFrom-Json
+Assert-True ($rollbackRecord.status -eq 'ROLLED_BACK') 'Wrapper transactional rollback must write ROLLED_BACK transaction evidence.'
+
+$uninstallRoot = Reset-CaseDeployment 'wrapper-safe-uninstall'
+$deployForUninstall = Invoke-InstallerWrapper $uninstallRoot 'Deploy'
+Assert-True ($deployForUninstall.status -eq 'PASS') "Wrapper Deploy before uninstall expected PASS, got '$($deployForUninstall.status)'."
+$userPlugin = Join-Path $uninstallRoot 'BepInEx\plugins\User.Plugin.dll'
+Set-Content -LiteralPath $userPlugin -Value 'user-owned-plugin'
+$uninstallResult = Invoke-InstallerWrapper $uninstallRoot 'Uninstall'
+Assert-True ($uninstallResult.status -eq 'PASS') "Wrapper Uninstall expected PASS, got '$($uninstallResult.status)'."
+Assert-True ($uninstallResult.healthState -eq 'UNINSTALLED') "Wrapper Uninstall expected UNINSTALLED, got '$($uninstallResult.healthState)'."
+Assert-True (-not (Test-Path -LiteralPath (Join-Path $uninstallRoot 'winhttp.dll') -PathType Leaf)) 'Wrapper Uninstall must remove owned winhttp.dll.'
+Assert-True (-not (Test-Path -LiteralPath (Join-Path $uninstallRoot 'FoALoader.manifest.json') -PathType Leaf)) 'Wrapper Uninstall must remove owned FoALoader.manifest.json.'
+Assert-True (Test-Path -LiteralPath $userPlugin -PathType Leaf) 'Wrapper Uninstall must preserve user plugin files.'
+Assert-True (Test-Path -LiteralPath (Join-Path $uninstallRoot 'BepInEx\plugins') -PathType Container) 'Wrapper Uninstall must preserve non-empty plugin directory.'
+Assert-True (-not (Test-Path -LiteralPath (Join-Path $uninstallRoot 'FoALoader\state\FoALoader.installed-state.json') -PathType Leaf)) 'Wrapper Uninstall must remove installed-state ownership record after use.'
+Assert-True (@($uninstallResult.actions | Where-Object { $_.action -eq 'removed-owned-file' -and $_.path -eq 'winhttp.dll' }).Count -eq 1) 'Wrapper Uninstall must report owned file removal.'
 
 $unblockRoot = Reset-CaseDeployment 'wrapper-unblock-zone-identifier'
 $blockedPath = Join-Path $unblockRoot 'BepInEx\plugins\.foa-loader-keep'
