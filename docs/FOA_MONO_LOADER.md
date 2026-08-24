@@ -94,13 +94,13 @@ The gate requires a release zip that preserves deployable plugin/patcher paths, 
 
 ## Phase 6 Stable Release
 
-FoA Mono Loader `1.8.3` is the desktop report JSON startup-fix release for the FoA Windows x64 Unity Mono runtime. It keeps the v1.8.2 signing-readiness and paint-crash protections, preserves the same BepInEx v5 plugin API, and does not include gameplay mods.
+FoA Mono Loader `1.8.4` is the desktop crash-logging and startup self-repair release for the FoA Windows x64 Unity Mono runtime. It keeps the v1.8.3 report JSON startup fix, preserves the same BepInEx v5 plugin API, and does not include gameplay mods.
 
-The v1.8.3 package still must ship the official Doorstop `winhttp.dll` proxy and repair scripts because they are required for BepInEx bootstrap and user repair. Upload reputation is handled by `docs/FOA_LOADER_SIGNING_AND_UPLOAD.md`, packaged `FoALoader.upload-checklist.txt`, `FoALoader.security-notes.txt`, `README_FIRST_EXTRACT_ALL.txt`, manifest hashes, the `.sha256` sidecar, attestation JSON, and the signing-readiness script.
+The v1.8.4 package still must ship the official Doorstop `winhttp.dll` proxy and repair scripts because they are required for BepInEx bootstrap and user repair. Upload reputation is handled by `docs/FOA_LOADER_SIGNING_AND_UPLOAD.md`, packaged `FoALoader.upload-checklist.txt`, `FoALoader.security-notes.txt`, `README_FIRST_EXTRACT_ALL.txt`, manifest hashes, the `.sha256` sidecar, attestation JSON, and the signing-readiness script.
 
 Stable release criteria:
 
-- Product version is `1.8.3` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
+- Product version is `1.8.4` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
 - Source commit in `FoALoader.manifest.json` and `.attestation.json` matches the committed source used for packaging.
 - Windows proxy is official UnityDoorstop `4.5.0` verbose build and emits `doorstop_*.log`.
 - Doorstop config has `redirect_output_log = true`, `ignore_disable_switch = true`, and `dll_search_path_override = BepInEx\core`.
@@ -108,6 +108,8 @@ Stable release criteria:
 - `README_FIRST_EXTRACT_ALL.txt` is present in the package root and explains that users must extract the whole archive before launching `FoALoader.Tools.exe`.
 - `FoALoader.Tools.exe` exposes `--paint-tiny-regression`, and the release gate runs it to catch the `GraphicsPath.AddArc` invalid-rectangle crash seen during startup/resize painting.
 - Desktop report JSON readers accept string, numeric, boolean, null, array, and object JSON field values so existing plugin inventory reports with numeric `pluginCount` cannot crash the window before it opens.
+- `FoALoader.Tools.exe` catches UI-thread, AppDomain, and unobserved task exceptions and writes `FoALoader\logs\tools\FoALoader.Tools.crash.log`; if Windows blocks the adjacent log path, it falls back to the temp `FoALoader\logs\tools` crash log and keeps opening.
+- Startup self-repair verifies adjacent desktop files, manifest, and helper scripts, then quarantines malformed or obsolete report JSON under `FoALoader\reports\quarantine` while preserving plugins/configs. Directory creation or quarantine write failures are reported as non-fatal startup warnings.
 - The desktop tool opens with a top-level health dashboard for `Loader`, `Package`, `Plugins`, and `Logs`; each card links to report details and exposes a guided action.
 - No `FoALoader.Tools.assets` directory is present in the package root.
 - All helper PowerShell scripts are under `FoALoader\scripts`; package validation fails if they are dumped into the root.

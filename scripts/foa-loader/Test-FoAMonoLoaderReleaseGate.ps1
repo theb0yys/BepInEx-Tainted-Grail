@@ -579,6 +579,88 @@ function Invoke-DesktopToolTinyPaintRegression {
     }
 }
 
+function Invoke-StartupSelfRepairRegression {
+    param(
+        [string] $CaseName,
+        [string] $Executable,
+        [string] $Mode
+    )
+
+    $caseRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("foa-loader-{0}-{1}" -f $CaseName, ([Guid]::NewGuid().ToString('N')))
+    New-Item -ItemType Directory -Path $caseRoot -Force | Out-Null
+    Get-ChildItem -LiteralPath $PackageRoot -Force | Copy-Item -Destination $caseRoot -Recurse -Force
+
+    $pluginReportDir = Join-Path $caseRoot 'FoALoader\reports\plugin-inventory'
+    $diagnosticsReportDir = Join-Path $caseRoot 'FoALoader\reports\diagnostics'
+    New-Item -ItemType Directory -Path $pluginReportDir -Force | Out-Null
+    New-Item -ItemType Directory -Path $diagnosticsReportDir -Force | Out-Null
+
+    $pluginReportPath = Join-Path $pluginReportDir 'FoALoaderPluginInventory_latest.json'
+    $diagnosticsReportPath = Join-Path $diagnosticsReportDir 'FoALoaderDiagnostics_latest.json'
+    Set-Content -LiteralPath $pluginReportPath -Value '{ malformed plugin inventory' -NoNewline
+    Set-Content -LiteralPath $diagnosticsReportPath -Value '"old scalar diagnostics report"' -NoNewline
+
+    $exePath = Join-Path $caseRoot $Executable
+    $outputTempPath = Join-Path ([System.IO.Path]::GetTempPath()) ("foa-loader-{0}.startup-self-repair.json" -f ([Guid]::NewGuid().ToString('N')))
+    $outputPath = Join-Path $evidenceRoot "$CaseName.json"
+    $startedAt = [DateTime]::UtcNow
+    $exitCode = $null
+    $errorText = ''
+    $outputExists = $false
+    $parsed = $null
+
+    try {
+        $process = Start-Process -FilePath $exePath -WorkingDirectory $caseRoot -ArgumentList @($Mode, $caseRoot, $outputTempPath) -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop
+        $exitCode = $process.ExitCode
+        if (Test-Path -LiteralPath $outputTempPath -PathType Leaf) {
+            Copy-Item -LiteralPath $outputTempPath -Destination $outputPath -Force
+            Remove-Item -LiteralPath $outputTempPath -Force -ErrorAction SilentlyContinue
+            $outputExists = $true
+            $parsed = Get-Content -LiteralPath $outputPath -Raw | ConvertFrom-Json
+        }
+    } catch {
+        $errorText = $_.Exception.ToString()
+    }
+
+    $quarantineRoot = Join-Path $caseRoot 'FoALoader\reports\quarantine'
+    $quarantinedJsonCount = 0
+    if (Test-Path -LiteralPath $quarantineRoot -PathType Container) {
+        $quarantinedJsonCount = @(
+            Get-ChildItem -LiteralPath $quarantineRoot -Filter '*.json' -File -Recurse -ErrorAction SilentlyContinue
+        ).Count
+    }
+
+    $evidence = [pscustomobject]@{
+        case = $CaseName
+        executable = $exePath
+        mode = $Mode
+        caseRoot = $caseRoot
+        startedAtUtc = $startedAt.ToString('o')
+        exitCode = $exitCode
+        outputPath = $outputPath
+        outputExists = $outputExists
+        parsedStatus = if ($parsed) { $parsed.status } else { $null }
+        originalPluginReportExists = Test-Path -LiteralPath $pluginReportPath -PathType Leaf
+        originalDiagnosticsReportExists = Test-Path -LiteralPath $diagnosticsReportPath -PathType Leaf
+        quarantineRoot = $quarantineRoot
+        quarantinedJsonCount = $quarantinedJsonCount
+        error = $errorText
+    }
+    $evidencePath = Write-EvidenceText $CaseName 'startup-self-repair-regression.json' ($evidence | ConvertTo-Json -Depth 8)
+
+    [pscustomobject]@{
+        case = $CaseName
+        command = $exePath
+        arguments = @($Mode, $caseRoot, $outputTempPath)
+        workingDirectory = $caseRoot
+        exitCode = $exitCode
+        uiOutputPath = $evidencePath
+        parsed = $evidence
+        toolOutputPath = $outputPath
+        toolParsed = $parsed
+    }
+}
+
 function Invoke-SigningReadiness {
     param(
         [string] $CaseName,
@@ -879,6 +961,9 @@ Assert-Gate (@($contract.requiredSignals) -contains 'scanner-friendly-desktop-pa
 Assert-Gate (@($contract.requiredSignals) -contains 'desktop-tiny-paint-regression') 'Packaged contract must require desktop tiny paint regression.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'signing-readiness-report') 'Packaged contract must require signing readiness evidence.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'proxy-dll-upload-checklist') 'Packaged contract must require proxy DLL upload checklist evidence.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'desktop-crash-log') 'Packaged contract must require desktop crash log support.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'startup-self-repair') 'Packaged contract must require startup self-repair support.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'report-quarantine') 'Packaged contract must require report quarantine support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'transactional-deploy-repair') 'Packaged contract must require transactional deploy/repair support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'installed-state-ownership') 'Packaged contract must require installed-state ownership support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'safe-uninstall') 'Packaged contract must require safe uninstall support.' 'FoALoader.vortex.contract.json'
@@ -911,6 +996,9 @@ Assert-Gate ($contract.desktopTool.runtime -eq 'Microsoft.WindowsDesktop.App 8')
 Assert-Gate ($contract.desktopTool.packaging -eq 'framework-dependent-multi-file') 'Packaged desktop tool must use scanner-friendly framework-dependent multi-file packaging.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.signingState -eq 'unsigned-dev-build') 'Packaged desktop tool must declare unsigned development signing state.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.tinyPaintRegression -eq '--paint-tiny-regression') 'Packaged desktop tool must expose the tiny paint regression mode.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.desktopTool.startupSelfRepair -eq '--startup-self-repair') 'Packaged desktop tool must expose startup self-repair mode.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.desktopTool.crashLog -eq 'FoALoader\logs\tools\FoALoader.Tools.crash.log') 'Packaged desktop tool must expose crash log path.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.desktopTool.reportQuarantineRoot -eq 'FoALoader\reports\quarantine') 'Packaged desktop tool must expose report quarantine root.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.uiAssets.storage -eq 'embedded-resource') 'Packaged desktop tool must declare embedded-resource UI assets.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.uiAssets.assembly -eq 'FoALoader.Tools.dll') 'Packaged desktop tool must declare UI assets embedded in FoALoader.Tools.dll.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.signing.readinessScript -eq 'FoALoader\scripts\Test-FoALoaderSigningReadiness.ps1') 'Packaged contract must expose signing readiness script.' 'FoALoader.vortex.contract.json'
@@ -951,6 +1039,16 @@ Assert-Gate ($tinyPaintResult.exitCode -eq 0) "Packaged desktop tiny paint regre
 Assert-Gate ([string]::IsNullOrWhiteSpace($tinyPaintResult.parsed.error)) "Packaged desktop tiny paint regression failed: $($tinyPaintResult.parsed.error)" $tinyPaintResult.uiOutputPath
 Assert-Gate ($tinyPaintResult.parsed.outputExists -eq $true) 'Packaged desktop tiny paint regression did not write output evidence.' $tinyPaintResult.uiOutputPath
 $caseResults.Add($tinyPaintResult)
+
+$startupSelfRepairResult = Invoke-StartupSelfRepairRegression 'desktop-tool-startup-self-repair-regression' $contract.desktopTool.executable $contract.desktopTool.startupSelfRepair
+Assert-Gate ($startupSelfRepairResult.exitCode -eq 0) "Packaged desktop startup self-repair regression exited with code '$($startupSelfRepairResult.exitCode)'." $startupSelfRepairResult.uiOutputPath
+Assert-Gate ([string]::IsNullOrWhiteSpace($startupSelfRepairResult.parsed.error)) "Packaged desktop startup self-repair regression failed: $($startupSelfRepairResult.parsed.error)" $startupSelfRepairResult.uiOutputPath
+Assert-Gate ($startupSelfRepairResult.parsed.outputExists -eq $true) 'Packaged desktop startup self-repair regression did not write output evidence.' $startupSelfRepairResult.uiOutputPath
+Assert-Gate ($startupSelfRepairResult.parsed.parsedStatus -eq 'WARN') "Packaged desktop startup self-repair expected WARN after quarantining bad reports, got '$($startupSelfRepairResult.parsed.parsedStatus)'." $startupSelfRepairResult.uiOutputPath
+Assert-Gate ($startupSelfRepairResult.parsed.originalPluginReportExists -eq $false) 'Startup self-repair did not quarantine the malformed plugin inventory report.' $startupSelfRepairResult.uiOutputPath
+Assert-Gate ($startupSelfRepairResult.parsed.originalDiagnosticsReportExists -eq $false) 'Startup self-repair did not quarantine the malformed diagnostics report.' $startupSelfRepairResult.uiOutputPath
+Assert-Gate ($startupSelfRepairResult.parsed.quarantinedJsonCount -ge 2) 'Startup self-repair did not place malformed reports under FoALoader\reports\quarantine.' $startupSelfRepairResult.uiOutputPath
+$caseResults.Add($startupSelfRepairResult)
 
 $signingReadinessScript = Join-Path $PackageRoot $contract.signing.readinessScript
 $signingReadinessResult = Invoke-SigningReadiness 'signing-readiness' $signingReadinessScript

@@ -16,14 +16,29 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        ApplicationConfiguration.Initialize();
-        if (args.Length == 2 && string.Equals(args[0], "--capture-ui-screenshot", StringComparison.OrdinalIgnoreCase))
-            return UiRegressionCapture.Capture(args[1]);
-        if (args.Length == 2 && string.Equals(args[0], "--paint-tiny-regression", StringComparison.OrdinalIgnoreCase))
-            return UiRegressionCapture.PaintTinyRegression(args[1]);
+        var cliMode = args.Length > 0 && args[0].StartsWith("--", StringComparison.Ordinal);
+        CrashLogger.Install();
 
-        Application.Run(new MainForm());
-        return 0;
+        try
+        {
+            ApplicationConfiguration.Initialize();
+            if (args.Length == 2 && string.Equals(args[0], "--capture-ui-screenshot", StringComparison.OrdinalIgnoreCase))
+                return UiRegressionCapture.Capture(args[1]);
+            if (args.Length == 2 && string.Equals(args[0], "--paint-tiny-regression", StringComparison.OrdinalIgnoreCase))
+                return UiRegressionCapture.PaintTinyRegression(args[1]);
+            if (args.Length == 3 && string.Equals(args[0], "--startup-self-repair", StringComparison.OrdinalIgnoreCase))
+                return UiRegressionCapture.RunStartupSelfRepair(args[1], args[2]);
+
+            Application.Run(new MainForm());
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.LogException("main", ex);
+            if (!cliMode)
+                CrashLogger.ShowRecoveryMessage(ex);
+            return 1;
+        }
     }
 }
 
@@ -96,6 +111,32 @@ internal static class UiRegressionCapture
         }
     }
 
+    public static int RunStartupSelfRepair(string root, string outputPath)
+    {
+        try
+        {
+            var fullOutputPath = PrepareOutputPath(outputPath);
+            var result = StartupSelfRepair.Run(root);
+            var payload = new
+            {
+                status = result.Status,
+                root,
+                checkedAtUtc = DateTime.UtcNow.ToString("o"),
+                actions = result.Actions,
+                findings = result.Findings
+            };
+            File.WriteAllText(fullOutputPath, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+            return result.HasErrors ? 1 : 0;
+        }
+        catch (Exception ex)
+        {
+            TryDeleteBrokenCapture(outputPath);
+            CrashLogger.LogException("startup-self-repair-cli", ex, root);
+            Console.Error.WriteLine(ex);
+            return 1;
+        }
+    }
+
     private static string PrepareOutputPath(string outputPath)
     {
         var fullOutputPath = Path.GetFullPath(outputPath);
@@ -115,6 +156,136 @@ internal static class UiRegressionCapture
         catch
         {
         }
+    }
+}
+
+internal static class CrashLogger
+{
+    private static readonly object SyncRoot = new();
+    private static bool _installed;
+    private static bool _showingRecoveryMessage;
+
+    public static void Install()
+    {
+        if (_installed)
+            return;
+
+        _installed = true;
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, args) =>
+        {
+            LogException("ui-thread", args.Exception);
+            ShowRecoveryMessage(args.Exception);
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception ex)
+                LogException("appdomain-unhandled", ex, $"isTerminating={args.IsTerminating}");
+            else
+                LogMessage("appdomain-unhandled", $"Unhandled non-Exception object: {args.ExceptionObject}");
+        };
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            LogException("task-unobserved", args.Exception);
+            args.SetObserved();
+        };
+    }
+
+    public static void LogException(string stage, Exception exception, string? context = null)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine();
+        builder.AppendLine("==== FoALoader.Tools exception ====");
+        builder.AppendLine($"UTC: {DateTime.UtcNow:o}");
+        builder.AppendLine($"Stage: {stage}");
+        builder.AppendLine($"Version: {typeof(Program).Assembly.GetName().Version}");
+        builder.AppendLine($"Base directory: {AppContext.BaseDirectory}");
+        if (!string.IsNullOrWhiteSpace(context))
+            builder.AppendLine($"Context: {context}");
+        builder.AppendLine(exception.ToString());
+        Write(builder.ToString());
+    }
+
+    public static void LogMessage(string stage, string message)
+    {
+        Write($"{Environment.NewLine}==== FoALoader.Tools {stage} ===={Environment.NewLine}UTC: {DateTime.UtcNow:o}{Environment.NewLine}{message}{Environment.NewLine}");
+    }
+
+    public static void ShowRecoveryMessage(Exception exception)
+    {
+        if (!Environment.UserInteractive || _showingRecoveryMessage)
+            return;
+
+        try
+        {
+            _showingRecoveryMessage = true;
+            MessageBox.Show(
+                $"FoA Mono Loader Tools recovered from an unexpected error.{Environment.NewLine}{Environment.NewLine}" +
+                $"Details were written to:{Environment.NewLine}{GetLogPath()}{Environment.NewLine}{Environment.NewLine}" +
+                $"If Windows blocks that path, check:{Environment.NewLine}{GetFallbackLogPath()}{Environment.NewLine}{Environment.NewLine}" +
+                "The tool will keep running where Windows allows it. If it closes, reopen it and send the crash log.",
+                "FoA Mono Loader Tools",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+        }
+        catch
+        {
+            // Logging must never fail because the fallback dialog failed.
+        }
+        finally
+        {
+            _showingRecoveryMessage = false;
+        }
+    }
+
+    private static void Write(string text)
+    {
+        var primaryPath = GetLogPath();
+        if (TryAppend(primaryPath, text))
+            return;
+
+        var fallbackPath = GetFallbackLogPath();
+        var fallbackText =
+            $"{Environment.NewLine}==== FoALoader.Tools crash-log fallback ===={Environment.NewLine}" +
+            $"UTC: {DateTime.UtcNow:o}{Environment.NewLine}" +
+            $"Primary log path was unavailable: {primaryPath}{Environment.NewLine}" +
+            text;
+        TryAppend(fallbackPath, fallbackText);
+    }
+
+    private static bool TryAppend(string path, string text)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            lock (SyncRoot)
+                File.AppendAllText(path, text);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static string GetLogPath()
+    {
+        return Path.Combine(
+            AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            "FoALoader",
+            "logs",
+            "tools",
+            "FoALoader.Tools.crash.log");
+    }
+
+    private static string GetFallbackLogPath()
+    {
+        return Path.Combine(
+            Path.GetTempPath(),
+            "FoALoader",
+            "logs",
+            "tools",
+            "FoALoader.Tools.crash.log");
     }
 }
 
@@ -139,6 +310,7 @@ internal sealed class MainForm : Form
     private readonly UiAssets _assets;
     private readonly string _appRoot;
     private readonly Icon? _windowIcon;
+    private StartupRepairResult? _startupRepairResult;
     private string? _lastSupportBundlePath;
     private Control? _initialFocus;
 
@@ -170,6 +342,8 @@ internal sealed class MainForm : Form
             _initialFocus?.Focus();
         };
         SetDefaultRoots();
+        _startupRepairResult = StartupSelfRepair.Run(_deploymentRoot.Text.Trim());
+        ShowStartupRepairResult(_startupRepairResult);
         RefreshReportViewer();
     }
 
@@ -1067,6 +1241,35 @@ internal sealed class MainForm : Form
         UpdateHealthDashboard(root, parsed);
     }
 
+    private void ShowStartupRepairResult(StartupRepairResult result)
+    {
+        if (result.Actions.Count == 0 && result.Findings.Count == 0)
+            return;
+
+        var builder = new StringBuilder();
+        builder.AppendLine("FoA Mono Loader startup self-repair");
+        builder.AppendLine();
+        builder.AppendLine($"Status: {result.Status}");
+        builder.AppendLine($"Crash log: {CrashLogger.GetLogPath()}");
+        if (result.Actions.Count > 0)
+        {
+            builder.AppendLine();
+            builder.AppendLine("Actions:");
+            foreach (var action in result.Actions)
+                builder.AppendLine($"- {action}");
+        }
+
+        if (result.Findings.Count > 0)
+        {
+            builder.AppendLine();
+            builder.AppendLine("Findings:");
+            foreach (var finding in result.Findings)
+                builder.AppendLine($"- [{finding.Severity}] {finding.Code} {finding.Stage} {finding.Path} - {finding.Message}");
+        }
+
+        SetResult(result.Status, "STARTUP_SELF_REPAIR", $"Startup self-repair completed with {result.Findings.Count} finding(s).", result.Findings, builder.ToString());
+    }
+
     private void SelectReportPage(string title)
     {
         _reportTabs.SelectPageByTitle(title);
@@ -1562,6 +1765,242 @@ internal static class JsonReportValue
     private static string EmptyAsNone(string value)
     {
         return string.IsNullOrWhiteSpace(value) ? "None" : value;
+    }
+}
+
+internal sealed record StartupRepairResult(IReadOnlyList<string> Actions, IReadOnlyList<Finding> Findings)
+{
+    public bool HasErrors => Findings.Any(finding => string.Equals(finding.Severity, "Error", StringComparison.OrdinalIgnoreCase));
+    public bool HasWarnings => Findings.Any(finding => string.Equals(finding.Severity, "Warning", StringComparison.OrdinalIgnoreCase));
+    public string Status => HasErrors ? "FAIL" : HasWarnings ? "WARN" : "PASS";
+}
+
+internal static class StartupSelfRepair
+{
+    private static readonly string[] RequiredAdjacentFiles =
+    {
+        "FoALoader.Tools.exe",
+        "FoALoader.Tools.dll",
+        "FoALoader.Tools.deps.json",
+        "FoALoader.Tools.runtimeconfig.json",
+        "FoALoader.manifest.json"
+    };
+
+    private static readonly string[] RequiredScripts =
+    {
+        "Invoke-FoAMonoLoaderDiagnostics.ps1",
+        "Invoke-FoAMonoLoaderInstaller.ps1",
+        "New-FoAMonoLoaderSupportBundle.ps1",
+        "Test-FoALoaderSigningReadiness.ps1",
+        "Test-FoAMonoLoaderDeployment.ps1",
+        "Test-FoAMonoLoaderPlugins.ps1",
+        "Verify-FoAMonoLoaderPackage.ps1"
+    };
+
+    public static StartupRepairResult Run(string root)
+    {
+        var actions = new List<string>();
+        var findings = new List<Finding>();
+
+        try
+        {
+            var fullRoot = Path.GetFullPath(root);
+            EnsureOwnedDirectories(fullRoot, actions, findings);
+            VerifyPackageLayout(fullRoot, findings);
+            QuarantineProblemReports(fullRoot, actions, findings);
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.LogException("startup-self-repair", ex, root);
+            findings.Add(new Finding("Error", "TOOLS-001", "startup-self-repair", root, ex.Message));
+        }
+
+        if (actions.Count > 0 || findings.Count > 0)
+            CrashLogger.LogMessage("startup-self-repair", BuildLogSummary(actions, findings));
+
+        return new StartupRepairResult(actions, findings);
+    }
+
+    private static void EnsureOwnedDirectories(string root, List<string> actions, List<Finding> findings)
+    {
+        foreach (var relativePath in new[] { "FoALoader", Path.Combine("FoALoader", "logs", "tools"), Path.Combine("FoALoader", "reports") })
+        {
+            var path = Path.Combine(root, relativePath);
+            if (Directory.Exists(path))
+                continue;
+
+            try
+            {
+                Directory.CreateDirectory(path);
+                if (Directory.Exists(path))
+                {
+                    actions.Add($"created {relativePath.Replace(Path.DirectorySeparatorChar, '/')}");
+                    continue;
+                }
+
+                findings.Add(new Finding("Warning", "TOOLS-004", "startup-directories", relativePath.Replace(Path.DirectorySeparatorChar, '/'), "Directory creation returned without creating the expected FoALoader-owned directory."));
+            }
+            catch (Exception ex)
+            {
+                findings.Add(new Finding("Warning", "TOOLS-004", "startup-directories", relativePath.Replace(Path.DirectorySeparatorChar, '/'), $"Could not create FoALoader-owned directory; the tool will keep opening, but related logs or reports may not be written. {ex.Message}"));
+            }
+        }
+    }
+
+    private static void VerifyPackageLayout(string root, List<Finding> findings)
+    {
+        foreach (var relativePath in RequiredAdjacentFiles)
+        {
+            var path = Path.Combine(root, relativePath);
+            if (!File.Exists(path))
+                findings.Add(new Finding("Error", "TOOLS-002", "startup-layout", relativePath, "Required desktop/package file is missing beside FoALoader.Tools.exe."));
+        }
+
+        var scriptRoot = Path.Combine(root, "FoALoader", "scripts");
+        if (!Directory.Exists(scriptRoot))
+        {
+            findings.Add(new Finding("Error", "TOOLS-002", "startup-layout", "FoALoader/scripts", "Required helper script directory is missing."));
+            return;
+        }
+
+        foreach (var script in RequiredScripts)
+        {
+            var relativePath = Path.Combine("FoALoader", "scripts", script);
+            if (!File.Exists(Path.Combine(root, relativePath)))
+                findings.Add(new Finding("Error", "TOOLS-002", "startup-layout", relativePath.Replace(Path.DirectorySeparatorChar, '/'), "Required helper script is missing."));
+        }
+    }
+
+    private static void QuarantineProblemReports(string root, List<string> actions, List<Finding> findings)
+    {
+        var reportRoot = Path.Combine(root, "FoALoader", "reports");
+        if (!Directory.Exists(reportRoot))
+            return;
+
+        foreach (var path in Directory.EnumerateFiles(reportRoot, "*.json", SearchOption.AllDirectories).ToArray())
+        {
+            if (IsInsideQuarantine(reportRoot, path))
+                continue;
+
+            if (!ShouldQuarantineReport(path, reportRoot, out var reason))
+                continue;
+
+            TryQuarantineReport(reportRoot, path, reason, actions, findings);
+        }
+    }
+
+    private static bool ShouldQuarantineReport(string path, string reportRoot, out string reason)
+    {
+        reason = string.Empty;
+        JsonNode? node;
+        try
+        {
+            node = JsonNode.Parse(File.ReadAllText(path));
+        }
+        catch (Exception ex)
+        {
+            reason = $"Malformed JSON: {ex.Message}";
+            return true;
+        }
+
+        if (node is not JsonObject obj)
+        {
+            reason = "Report JSON root is not an object.";
+            return true;
+        }
+
+        var relativePath = Path.GetRelativePath(reportRoot, path);
+        if (relativePath.StartsWith("plugin-inventory", StringComparison.OrdinalIgnoreCase) &&
+            !HasAnyProperty(obj, "status", "pluginState", "pluginCount", "plugins", "findings"))
+        {
+            reason = "Plugin inventory report is missing expected report fields.";
+            return true;
+        }
+
+        if (relativePath.StartsWith("diagnostics", StringComparison.OrdinalIgnoreCase) &&
+            !HasAnyProperty(obj, "status", "diagnosticsState", "healthState", "components", "findings"))
+        {
+            reason = "Diagnostics report is missing expected report fields.";
+            return true;
+        }
+
+        return false;
+    }
+
+    private static void TryQuarantineReport(string reportRoot, string path, string reason, List<string> actions, List<Finding> findings)
+    {
+        var relativePath = Path.GetRelativePath(reportRoot, path);
+        var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmssZ", CultureInfo.InvariantCulture);
+        var destination = GetAvailablePath(Path.Combine(reportRoot, "quarantine", stamp, relativePath));
+
+        try
+        {
+            var destinationDirectory = Path.GetDirectoryName(destination)!;
+            Directory.CreateDirectory(destinationDirectory);
+            if (!Directory.Exists(destinationDirectory))
+                throw new DirectoryNotFoundException($"Directory creation returned without creating '{destinationDirectory}'.");
+
+            File.Move(path, destination);
+            var reasonPath = destination + ".quarantine-reason.txt";
+            File.WriteAllText(reasonPath, reason + Environment.NewLine);
+            actions.Add($"quarantined {relativePath.Replace(Path.DirectorySeparatorChar, '/')} -> {Path.GetRelativePath(reportRoot, destination).Replace(Path.DirectorySeparatorChar, '/')}");
+            findings.Add(new Finding("Warning", "TOOLS-003", "report-quarantine", relativePath.Replace(Path.DirectorySeparatorChar, '/'), reason));
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.LogException("report-quarantine", ex, path);
+            findings.Add(new Finding("Warning", "TOOLS-003", "report-quarantine", relativePath.Replace(Path.DirectorySeparatorChar, '/'), $"Could not quarantine report; leaving it in place so the tool can keep opening. {ex.Message}"));
+        }
+    }
+
+    private static string GetAvailablePath(string path)
+    {
+        if (!File.Exists(path))
+            return path;
+
+        var directory = Path.GetDirectoryName(path)!;
+        var name = Path.GetFileNameWithoutExtension(path);
+        var extension = Path.GetExtension(path);
+        for (var index = 1; index < 1000; index++)
+        {
+            var candidate = Path.Combine(directory, $"{name}.{index}{extension}");
+            if (!File.Exists(candidate))
+                return candidate;
+        }
+
+        return Path.Combine(directory, $"{name}.{Guid.NewGuid():N}{extension}");
+    }
+
+    private static bool IsInsideQuarantine(string reportRoot, string path)
+    {
+        var relativePath = Path.GetRelativePath(reportRoot, path);
+        return relativePath.StartsWith("quarantine" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+               relativePath.Equals("quarantine", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool HasAnyProperty(JsonObject obj, params string[] names)
+    {
+        return names.Any(name => obj.ContainsKey(name));
+    }
+
+    private static string BuildLogSummary(IReadOnlyList<string> actions, IReadOnlyList<Finding> findings)
+    {
+        var builder = new StringBuilder();
+        if (actions.Count > 0)
+        {
+            builder.AppendLine("Actions:");
+            foreach (var action in actions)
+                builder.AppendLine($"- {action}");
+        }
+
+        if (findings.Count > 0)
+        {
+            builder.AppendLine("Findings:");
+            foreach (var finding in findings)
+                builder.AppendLine($"- [{finding.Severity}] {finding.Code} {finding.Stage} {finding.Path} - {finding.Message}");
+        }
+
+        return builder.ToString();
     }
 }
 

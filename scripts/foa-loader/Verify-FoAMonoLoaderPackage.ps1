@@ -272,6 +272,15 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         if ($manifest.components.desktopLaunchReadme -ne 'README_FIRST_EXTRACT_ALL.txt') {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest desktopLaunchReadme is '$($manifest.components.desktopLaunchReadme)', expected README_FIRST_EXTRACT_ALL.txt." 'FoALoader.manifest.json'))
         }
+        if ($manifest.components.desktopCrashLog -ne 'FoALoader\logs\tools\FoALoader.Tools.crash.log') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest desktopCrashLog is '$($manifest.components.desktopCrashLog)', expected FoALoader\logs\tools\FoALoader.Tools.crash.log." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.startupSelfRepair -ne $true) {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest startupSelfRepair=true.' 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.reportQuarantineRoot -ne 'FoALoader\reports\quarantine') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest reportQuarantineRoot is '$($manifest.components.reportQuarantineRoot)', expected FoALoader\reports\quarantine." 'FoALoader.manifest.json'))
+        }
         if ($manifest.components.toolScriptRoot -ne 'FoALoader\scripts') {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest toolScriptRoot is '$($manifest.components.toolScriptRoot)', expected FoALoader\scripts." 'FoALoader.manifest.json'))
         }

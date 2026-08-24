@@ -7,7 +7,7 @@
 const string DOORSTOP_VER = "4.5.0";
 const string DOORSTOP_WIN_FLAVOR = "verbose";
 const string FOA_LOADER_PACKAGE = "FoA Mono Loader";
-const string FOA_LOADER_VERSION = "1.8.3";
+const string FOA_LOADER_VERSION = "1.8.4";
 
 var target = Argument("target", "Build");
 var isBleedingEdge = Argument("bleeding_edge", false);
@@ -120,6 +120,9 @@ void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
                 ["signingReadiness"] = "FoALoader\\scripts\\Test-FoALoaderSigningReadiness.ps1",
                 ["uploadChecklist"] = "FoALoader.upload-checklist.txt",
                 ["desktopLaunchReadme"] = "README_FIRST_EXTRACT_ALL.txt",
+                ["desktopCrashLog"] = "FoALoader\\logs\\tools\\FoALoader.Tools.crash.log",
+                ["startupSelfRepair"] = true,
+                ["reportQuarantineRoot"] = "FoALoader\\reports\\quarantine",
                 ["toolScriptRoot"] = "FoALoader\\scripts",
                 ["pluginInventory"] = "FoALoader\\scripts\\Test-FoAMonoLoaderPlugins.ps1",
                 ["supportBundle"] = "FoALoader\\scripts\\New-FoAMonoLoaderSupportBundle.ps1",
@@ -356,6 +359,7 @@ Task("MakeDist")
                 "FoALoader.Tools.exe is an unsigned framework-dependent .NET Windows Forms launcher/validator targeting Microsoft.WindowsDesktop.App 8.\r\n" +
                 "FoALoader.Tools.dll contains the embedded UI/logo resources; no loose UI asset directory is shipped.\r\n" +
                 "README_FIRST_EXTRACT_ALL.txt explains the required multi-file desktop launch layout.\r\n" +
+                "FoALoader.Tools writes crash details to FoALoader\\logs\\tools\\FoALoader.Tools.crash.log, falls back to the user temp FoALoader\\logs\\tools folder if Windows blocks the adjacent log path, and quarantines malformed report JSON under FoALoader\\reports\\quarantine.\r\n" +
                 "FoALoader\\scripts contains plain-text PowerShell validation, repair, support-bundle, and log-organization tools.\r\n" +
                 "FoALoader\\scripts\\Test-FoALoaderSigningReadiness.ps1 records current unsigned-dev or signed-release state for FoALoader.Tools.*.\r\n" +
                 "File hashes are recorded in FoALoader.manifest.json and the release zip has .sha256 and .attestation.json sidecars.\r\n");
