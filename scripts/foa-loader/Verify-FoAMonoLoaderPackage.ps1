@@ -95,10 +95,35 @@ $requiredFiles = @(
     [pscustomobject]@{ Path = 'BepInEx\core\MonoMod.Utils.dll'; Code = 'BEP-001'; Stage = 'preloader-core'; Message = 'Required BepInEx core dependency is missing.' }
 )
 
+$deploymentOptionalFiles = New-Object 'System.Collections.Generic.HashSet[string]' -ArgumentList ([StringComparer]::OrdinalIgnoreCase)
+foreach ($relativePath in @(
+    'changelog.txt',
+    'FoALoader.security-notes.txt',
+    'FoALoader.upload-checklist.txt',
+    'README_FIRST_EXTRACT_ALL.txt'
+)) {
+    $null = $deploymentOptionalFiles.Add($relativePath.Replace('\', '/'))
+}
+
+function Test-IsDeploymentOptionalFile {
+    param([string] $RelativePath)
+
+    if (-not $AllowRuntimeFiles) {
+        return $false
+    }
+
+    $normalizedPath = $RelativePath.Replace('\', '/')
+    $deploymentOptionalFiles.Contains($normalizedPath)
+}
+
 foreach ($requiredFile in $requiredFiles) {
     $relativePath = $requiredFile.Path
     $path = Join-Path $root $relativePath
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        if (Test-IsDeploymentOptionalFile $relativePath) {
+            continue
+        }
+
         $findings.Add((New-Finding $requiredFile.Code $requiredFile.Stage 'Error' $requiredFile.Message $relativePath))
     }
 }
@@ -371,6 +396,10 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
 
             $entryPath = Join-Path $root $entryRelativePath
             if (-not (Test-Path -LiteralPath $entryPath -PathType Leaf)) {
+                if (Test-IsDeploymentOptionalFile $entryRelativePath) {
+                    continue
+                }
+
                 $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest file entry is missing from disk.' $entryRelativePath))
                 continue
             }

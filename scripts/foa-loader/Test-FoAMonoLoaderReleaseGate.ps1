@@ -1196,6 +1196,15 @@ if (-not [string]::IsNullOrWhiteSpace($env:USERNAME)) {
 }
 $caseResults.Add($supportBundleResult)
 
+$optionalDocsRoot = New-DeploymentFromPackage 'contract-optional-release-docs'
+Remove-Item -LiteralPath (Join-Path $optionalDocsRoot 'changelog.txt') -Force
+$optionalDocsResult = Invoke-ContractCommand 'contract-optional-release-docs' $contract.installerWrapper.command $contract.installerWrapper.checkArguments $optionalDocsRoot $wrapperLog
+Assert-Gate ($optionalDocsResult.exitCode -eq 0) "Installer Check without changelog.txt exited with code $($optionalDocsResult.exitCode)." $optionalDocsResult.uiOutputPath
+Assert-Gate ($optionalDocsResult.parsed.status -eq 'PASS') "Installer Check must not fail an installed deployment without changelog.txt, got '$($optionalDocsResult.parsed.status)'." $optionalDocsResult.uiOutputPath
+Assert-Gate ($successStates -contains $optionalDocsResult.parsed.healthState) "Installer Check without changelog.txt returned unexpected healthState '$($optionalDocsResult.parsed.healthState)'." $optionalDocsResult.uiOutputPath
+Assert-Gate (@($optionalDocsResult.parsed.findings | Where-Object { $_.path -eq 'changelog.txt' }).Count -eq 0) 'Installer Check must not report changelog.txt as a live deployment finding.' $optionalDocsResult.uiOutputPath
+$caseResults.Add($optionalDocsResult)
+
 $organizeRoot = New-DeploymentFromPackage 'contract-organize-logs'
 Set-Content -LiteralPath (Join-Path $organizeRoot 'FoALoader.installer.log') -Value 'legacy installer log'
 Set-Content -LiteralPath (Join-Path $organizeRoot 'FoALoader.bootstrap.log') -Value @(

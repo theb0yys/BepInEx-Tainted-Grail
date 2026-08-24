@@ -463,6 +463,13 @@ if (-not [string]::IsNullOrWhiteSpace($env:USERNAME)) {
     Assert-True ($redactedLog -notmatch [regex]::Escape($env:USERNAME)) 'Support bundle must redact the Windows username from collected logs.'
 }
 
+$optionalDocsRoot = Reset-CaseDeployment 'deployment-optional-release-docs'
+Remove-Item -LiteralPath (Join-Path $optionalDocsRoot 'changelog.txt') -Force
+$optionalDocsResult = Invoke-InstallerWrapper $optionalDocsRoot 'Check'
+Assert-True ($optionalDocsResult.status -eq 'PASS') "Wrapper Check must not fail an installed deployment when changelog.txt is absent, got '$($optionalDocsResult.status)'."
+Assert-True ($optionalDocsResult.healthState -eq 'DEPLOYED_VERIFIED') "Wrapper Check expected DEPLOYED_VERIFIED without changelog.txt, got '$($optionalDocsResult.healthState)'."
+Assert-True (@($optionalDocsResult.findings | Where-Object { $_.path -eq 'changelog.txt' }).Count -eq 0) 'Wrapper Check must not report changelog.txt as a live deployment finding.'
+
 Run-IntegrationCase 'missing-manifest-keeps-bepinex-folder' {
     param([string] $caseRoot)
     Remove-Item -LiteralPath (Join-Path $caseRoot 'FoALoader.manifest.json') -Force
