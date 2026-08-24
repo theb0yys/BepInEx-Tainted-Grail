@@ -71,12 +71,12 @@ $requiredFiles = @(
     [pscustomobject]@{ Path = 'doorstop_config.ini'; Code = 'NAT-003'; Stage = 'doorstop-config'; Message = 'Doorstop configuration file is missing.' },
     [pscustomobject]@{ Path = 'FoALoader.vortex.contract.json'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA installer/Vortex contract is missing.' },
     [pscustomobject]@{ Path = 'FoALoader.Tools.exe'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA desktop repair/validation tool is missing.' },
-    [pscustomobject]@{ Path = 'Invoke-FoAMonoLoaderDiagnostics.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA full diagnostics script is missing.' },
-    [pscustomobject]@{ Path = 'Invoke-FoAMonoLoaderInstaller.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA installer wrapper is missing.' },
-    [pscustomobject]@{ Path = 'New-FoAMonoLoaderSupportBundle.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA support bundle script is missing.' },
-    [pscustomobject]@{ Path = 'Test-FoAMonoLoaderDeployment.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA deployment health script is missing.' },
-    [pscustomobject]@{ Path = 'Test-FoAMonoLoaderPlugins.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA plugin inventory script is missing.' },
-    [pscustomobject]@{ Path = 'Verify-FoAMonoLoaderPackage.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA package validator script is missing.' },
+    [pscustomobject]@{ Path = 'FoALoader\scripts\Invoke-FoAMonoLoaderDiagnostics.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA full diagnostics script is missing.' },
+    [pscustomobject]@{ Path = 'FoALoader\scripts\Invoke-FoAMonoLoaderInstaller.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA installer wrapper is missing.' },
+    [pscustomobject]@{ Path = 'FoALoader\scripts\New-FoAMonoLoaderSupportBundle.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA support bundle script is missing.' },
+    [pscustomobject]@{ Path = 'FoALoader\scripts\Test-FoAMonoLoaderDeployment.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA deployment health script is missing.' },
+    [pscustomobject]@{ Path = 'FoALoader\scripts\Test-FoAMonoLoaderPlugins.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA plugin inventory script is missing.' },
+    [pscustomobject]@{ Path = 'FoALoader\scripts\Verify-FoAMonoLoaderPackage.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA package validator script is missing.' },
     [pscustomobject]@{ Path = '.doorstop_version'; Code = 'PKG-001'; Stage = 'package-layout'; Message = 'Required package file is missing.' },
     [pscustomobject]@{ Path = 'changelog.txt'; Code = 'PKG-001'; Stage = 'package-layout'; Message = 'Required package file is missing.' },
     [pscustomobject]@{ Path = 'BepInEx\core\BepInEx.dll'; Code = 'BEP-001'; Stage = 'preloader-core'; Message = 'Required BepInEx core file is missing.' },
@@ -98,7 +98,8 @@ foreach ($requiredFile in $requiredFiles) {
 $requiredDirectories = @(
     'BepInEx\core',
     'BepInEx\plugins',
-    'BepInEx\patchers'
+    'BepInEx\patchers',
+    'FoALoader\scripts'
 )
 
 foreach ($relativePath in $requiredDirectories) {
@@ -111,6 +112,20 @@ foreach ($relativePath in $requiredDirectories) {
 $looseDesktopAssetsPath = Join-Path $root 'FoALoader.Tools.assets'
 if (Test-Path -LiteralPath $looseDesktopAssetsPath -PathType Container) {
     $findings.Add((New-Finding 'PKG-001' 'package-layout' 'Error' 'FoALoader.Tools UI assets must be embedded in FoALoader.Tools.exe, not shipped as loose package-root files.' 'FoALoader.Tools.assets'))
+}
+
+$looseRootScripts = @(
+    'Invoke-FoAMonoLoaderDiagnostics.ps1',
+    'Invoke-FoAMonoLoaderInstaller.ps1',
+    'New-FoAMonoLoaderSupportBundle.ps1',
+    'Test-FoAMonoLoaderDeployment.ps1',
+    'Test-FoAMonoLoaderPlugins.ps1',
+    'Verify-FoAMonoLoaderPackage.ps1'
+)
+foreach ($scriptName in $looseRootScripts) {
+    if (Test-Path -LiteralPath (Join-Path $root $scriptName) -PathType Leaf) {
+        $findings.Add((New-Finding 'PKG-001' 'package-layout' 'Error' 'FoA helper scripts must be packaged under FoALoader\scripts, not loose in the package root.' $scriptName))
+    }
 }
 
 $v6Markers = @(
@@ -220,14 +235,17 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         if ($manifest.components.desktopCopySupportBundlePath -ne $true) {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest desktopCopySupportBundlePath=true.' 'FoALoader.manifest.json'))
         }
-        if ($manifest.components.pluginInventory -ne 'Test-FoAMonoLoaderPlugins.ps1') {
-            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest pluginInventory is '$($manifest.components.pluginInventory)', expected Test-FoAMonoLoaderPlugins.ps1." 'FoALoader.manifest.json'))
+        if ($manifest.components.toolScriptRoot -ne 'FoALoader\scripts') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest toolScriptRoot is '$($manifest.components.toolScriptRoot)', expected FoALoader\scripts." 'FoALoader.manifest.json'))
         }
-        if ($manifest.components.supportBundle -ne 'New-FoAMonoLoaderSupportBundle.ps1') {
-            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest supportBundle is '$($manifest.components.supportBundle)', expected New-FoAMonoLoaderSupportBundle.ps1." 'FoALoader.manifest.json'))
+        if ($manifest.components.pluginInventory -ne 'FoALoader\scripts\Test-FoAMonoLoaderPlugins.ps1') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest pluginInventory is '$($manifest.components.pluginInventory)', expected FoALoader\scripts\Test-FoAMonoLoaderPlugins.ps1." 'FoALoader.manifest.json'))
         }
-        if ($manifest.components.diagnostics -ne 'Invoke-FoAMonoLoaderDiagnostics.ps1') {
-            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest diagnostics is '$($manifest.components.diagnostics)', expected Invoke-FoAMonoLoaderDiagnostics.ps1." 'FoALoader.manifest.json'))
+        if ($manifest.components.supportBundle -ne 'FoALoader\scripts\New-FoAMonoLoaderSupportBundle.ps1') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest supportBundle is '$($manifest.components.supportBundle)', expected FoALoader\scripts\New-FoAMonoLoaderSupportBundle.ps1." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.diagnostics -ne 'FoALoader\scripts\Invoke-FoAMonoLoaderDiagnostics.ps1') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest diagnostics is '$($manifest.components.diagnostics)', expected FoALoader\scripts\Invoke-FoAMonoLoaderDiagnostics.ps1." 'FoALoader.manifest.json'))
         }
         if ($manifest.components.transactionalInstaller -ne $true) {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest transactionalInstaller=true.' 'FoALoader.manifest.json'))

@@ -7,7 +7,7 @@
 const string DOORSTOP_VER = "4.5.0";
 const string DOORSTOP_WIN_FLAVOR = "verbose";
 const string FOA_LOADER_PACKAGE = "FoA Mono Loader";
-const string FOA_LOADER_VERSION = "1.7.0";
+const string FOA_LOADER_VERSION = "1.7.1";
 
 var target = Argument("target", "Build");
 var isBleedingEdge = Argument("bleeding_edge", false);
@@ -110,9 +110,10 @@ void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
                 ["supportBundleReportCollection"] = true,
                 ["desktopReportViewer"] = "latest diagnostics summary, plugin inventory, package health",
                 ["desktopCopySupportBundlePath"] = true,
-                ["pluginInventory"] = "Test-FoAMonoLoaderPlugins.ps1",
-                ["supportBundle"] = "New-FoAMonoLoaderSupportBundle.ps1",
-                ["diagnostics"] = "Invoke-FoAMonoLoaderDiagnostics.ps1",
+                ["toolScriptRoot"] = "FoALoader\\scripts",
+                ["pluginInventory"] = "FoALoader\\scripts\\Test-FoAMonoLoaderPlugins.ps1",
+                ["supportBundle"] = "FoALoader\\scripts\\New-FoAMonoLoaderSupportBundle.ps1",
+                ["diagnostics"] = "FoALoader\\scripts\\Invoke-FoAMonoLoaderDiagnostics.ps1",
                 ["nativeDiagnostics"] = "UnityDoorstop Windows verbose proxy writes doorstop_<tick>.log",
                 ["preloader"] = "BepInEx.Preloader.dll",
                 ["transactionalInstaller"] = true,
@@ -303,15 +304,17 @@ Task("MakeDist")
         CopyFiles(doorstopVersionFiles.ToString(), doorstopTargetDir);
         if(os == "win" && arch == "x64")
         {
+            var foaScriptDir = distArchDir + Directory("FoALoader") + Directory("scripts");
             FileWriteText(bepinDir + Directory("plugins") + File(".foa-loader-keep"), "FoA Mono Loader keeps this directory present for installer validation.\r\n");
             FileWriteText(bepinDir + Directory("patchers") + File(".foa-loader-keep"), "FoA Mono Loader keeps this directory present for installer validation.\r\n");
             CopyFileToDirectory(File("./scripts/foa-loader/FoALoader.vortex.contract.json"), distArchDir);
-            CopyFileToDirectory(File("./scripts/foa-loader/Invoke-FoAMonoLoaderDiagnostics.ps1"), distArchDir);
-            CopyFileToDirectory(File("./scripts/foa-loader/Invoke-FoAMonoLoaderInstaller.ps1"), distArchDir);
-            CopyFileToDirectory(File("./scripts/foa-loader/New-FoAMonoLoaderSupportBundle.ps1"), distArchDir);
-            CopyFileToDirectory(File("./scripts/foa-loader/Test-FoAMonoLoaderDeployment.ps1"), distArchDir);
-            CopyFileToDirectory(File("./scripts/foa-loader/Test-FoAMonoLoaderPlugins.ps1"), distArchDir);
-            CopyFileToDirectory(File("./scripts/foa-loader/Verify-FoAMonoLoaderPackage.ps1"), distArchDir);
+            CreateDirectory(foaScriptDir);
+            CopyFileToDirectory(File("./scripts/foa-loader/Invoke-FoAMonoLoaderDiagnostics.ps1"), foaScriptDir);
+            CopyFileToDirectory(File("./scripts/foa-loader/Invoke-FoAMonoLoaderInstaller.ps1"), foaScriptDir);
+            CopyFileToDirectory(File("./scripts/foa-loader/New-FoAMonoLoaderSupportBundle.ps1"), foaScriptDir);
+            CopyFileToDirectory(File("./scripts/foa-loader/Test-FoAMonoLoaderDeployment.ps1"), foaScriptDir);
+            CopyFileToDirectory(File("./scripts/foa-loader/Test-FoAMonoLoaderPlugins.ps1"), foaScriptDir);
+            CopyFileToDirectory(File("./scripts/foa-loader/Verify-FoAMonoLoaderPackage.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./bin/foa-tools/FoALoader.Tools.exe"), distArchDir);
             CopyFiles("./bin/foa-tools/*.json", distArchDir);
             CopyFiles("./bin/foa-tools/*.dll", distArchDir);

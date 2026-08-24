@@ -22,6 +22,7 @@ $ErrorActionPreference = 'Stop'
 $FoALogRootRelativePath = 'FoALoader\logs'
 $InstallerLogRelativePath = 'FoALoader\logs\installer\FoALoader.installer.log'
 $FoAStateRootRelativePath = 'FoALoader\state'
+$ToolScriptRootRelativePath = 'FoALoader\scripts'
 $InstalledStateRelativePath = 'FoALoader\state\FoALoader.installed-state.json'
 $LastTransactionRelativePath = 'FoALoader\state\FoALoader.last-transaction.json'
 
@@ -56,6 +57,7 @@ function Resolve-HealthScriptPath {
     }
 
     $candidates = @(
+        (Join-Path (Join-Path $Root $ToolScriptRootRelativePath) 'Test-FoAMonoLoaderDeployment.ps1'),
         (Join-Path $Root 'Test-FoAMonoLoaderDeployment.ps1'),
         (Join-Path $PSScriptRoot 'Test-FoAMonoLoaderDeployment.ps1')
     )
@@ -67,6 +69,19 @@ function Resolve-HealthScriptPath {
     }
 
     throw "Deployment health script was not found."
+}
+
+function Resolve-PackageRootFromScriptRoot {
+    $scriptRoot = [System.IO.Path]::GetFullPath($PSScriptRoot)
+    $scriptDirectory = Split-Path -Leaf $scriptRoot
+    $toolDirectory = Split-Path -Parent $scriptRoot
+    $toolDirectoryName = Split-Path -Leaf $toolDirectory
+    if ([string]::Equals($scriptDirectory, 'scripts', [StringComparison]::OrdinalIgnoreCase) -and
+        [string]::Equals($toolDirectoryName, 'FoALoader', [StringComparison]::OrdinalIgnoreCase)) {
+        return (Split-Path -Parent $toolDirectory)
+    }
+
+    return $scriptRoot
 }
 
 function Invoke-DeploymentHealth {
@@ -756,10 +771,11 @@ function Clear-ZoneIdentifierStreams {
     $actions.ToArray()
 }
 
-$package = $PSScriptRoot
+$defaultPackageRoot = Resolve-PackageRootFromScriptRoot
+$package = $defaultPackageRoot
 if ($Mode -eq 'Repair' -or $Mode -eq 'Deploy') {
     if ([string]::IsNullOrWhiteSpace($PackageRoot)) {
-        $PackageRoot = $PSScriptRoot
+        $PackageRoot = $defaultPackageRoot
     }
     $package = (Resolve-Path -LiteralPath $PackageRoot).Path
 } elseif (-not [string]::IsNullOrWhiteSpace($PackageRoot) -and (Test-Path -LiteralPath $PackageRoot -PathType Container)) {

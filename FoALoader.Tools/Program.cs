@@ -24,6 +24,7 @@ internal sealed class MainForm : Form
 {
     private const int ActionButtonCount = 12;
     private const int ToolbarButtonHorizontalPadding = 96;
+    private static readonly string ToolScriptRootRelativePath = Path.Combine("FoALoader", "scripts");
 
     private readonly TextBox _deploymentRoot = new();
     private readonly TextBox _packageRoot = new();
@@ -426,7 +427,7 @@ internal sealed class MainForm : Form
             RowCount = 2,
             BackColor = Color.Transparent
         };
-        viewerGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
+        viewerGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, ReportToolbarHeight()));
         viewerGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         outputPanel.Controls.Add(viewerGrid);
 
@@ -460,10 +461,11 @@ internal sealed class MainForm : Form
             ColumnCount = 2,
             RowCount = 1,
             BackColor = Color.Transparent,
-            Padding = new Padding(0, 6, 0, 6)
+            Padding = new Padding(0, 10, 0, 12)
         };
         actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, refreshWidth));
         actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, copyWidth));
+        actions.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         toolbar.Controls.Add(actions, 1, 0);
 
         var refreshButton = ActionButton("Refresh Reports", () =>
@@ -471,12 +473,12 @@ internal sealed class MainForm : Form
             RefreshReportViewer();
             return Task.CompletedTask;
         }, compact: true);
-        refreshButton.MinimumSize = new Size(refreshWidth - 12, 38);
+        refreshButton.MinimumSize = new Size(refreshWidth - 12, 42);
         refreshButton.Margin = new Padding(0, 0, 12, 0);
         actions.Controls.Add(refreshButton, 0, 0);
 
         var copyButton = ActionButton("Copy Bundle Path", CopySupportBundlePath, compact: true);
-        copyButton.MinimumSize = new Size(copyWidth - 6, 38);
+        copyButton.MinimumSize = new Size(copyWidth - 6, 42);
         copyButton.Margin = new Padding(0);
         actions.Controls.Add(copyButton, 1, 0);
 
@@ -494,6 +496,12 @@ internal sealed class MainForm : Form
     {
         using var font = ButtonFont(compact: true);
         return Math.Max(224, TextWidth(text, font) + ToolbarButtonHorizontalPadding);
+    }
+
+    private static int ReportToolbarHeight()
+    {
+        using var font = ButtonFont(compact: true);
+        return Math.Max(82, TextHeight("Refresh Reports", font) + 48);
     }
 
     private static TabPage CreateReportPage(string title, RichTextBox textBox)
@@ -627,9 +635,7 @@ internal sealed class MainForm : Form
     {
         var deploymentRoot = _deploymentRoot.Text.Trim();
         var packageRoot = _packageRoot.Text.Trim();
-        var script = Path.Combine(packageRoot, "Invoke-FoAMonoLoaderInstaller.ps1");
-        if (!File.Exists(script))
-            script = Path.Combine(_appRoot, "Invoke-FoAMonoLoaderInstaller.ps1");
+        var script = ResolveToolScript(packageRoot, "Invoke-FoAMonoLoaderInstaller.ps1");
 
         var args = new List<string>
         {
@@ -659,9 +665,7 @@ internal sealed class MainForm : Form
     private Task RunPackageVerifyAsync()
     {
         var packageRoot = _packageRoot.Text.Trim();
-        var script = Path.Combine(packageRoot, "Verify-FoAMonoLoaderPackage.ps1");
-        if (!File.Exists(script))
-            script = Path.Combine(_appRoot, "Verify-FoAMonoLoaderPackage.ps1");
+        var script = ResolveToolScript(packageRoot, "Verify-FoAMonoLoaderPackage.ps1");
 
         return RunToolAsync("Verify Package", "powershell.exe", new[]
         {
@@ -682,9 +686,7 @@ internal sealed class MainForm : Form
     {
         var deploymentRoot = _deploymentRoot.Text.Trim();
         var packageRoot = _packageRoot.Text.Trim();
-        var script = Path.Combine(packageRoot, "Test-FoAMonoLoaderPlugins.ps1");
-        if (!File.Exists(script))
-            script = Path.Combine(_appRoot, "Test-FoAMonoLoaderPlugins.ps1");
+        var script = ResolveToolScript(packageRoot, "Test-FoAMonoLoaderPlugins.ps1");
 
         return RunToolAsync("Plugin Inventory", "powershell.exe", new[]
         {
@@ -705,9 +707,7 @@ internal sealed class MainForm : Form
     {
         var deploymentRoot = _deploymentRoot.Text.Trim();
         var packageRoot = _packageRoot.Text.Trim();
-        var script = Path.Combine(packageRoot, "Invoke-FoAMonoLoaderDiagnostics.ps1");
-        if (!File.Exists(script))
-            script = Path.Combine(_appRoot, "Invoke-FoAMonoLoaderDiagnostics.ps1");
+        var script = ResolveToolScript(packageRoot, "Invoke-FoAMonoLoaderDiagnostics.ps1");
 
         return RunToolAsync("Full Diagnostics", "powershell.exe", new[]
         {
@@ -729,9 +729,7 @@ internal sealed class MainForm : Form
     {
         var deploymentRoot = _deploymentRoot.Text.Trim();
         var packageRoot = _packageRoot.Text.Trim();
-        var script = Path.Combine(packageRoot, "New-FoAMonoLoaderSupportBundle.ps1");
-        if (!File.Exists(script))
-            script = Path.Combine(_appRoot, "New-FoAMonoLoaderSupportBundle.ps1");
+        var script = ResolveToolScript(packageRoot, "New-FoAMonoLoaderSupportBundle.ps1");
 
         return RunToolAsync("Support Bundle", "powershell.exe", new[]
         {
@@ -747,6 +745,21 @@ internal sealed class MainForm : Form
             "-AsJson",
             "-NoThrow"
         });
+    }
+
+    private string ResolveToolScript(string packageRoot, string scriptName)
+    {
+        var candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(packageRoot))
+        {
+            candidates.Add(Path.Combine(packageRoot, ToolScriptRootRelativePath, scriptName));
+            candidates.Add(Path.Combine(packageRoot, scriptName));
+        }
+
+        candidates.Add(Path.Combine(_appRoot, ToolScriptRootRelativePath, scriptName));
+        candidates.Add(Path.Combine(_appRoot, scriptName));
+
+        return candidates.FirstOrDefault(File.Exists) ?? candidates[0];
     }
 
     private Task CopySupportBundlePath()

@@ -11,6 +11,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$ToolScriptRootRelativePath = 'FoALoader\scripts'
 
 function New-Finding {
     param(
@@ -38,6 +39,7 @@ function Resolve-ValidatorPath {
     }
 
     $candidates = @(
+        (Join-Path (Join-Path $Root $ToolScriptRootRelativePath) 'Verify-FoAMonoLoaderPackage.ps1'),
         (Join-Path $Root 'Verify-FoAMonoLoaderPackage.ps1'),
         (Join-Path $PSScriptRoot 'Verify-FoAMonoLoaderPackage.ps1')
     )

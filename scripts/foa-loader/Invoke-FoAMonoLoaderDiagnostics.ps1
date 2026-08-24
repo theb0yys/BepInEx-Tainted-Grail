@@ -23,6 +23,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $DiagnosticsReportRootRelativePath = 'FoALoader\reports\diagnostics'
+$ToolScriptRootRelativePath = 'FoALoader\scripts'
 
 function New-Finding {
     param(
@@ -50,6 +51,19 @@ function New-DirectorySafe {
     }
 }
 
+function Resolve-PackageRootFromScriptRoot {
+    $scriptRoot = [System.IO.Path]::GetFullPath($PSScriptRoot)
+    $scriptDirectory = Split-Path -Leaf $scriptRoot
+    $toolDirectory = Split-Path -Parent $scriptRoot
+    $toolDirectoryName = Split-Path -Leaf $toolDirectory
+    if ([string]::Equals($scriptDirectory, 'scripts', [StringComparison]::OrdinalIgnoreCase) -and
+        [string]::Equals($toolDirectoryName, 'FoALoader', [StringComparison]::OrdinalIgnoreCase)) {
+        return (Split-Path -Parent $toolDirectory)
+    }
+
+    return $scriptRoot
+}
+
 function Resolve-ToolScript {
     param(
         [string] $ExplicitPath,
@@ -61,8 +75,10 @@ function Resolve-ToolScript {
         $candidates += $ExplicitPath
     }
     if (-not [string]::IsNullOrWhiteSpace($package) -and (Test-Path -LiteralPath $package -PathType Container)) {
+        $candidates += (Join-Path (Join-Path $package $ToolScriptRootRelativePath) $ScriptName)
         $candidates += (Join-Path $package $ScriptName)
     }
+    $candidates += (Join-Path (Join-Path $deployment $ToolScriptRootRelativePath) $ScriptName)
     $candidates += (Join-Path $deployment $ScriptName)
     $candidates += (Join-Path $PSScriptRoot $ScriptName)
 
@@ -251,7 +267,7 @@ try {
     $deployment = $DeploymentRoot
 }
 
-$package = if ([string]::IsNullOrWhiteSpace($PackageRoot)) { $PSScriptRoot } elseif (Test-Path -LiteralPath $PackageRoot -PathType Container) { (Resolve-Path -LiteralPath $PackageRoot).Path } else { $PackageRoot }
+$package = if ([string]::IsNullOrWhiteSpace($PackageRoot)) { Resolve-PackageRootFromScriptRoot } elseif (Test-Path -LiteralPath $PackageRoot -PathType Container) { (Resolve-Path -LiteralPath $PackageRoot).Path } else { $PackageRoot }
 $reportRoot = if ([string]::IsNullOrWhiteSpace($OutputRoot)) { Join-Path $deployment $DiagnosticsReportRootRelativePath } else { $OutputRoot }
 $findings = New-Object System.Collections.Generic.List[object]
 $components = New-Object System.Collections.Generic.List[object]

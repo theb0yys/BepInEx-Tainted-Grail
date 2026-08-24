@@ -21,6 +21,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $SupportBundleRootRelativePath = 'FoALoader\support-bundles'
+$ToolScriptRootRelativePath = 'FoALoader\scripts'
 
 function New-Finding {
     param(
@@ -46,8 +47,22 @@ function Get-Sha256 {
 }
 
 $deployment = (Resolve-Path -LiteralPath $DeploymentRoot).Path
-$package = if ([string]::IsNullOrWhiteSpace($PackageRoot)) { $PSScriptRoot } elseif (Test-Path -LiteralPath $PackageRoot -PathType Container) { (Resolve-Path -LiteralPath $PackageRoot).Path } else { $PackageRoot }
 $findings = New-Object System.Collections.Generic.List[object]
+
+function Resolve-PackageRootFromScriptRoot {
+    $scriptRoot = [System.IO.Path]::GetFullPath($PSScriptRoot)
+    $scriptDirectory = Split-Path -Leaf $scriptRoot
+    $toolDirectory = Split-Path -Parent $scriptRoot
+    $toolDirectoryName = Split-Path -Leaf $toolDirectory
+    if ([string]::Equals($scriptDirectory, 'scripts', [StringComparison]::OrdinalIgnoreCase) -and
+        [string]::Equals($toolDirectoryName, 'FoALoader', [StringComparison]::OrdinalIgnoreCase)) {
+        return (Split-Path -Parent $toolDirectory)
+    }
+
+    return $scriptRoot
+}
+
+$package = if ([string]::IsNullOrWhiteSpace($PackageRoot)) { Resolve-PackageRootFromScriptRoot } elseif (Test-Path -LiteralPath $PackageRoot -PathType Container) { (Resolve-Path -LiteralPath $PackageRoot).Path } else { $PackageRoot }
 
 function Get-RelativeDeploymentPath {
     param([string] $Path)
@@ -67,8 +82,10 @@ function Resolve-ToolScript {
         $candidates += $ExplicitPath
     }
     if (-not [string]::IsNullOrWhiteSpace($package) -and (Test-Path -LiteralPath $package -PathType Container)) {
+        $candidates += (Join-Path (Join-Path $package $ToolScriptRootRelativePath) $ScriptName)
         $candidates += (Join-Path $package $ScriptName)
     }
+    $candidates += (Join-Path (Join-Path $deployment $ToolScriptRootRelativePath) $ScriptName)
     $candidates += (Join-Path $deployment $ScriptName)
     $candidates += (Join-Path $PSScriptRoot $ScriptName)
 
