@@ -174,6 +174,58 @@ function Set-ZoneIdentifier {
     Set-Content -LiteralPath $Path -Stream Zone.Identifier -Value "[ZoneTransfer]`nZoneId=3"
 }
 
+function New-TestBepInPluginAssembly {
+    param(
+        [string] $DeploymentRoot,
+        [string] $RelativePath,
+        [string] $PluginGuid,
+        [string] $ClassName
+    )
+
+    $outputPath = Join-Path $DeploymentRoot $RelativePath
+    New-Item -ItemType Directory -Path (Split-Path -Parent $outputPath) -Force | Out-Null
+    $bepInExAssembly = Join-Path $DeploymentRoot 'BepInEx\core\BepInEx.dll'
+    $cecilAssembly = Join-Path $DeploymentRoot 'BepInEx\core\Mono.Cecil.dll'
+    if ($null -eq [Type]::GetType('Mono.Cecil.AssemblyDefinition, Mono.Cecil', $false)) {
+        Add-Type -LiteralPath $cecilAssembly
+    }
+
+    $safeClassName = $ClassName -replace '[^A-Za-z0-9_]', '_'
+    $assemblyName = New-Object Mono.Cecil.AssemblyNameDefinition($safeClassName, (New-Object Version(1, 0, 0, 0)))
+    $assembly = [Mono.Cecil.AssemblyDefinition]::CreateAssembly($assemblyName, $safeClassName, [Mono.Cecil.ModuleKind]::Dll)
+    $bepInExDefinition = $null
+
+    try {
+        $module = $assembly.MainModule
+        $typeAttributes = [Mono.Cecil.TypeAttributes] ([int] [Mono.Cecil.TypeAttributes]::Public -bor [int] [Mono.Cecil.TypeAttributes]::Class)
+        $pluginType = New-Object Mono.Cecil.TypeDefinition('', $safeClassName, $typeAttributes, $module.TypeSystem.Object)
+        $module.Types.Add($pluginType)
+
+        $bepInExDefinition = [Mono.Cecil.AssemblyDefinition]::ReadAssembly($bepInExAssembly)
+        $bepInPluginType = $bepInExDefinition.MainModule.Types |
+            Where-Object { $_.FullName -eq 'BepInEx.BepInPlugin' } |
+            Select-Object -First 1
+        $bepInPluginConstructor = $bepInPluginType.Methods |
+            Where-Object { $_.IsConstructor -and $_.Parameters.Count -eq 3 } |
+            Select-Object -First 1
+
+        $attribute = New-Object Mono.Cecil.CustomAttribute($module.ImportReference($bepInPluginConstructor))
+        $attribute.ConstructorArguments.Add((New-Object Mono.Cecil.CustomAttributeArgument($module.TypeSystem.String, $PluginGuid)))
+        $attribute.ConstructorArguments.Add((New-Object Mono.Cecil.CustomAttributeArgument($module.TypeSystem.String, $safeClassName)))
+        $attribute.ConstructorArguments.Add((New-Object Mono.Cecil.CustomAttributeArgument($module.TypeSystem.String, '1.0.0')))
+        $pluginType.CustomAttributes.Add($attribute)
+
+        $assembly.Write($outputPath)
+    } finally {
+        if ($null -ne $bepInExDefinition) {
+            $bepInExDefinition.Dispose()
+        }
+        $assembly.Dispose()
+    }
+
+    $outputPath
+}
+
 function Test-ZoneIdentifier {
     param([string] $Path)
 
@@ -394,6 +446,18 @@ $pluginDuplicate = Invoke-PluginInventory $pluginDuplicateRoot
 Assert-True ($pluginDuplicate.status -eq 'WARN') "Plugin inventory duplicate case expected WARN, got '$($pluginDuplicate.status)'."
 Assert-True (@($pluginDuplicate.findings | Where-Object { $_.code -eq 'PLG-002' -and $_.stage -eq 'plugin-duplicates' }).Count -ge 1) 'Plugin inventory must report duplicate assembly identities.'
 Assert-True ($pluginDuplicate.compatibilitySummary.duplicateAssemblyName.count -ge 1) 'Plugin compatibility summary must group duplicate assembly names.'
+Assert-True (@($pluginDuplicate.plugins | Where-Object { $_.metadataReader -eq 'Mono.Cecil' -and [string]::IsNullOrWhiteSpace($_.metadataError) }).Count -ge 1) 'Plugin inventory must inspect managed plugin DLLs with Mono.Cecil without metadata read failures.'
+
+$pluginDuplicateGuidRoot = Reset-CaseDeployment 'plugin-inventory-duplicate-guid'
+$duplicatePluginGuid = 'kane.tgfoa.fixture.duplicate-guid'
+[void] (New-TestBepInPluginAssembly -DeploymentRoot $pluginDuplicateGuidRoot -RelativePath 'BepInEx\plugins\DuplicateGuidA.dll' -PluginGuid $duplicatePluginGuid -ClassName 'DuplicateGuidA')
+[void] (New-TestBepInPluginAssembly -DeploymentRoot $pluginDuplicateGuidRoot -RelativePath 'BepInEx\plugins\DuplicateGuidB.dll' -PluginGuid $duplicatePluginGuid -ClassName 'DuplicateGuidB')
+$pluginDuplicateGuid = Invoke-PluginInventory $pluginDuplicateGuidRoot
+Assert-True ($pluginDuplicateGuid.status -eq 'WARN') "Plugin inventory duplicate GUID case expected WARN, got '$($pluginDuplicateGuid.status)'."
+Assert-True (@($pluginDuplicateGuid.findings | Where-Object { $_.code -eq 'PLG-002' -and $_.stage -eq 'plugin-duplicates' -and $_.message -match [regex]::Escape($duplicatePluginGuid) }).Count -ge 1) 'Plugin inventory must report duplicate BepInPlugin GUIDs from type-level metadata.'
+Assert-True ($pluginDuplicateGuid.compatibilitySummary.duplicatePluginId.count -eq 1) 'Plugin compatibility summary must group duplicate BepInPlugin GUIDs.'
+Assert-True (@($pluginDuplicateGuid.plugins | Where-Object { @($_.pluginGuids) -contains $duplicatePluginGuid }).Count -eq 2) 'Plugin inventory must read type-level BepInPlugin GUID metadata from plugin classes.'
+Assert-True ($pluginDuplicateGuid.compatibilitySummary.metadataReadFailure.count -eq 0) 'Plugin inventory duplicate GUID case must not create metadata read failures.'
 
 $logDiagnosticsRoot = Reset-CaseDeployment 'log-diagnostics-runtime-errors'
 New-Item -ItemType Directory -Path (Join-Path $logDiagnosticsRoot 'BepInEx') -Force | Out-Null

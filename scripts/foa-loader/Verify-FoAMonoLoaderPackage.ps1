@@ -424,20 +424,19 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
     }
 }
 
-try {
-    $zoneStreams = Get-ChildItem -LiteralPath $root -Recurse -File |
-        ForEach-Object {
-            Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue
-        }
-
-    foreach ($stream in @($zoneStreams)) {
+foreach ($file in @(Get-ChildItem -LiteralPath $root -Recurse -File -ErrorAction SilentlyContinue)) {
+    try {
+        $stream = Get-Item -LiteralPath $file.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue
         if ($null -ne $stream) {
             $relative = Get-RelativePackagePath $stream.FileName
             $findings.Add((New-Finding 'PKG-001' 'package-zone' 'Warning' 'Zone.Identifier alternate data stream is present; unblock before launch.' $relative))
         }
+    } catch {
+        if (-not $AllowRuntimeFiles) {
+            $relative = Get-RelativePackagePath $file.FullName
+            $findings.Add((New-Finding 'PKG-001' 'package-zone' 'Warning' "Zone.Identifier stream could not be inspected: $($_.Exception.Message)" $relative))
+        }
     }
-} catch {
-    $findings.Add((New-Finding 'PKG-001' 'package-zone' 'Warning' "Zone.Identifier scan could not run: $($_.Exception.Message)" $root))
 }
 
 $hasErrors = @($findings | Where-Object { $_.severity -eq 'Error' }).Count -gt 0

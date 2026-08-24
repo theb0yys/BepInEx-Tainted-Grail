@@ -34,7 +34,7 @@ $props = Read-RepoFile 'Directory.Build.props'
 Assert-True ($props -match '<BepInExVersionPrefix>5\.4\.23\.5</BepInExVersionPrefix>') 'BepInEx v5.4.23.5 must remain the Phase 1 FoA Mono baseline.'
 
 $build = Read-RepoFile 'build.cake'
-Assert-True ($build -match 'const string FOA_LOADER_VERSION = "1\.8\.8";') 'FoA Mono Loader product version must be 1.8.8 for live-deployment documentation tolerance.'
+Assert-True ($build -match 'const string FOA_LOADER_VERSION = "1\.8\.9";') 'FoA Mono Loader product version must be 1.8.9 for plugin-inventory metadata accuracy.'
 Assert-True ($build -match 'const string DOORSTOP_VER = "4\.5\.0";') 'UnityDoorstop 4.5.0 must remain pinned.'
 Assert-True ($build -match 'const string DOORSTOP_WIN_FLAVOR = "verbose";') 'FoA Windows packages must use the official verbose Doorstop build for native bootstrap diagnostics.'
 Assert-True ($build -match 'doorstop_win_\{DOORSTOP_WIN_FLAVOR\}_\{DOORSTOP_VER\}\.zip') 'Build must download the configured Windows Doorstop flavor.'
@@ -182,6 +182,9 @@ Assert-True ($pluginInventory -match 'pluginState') 'Plugin inventory must repor
 Assert-True ($pluginInventory -match 'Zone\.Identifier') 'Plugin inventory must detect Zone.Identifier streams.'
 Assert-True ($pluginInventory -match 'missingReferences') 'Plugin inventory must report missing referenced assemblies.'
 Assert-True ($pluginInventory -match 'BepInPlugin') 'Plugin inventory must inspect BepInPlugin GUID metadata.'
+Assert-True ($pluginInventory -match 'Mono\.Cecil') 'Plugin inventory must read plugin metadata through Mono.Cecil when available.'
+Assert-True ($pluginInventory -match 'MainModule\.Types') 'Plugin inventory must inspect type-level attributes, not only assembly attributes.'
+Assert-True ($pluginInventory -match 'metadataReader') 'Plugin inventory must report which metadata reader inspected each DLL.'
 Assert-True ($pluginInventory -match 'plugin-duplicates') 'Plugin inventory must report duplicate plugins.'
 Assert-True ($pluginInventory -match 'FoALoader\\reports\\plugin-inventory') 'Plugin inventory must write durable reports under FoALoader\reports\plugin-inventory.'
 Assert-True ($pluginInventory -match 'ConvertTo-Csv') 'Plugin inventory must write CSV report output.'
@@ -281,7 +284,7 @@ Assert-True ($installerIntegration -match 'wrapper-safe-uninstall') 'Installer i
 $contractPath = Join-Path $RepositoryRoot 'scripts\foa-loader\FoALoader.vortex.contract.json'
 Assert-True (Test-Path -LiteralPath $contractPath -PathType Leaf) 'FoA Vortex/installer contract must exist.'
 $contract = Get-Content -LiteralPath $contractPath -Raw | ConvertFrom-Json
-Assert-True ($contract.version -eq '1.8.8') 'FoA Vortex/installer contract version must match the 1.8.8 deployment-doc tolerance release.'
+Assert-True ($contract.version -eq '1.8.9') 'FoA Vortex/installer contract version must match the 1.8.9 plugin-inventory metadata accuracy release.'
 
 $releaseGatePath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderReleaseGate.ps1'
 Assert-True (Test-Path -LiteralPath $releaseGatePath -PathType Leaf) 'FoA release gate script must exist.'
@@ -417,8 +420,8 @@ Assert-True (Test-Path -LiteralPath $desktopToolProjectPath -PathType Leaf) 'FoA
 $desktopToolProject = Get-Content -LiteralPath $desktopToolProjectPath -Raw
 $null = [xml] $desktopToolProject
 Assert-True ($desktopToolProject -match '<TargetFramework>net8\.0-windows</TargetFramework>') 'FoA desktop tool must target net8.0-windows.'
-Assert-True ($desktopToolProject -match '<Version>1\.8\.8</Version>') 'FoA desktop tool project version must be 1.8.8.'
-Assert-True ($desktopToolProject -match '<AssemblyVersion>1\.8\.8\.0</AssemblyVersion>') 'FoA desktop tool assembly version must be 1.8.8.0.'
+Assert-True ($desktopToolProject -match '<Version>1\.8\.9</Version>') 'FoA desktop tool project version must be 1.8.9.'
+Assert-True ($desktopToolProject -match '<AssemblyVersion>1\.8\.9\.0</AssemblyVersion>') 'FoA desktop tool assembly version must be 1.8.9.0.'
 Assert-True ($desktopToolProject -match '<UseWindowsForms>true</UseWindowsForms>') 'FoA desktop tool must use Windows Forms.'
 Assert-True ($desktopToolProject -match '<SelfContained>false</SelfContained>') 'FoA desktop tool must use the installed Windows Desktop runtime.'
 Assert-True ($desktopToolProject -match '<PublishSingleFile>false</PublishSingleFile>') 'FoA desktop tool must avoid single-file packaging to reduce scanner false positives.'

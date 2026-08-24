@@ -90,7 +90,7 @@ The desktop report viewer reads `FoALoaderDiagnostics_latest.txt`, `FoALoaderDia
 
 `Run Game Check` launches FoA, waits briefly, inspects the running process for the local `winhttp.dll`, and reads Doorstop, bootstrap, and `BepInEx\LogOutput.log` evidence. The report tab includes `Loader entered process: YES/NO` so users can distinguish native injection failure from later preloader or plugin failures.
 
-`Plugin Compatibility` groups plugin inventory evidence into missing dependencies, duplicate plugin IDs, blocked files, metadata read failures, and a top-10 risky plugin list. The inventory JSON also includes `compatibilitySummary` for support bundles and external installers.
+`Plugin Compatibility` groups plugin inventory evidence into missing dependencies, duplicate plugin IDs, blocked files, metadata read failures, and a top-10 risky plugin list. The inventory JSON also includes `compatibilitySummary` for support bundles and external installers. Plugin inventory reads managed metadata through the packaged `BepInEx\core\Mono.Cecil.dll` when available, so `netstandard` runtime references do not create false `PLG-001` metadata warnings.
 
 `Signing Readiness` is a visible unsigned-development versus future signed-release checklist. It lists `FoALoader.Tools.exe`, `FoALoader.Tools.dll`, and `winhttp.dll` status with SHA-256 and timestamp readiness so release hosts and users can see what is intentionally unsigned in development packages.
 
@@ -104,13 +104,13 @@ The gate requires a release zip that preserves deployable plugin/patcher paths, 
 
 ## Phase 6 Stable Release
 
-FoA Mono Loader `1.8.8` is the live-deployment documentation tolerance release for the FoA Windows x64 Unity Mono runtime. It keeps the v1.8.7 expanded report page and Doorstop-backlog cleanup, v1.8.6 deterministic log diagnostics, v1.8.5 run-game loader check, diagnostic cleanup, plugin compatibility, signed-readiness, crash logging, and startup self-repair behavior, preserves the same BepInEx v5 plugin API, and does not include gameplay mods.
+FoA Mono Loader `1.8.9` is the plugin-inventory metadata accuracy release for the FoA Windows x64 Unity Mono runtime. It keeps the v1.8.8 live-deployment documentation tolerance, v1.8.7 expanded report page and Doorstop-backlog cleanup, v1.8.6 deterministic log diagnostics, v1.8.5 run-game loader check, diagnostic cleanup, plugin compatibility, signed-readiness, crash logging, and startup self-repair behavior, preserves the same BepInEx v5 plugin API, and does not include gameplay mods.
 
-The v1.8.8 package still must ship the official Doorstop `winhttp.dll` proxy and repair scripts because they are required for BepInEx bootstrap and user repair. Upload reputation is handled by `docs/FOA_LOADER_SIGNING_AND_UPLOAD.md`, packaged `FoALoader.upload-checklist.txt`, `FoALoader.security-notes.txt`, `README_FIRST_EXTRACT_ALL.txt`, manifest hashes, the `.sha256` sidecar, attestation JSON, and the signing-readiness script.
+The v1.8.9 package still must ship the official Doorstop `winhttp.dll` proxy and repair scripts because they are required for BepInEx bootstrap and user repair. Upload reputation is handled by `docs/FOA_LOADER_SIGNING_AND_UPLOAD.md`, packaged `FoALoader.upload-checklist.txt`, `FoALoader.security-notes.txt`, `README_FIRST_EXTRACT_ALL.txt`, manifest hashes, the `.sha256` sidecar, attestation JSON, and the signing-readiness script.
 
 Stable release criteria:
 
-- Product version is `1.8.8` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
+- Product version is `1.8.9` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
 - Source commit in `FoALoader.manifest.json` and `.attestation.json` matches the committed source used for packaging.
 - Windows proxy is official UnityDoorstop `4.5.0` verbose build and emits `doorstop_*.log`.
 - Doorstop config has `redirect_output_log = true`, `ignore_disable_switch = true`, and `dll_search_path_override = BepInEx\core`.
@@ -128,6 +128,7 @@ Stable release criteria:
 - The installer contract exposes `CleanDiagnostics`; release tests prove stale diagnostics are archived under `FoALoader\archives\diagnostics` while plugins, configs, latest report aliases, and the newest support bundle are preserved.
 - The desktop tool exposes `Run Game Check`; it reports `Loader entered process: YES/NO` from process-module, Doorstop, bootstrap, and BepInEx log evidence.
 - The desktop tool exposes `Plugin Compatibility`; plugin inventory JSON contains grouped `compatibilitySummary` evidence.
+- Plugin inventory uses Mono.Cecil metadata inspection to read type-level `BepInPlugin` GUID attributes without reflection-loading plugin dependencies.
 - The desktop tool exposes `Log Diagnostics`; deterministic BepInEx log rules write JSON/text reports under `FoALoader\reports\log-diagnostics`.
 - The desktop tool exposes `Signing Readiness`; it shows unsigned-dev versus signed-release readiness for the desktop tool files and the Doorstop proxy.
 - The installer contract exposes transactional deploy/repair and safe uninstall; release tests prove ownership state, last-transaction evidence, and preservation of user plugin files during uninstall.

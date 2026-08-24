@@ -110,10 +110,135 @@ function Test-IgnoredReference {
     return $Name -match '^(mscorlib|netstandard|System|System\..+|Microsoft\..+|WindowsBase|PresentationCore|PresentationFramework|UnityEngine|UnityEngine\..+|UnityEditor|UnityEditor\..+)$'
 }
 
+function Initialize-MonoCecil {
+    param([string] $Root)
+
+    if ($null -ne [Type]::GetType('Mono.Cecil.AssemblyDefinition, Mono.Cecil', $false)) {
+        return $true
+    }
+
+    $candidatePaths = @(
+        (Join-Path $Root 'BepInEx\core\Mono.Cecil.dll'),
+        (Join-Path $PSScriptRoot '..\..\bin\Mono.Cecil.dll')
+    )
+
+    foreach ($candidatePath in $candidatePaths) {
+        $fullPath = [System.IO.Path]::GetFullPath($candidatePath)
+        if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) {
+            continue
+        }
+
+        try {
+            Add-Type -LiteralPath $fullPath
+            return $true
+        } catch {
+            continue
+        }
+    }
+
+    return $false
+}
+
+function Get-CecilTypeDefinitions {
+    param([object[]] $Types)
+
+    foreach ($type in @($Types)) {
+        $type
+        foreach ($nestedType in @($type.NestedTypes)) {
+            Get-CecilTypeDefinitions -Types @($nestedType)
+        }
+    }
+}
+
+function Read-PluginMetadataWithCecil {
+    param(
+        [System.IO.FileInfo] $File,
+        [hashtable] $AvailableAssemblies,
+        [System.Collections.IDictionary] $Metadata
+    )
+
+    $definition = $null
+    try {
+        $definition = [Mono.Cecil.AssemblyDefinition]::ReadAssembly($File.FullName)
+        $Metadata['managedAssembly'] = $true
+        $Metadata['assemblyName'] = $definition.Name.Name
+        $Metadata['assemblyVersion'] = $definition.Name.Version.ToString()
+        $Metadata['references'] = @($definition.MainModule.AssemblyReferences | ForEach-Object { $_.Name } | Sort-Object -Unique)
+
+        foreach ($reference in @($definition.MainModule.AssemblyReferences)) {
+            if ((Test-IgnoredReference $reference.Name) -or $AvailableAssemblies.ContainsKey($reference.Name)) {
+                continue
+            }
+
+            $Metadata['missingReferences'] += $reference.Name
+        }
+
+        foreach ($type in @(Get-CecilTypeDefinitions -Types @($definition.MainModule.Types))) {
+            foreach ($attribute in @($type.CustomAttributes)) {
+                if ($attribute.AttributeType.FullName -ne 'BepInEx.BepInPlugin') {
+                    continue
+                }
+
+                if ($attribute.ConstructorArguments.Count -ge 1) {
+                    $guid = [string] $attribute.ConstructorArguments[0].Value
+                    if (-not [string]::IsNullOrWhiteSpace($guid)) {
+                        $Metadata['pluginGuids'] += $guid
+                    }
+                }
+            }
+        }
+
+        return $true
+    } catch {
+        $Metadata['metadataError'] = "Could not inspect assembly metadata with Mono.Cecil: $($_.Exception.Message)"
+        return $false
+    } finally {
+        if ($null -ne $definition) {
+            $definition.Dispose()
+        }
+    }
+}
+
+function Read-PluginMetadataWithReflection {
+    param(
+        [System.IO.FileInfo] $File,
+        [hashtable] $AvailableAssemblies,
+        [System.Collections.IDictionary] $Metadata
+    )
+
+    try {
+        $assembly = [System.Reflection.Assembly]::ReflectionOnlyLoadFrom($File.FullName)
+        $Metadata['references'] = @($assembly.GetReferencedAssemblies() | ForEach-Object { $_.Name })
+        foreach ($reference in @($assembly.GetReferencedAssemblies())) {
+            if ((Test-IgnoredReference $reference.Name) -or $AvailableAssemblies.ContainsKey($reference.Name)) {
+                continue
+            }
+
+            $Metadata['missingReferences'] += $reference.Name
+        }
+
+        foreach ($type in @($assembly.GetTypes())) {
+            $pluginAttributes = @([System.Reflection.CustomAttributeData]::GetCustomAttributes($type) |
+                Where-Object { $_.AttributeType.FullName -eq 'BepInEx.BepInPlugin' })
+            foreach ($attribute in $pluginAttributes) {
+                if ($attribute.ConstructorArguments.Count -ge 1) {
+                    $guid = [string] $attribute.ConstructorArguments[0].Value
+                    if (-not [string]::IsNullOrWhiteSpace($guid)) {
+                        $Metadata['pluginGuids'] += $guid
+                    }
+                }
+            }
+        }
+    } catch {
+        $Metadata['metadataError'] = "Could not inspect assembly metadata with reflection fallback: $($_.Exception.Message)"
+    }
+}
+
 function Get-PluginMetadata {
     param(
         [System.IO.FileInfo] $File,
-        [hashtable] $AvailableAssemblies
+        [hashtable] $AvailableAssemblies,
+        [bool] $CecilAvailable
     )
 
     $relativePath = Get-RelativeDeploymentPath $File.FullName
@@ -130,6 +255,7 @@ function Get-PluginMetadata {
         pluginGuids = @()
         references = @()
         missingReferences = @()
+        metadataReader = if ($CecilAvailable) { 'Mono.Cecil' } else { 'ReflectionOnly' }
         metadataError = $null
     }
 
@@ -143,34 +269,10 @@ function Get-PluginMetadata {
         return [pscustomobject] $metadata
     }
 
-    $assembly = $null
-    try {
-        $assembly = [System.Reflection.Assembly]::ReflectionOnlyLoadFrom($File.FullName)
-        $metadata.references = @($assembly.GetReferencedAssemblies() | ForEach-Object { $_.Name })
-        foreach ($reference in @($assembly.GetReferencedAssemblies())) {
-            if ((Test-IgnoredReference $reference.Name) -or $AvailableAssemblies.ContainsKey($reference.Name)) {
-                continue
-            }
-
-            $metadata.missingReferences += $reference.Name
-        }
-
-        try {
-            $pluginAttributes = @([System.Reflection.CustomAttributeData]::GetCustomAttributes($assembly) |
-                Where-Object { $_.AttributeType.FullName -eq 'BepInEx.BepInPlugin' })
-            foreach ($attribute in $pluginAttributes) {
-                if ($attribute.ConstructorArguments.Count -ge 1) {
-                    $guid = [string] $attribute.ConstructorArguments[0].Value
-                    if (-not [string]::IsNullOrWhiteSpace($guid)) {
-                        $metadata.pluginGuids += $guid
-                    }
-                }
-            }
-        } catch {
-            $metadata.metadataError = "Could not inspect BepInPlugin metadata: $($_.Exception.Message)"
-        }
-    } catch {
-        $metadata.metadataError = "Could not inspect assembly references: $($_.Exception.Message)"
+    if ($CecilAvailable) {
+        [void] (Read-PluginMetadataWithCecil -File $File -AvailableAssemblies $AvailableAssemblies -Metadata $metadata)
+    } else {
+        Read-PluginMetadataWithReflection -File $File -AvailableAssemblies $AvailableAssemblies -Metadata $metadata
     }
 
     [pscustomobject] $metadata
@@ -193,12 +295,13 @@ function Convert-PluginsToCsv {
             pluginGuids = (@($_.pluginGuids) -join ';')
             references = (@($_.references) -join ';')
             missingReferences = (@($_.missingReferences) -join ';')
+            metadataReader = $_.metadataReader
             metadataError = $_.metadataError
         }
     })
 
     if ($rows.Count -eq 0) {
-        return @('"path","fileName","sizeBytes","lastWriteTimeUtc","sha256","zoneIdentifierBlocked","managedAssembly","assemblyName","assemblyVersion","pluginGuids","references","missingReferences","metadataError"')
+        return @('"path","fileName","sizeBytes","lastWriteTimeUtc","sha256","zoneIdentifierBlocked","managedAssembly","assemblyName","assemblyVersion","pluginGuids","references","missingReferences","metadataReader","metadataError"')
     }
 
     @($rows | ConvertTo-Csv -NoTypeInformation)
@@ -345,11 +448,12 @@ if (-not (Test-Path -LiteralPath $pluginRoot -PathType Container)) {
     $findings.Add((New-Finding 'PLG-001' 'plugin-inventory' 'Warning' 'BepInEx plugin directory does not exist.' 'BepInEx/plugins'))
 } else {
     $availableAssemblies = Get-AvailableAssemblyMap $root
+    $cecilAvailable = Initialize-MonoCecil -Root $root
     $pluginFiles = @(Get-ChildItem -LiteralPath $pluginRoot -Recurse -File -Filter '*.dll' -ErrorAction SilentlyContinue |
         Sort-Object FullName)
 
     foreach ($file in $pluginFiles) {
-        $plugin = Get-PluginMetadata -File $file -AvailableAssemblies $availableAssemblies
+        $plugin = Get-PluginMetadata -File $file -AvailableAssemblies $availableAssemblies -CecilAvailable $cecilAvailable
         $plugins += $plugin
 
         if ($plugin.zoneIdentifierBlocked) {
