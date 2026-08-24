@@ -281,6 +281,21 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         if ($manifest.components.reportQuarantineRoot -ne 'FoALoader\reports\quarantine') {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest reportQuarantineRoot is '$($manifest.components.reportQuarantineRoot)', expected FoALoader\reports\quarantine." 'FoALoader.manifest.json'))
         }
+        if ($manifest.components.runGameLoaderCheck -ne $true) {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest runGameLoaderCheck=true.' 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.cleanDiagnosticState -ne 'CleanDiagnostics') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest cleanDiagnosticState is '$($manifest.components.cleanDiagnosticState)', expected CleanDiagnostics." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.diagnosticArchiveRoot -ne 'FoALoader\archives\diagnostics') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest diagnosticArchiveRoot is '$($manifest.components.diagnosticArchiveRoot)', expected FoALoader\archives\diagnostics." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.pluginCompatibilitySummary -ne $true) {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest pluginCompatibilitySummary=true.' 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.signingReadinessTab -ne $true) {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest signingReadinessTab=true.' 'FoALoader.manifest.json'))
+        }
         if ($manifest.components.toolScriptRoot -ne 'FoALoader\scripts') {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest toolScriptRoot is '$($manifest.components.toolScriptRoot)', expected FoALoader\scripts." 'FoALoader.manifest.json'))
         }

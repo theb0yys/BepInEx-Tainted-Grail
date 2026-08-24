@@ -4,6 +4,8 @@ using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -291,7 +293,7 @@ internal static class CrashLogger
 
 internal sealed class MainForm : Form
 {
-    private const int ActionButtonCount = 12;
+    private const int ActionButtonCount = 15;
     private const int ToolbarButtonHorizontalPadding = 96;
     private static readonly string ToolScriptRootRelativePath = Path.Combine("FoALoader", "scripts");
 
@@ -304,7 +306,10 @@ internal sealed class MainForm : Form
     private readonly RichTextBox _output = new();
     private readonly RichTextBox _diagnosticsSummary = new();
     private readonly RichTextBox _pluginInventory = new();
+    private readonly RichTextBox _pluginCompatibility = new();
     private readonly RichTextBox _packageHealth = new();
+    private readonly RichTextBox _signingReadiness = new();
+    private readonly RichTextBox _loaderCheck = new();
     private readonly Dictionary<string, HealthDashboardCard> _healthCards = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<FantasyButton> _actionButtons = new();
     private readonly UiAssets _assets;
@@ -423,6 +428,7 @@ internal sealed class MainForm : Form
         var actionLabels = new[]
         {
             "Full Diagnostics",
+            "Run Game Check",
             "Validate",
             "Repair",
             "Deploy",
@@ -430,7 +436,9 @@ internal sealed class MainForm : Form
             "Verify Package",
             "Plugin Inventory",
             "Support Bundle",
+            "Clean Diagnostics",
             "Organize Logs",
+            "Signing Status",
             "Open Reports",
             "Open Bundles",
             "Open Logs"
@@ -626,17 +634,20 @@ internal sealed class MainForm : Form
         var validateButton = ActionButton("Full Diagnostics", RunFullDiagnosticsAsync);
         _initialFocus = validateButton;
         actionGrid.Controls.Add(validateButton, 0, 0);
-        actionGrid.Controls.Add(ActionButton("Validate", () => RunInstallerModeAsync("Check")), 0, 1);
-        actionGrid.Controls.Add(ActionButton("Repair", () => RunInstallerModeAsync("Repair")), 0, 2);
-        actionGrid.Controls.Add(ActionButton("Deploy", () => RunInstallerModeAsync("Deploy")), 0, 3);
-        actionGrid.Controls.Add(ActionButton("Unblock", () => RunInstallerModeAsync("Unblock")), 0, 4);
-        actionGrid.Controls.Add(ActionButton("Verify Package", RunPackageVerifyAsync), 0, 5);
-        actionGrid.Controls.Add(ActionButton("Plugin Inventory", RunPluginInventoryAsync), 0, 6);
-        actionGrid.Controls.Add(ActionButton("Support Bundle", RunSupportBundleAsync), 0, 7);
-        actionGrid.Controls.Add(ActionButton("Organize Logs", () => RunInstallerModeAsync("OrganizeLogs")), 0, 8);
-        actionGrid.Controls.Add(ActionButton("Open Reports", OpenReportFolder), 0, 9);
-        actionGrid.Controls.Add(ActionButton("Open Bundles", OpenSupportBundleFolder), 0, 10);
-        actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 11);
+        actionGrid.Controls.Add(ActionButton("Run Game Check", RunGameWithLoaderCheckAsync), 0, 1);
+        actionGrid.Controls.Add(ActionButton("Validate", () => RunInstallerModeAsync("Check")), 0, 2);
+        actionGrid.Controls.Add(ActionButton("Repair", () => RunInstallerModeAsync("Repair")), 0, 3);
+        actionGrid.Controls.Add(ActionButton("Deploy", () => RunInstallerModeAsync("Deploy")), 0, 4);
+        actionGrid.Controls.Add(ActionButton("Unblock", () => RunInstallerModeAsync("Unblock")), 0, 5);
+        actionGrid.Controls.Add(ActionButton("Verify Package", RunPackageVerifyAsync), 0, 6);
+        actionGrid.Controls.Add(ActionButton("Plugin Inventory", RunPluginInventoryAsync), 0, 7);
+        actionGrid.Controls.Add(ActionButton("Support Bundle", RunSupportBundleAsync), 0, 8);
+        actionGrid.Controls.Add(ActionButton("Clean Diagnostics", () => RunInstallerModeAsync("CleanDiagnostics")), 0, 9);
+        actionGrid.Controls.Add(ActionButton("Organize Logs", () => RunInstallerModeAsync("OrganizeLogs")), 0, 10);
+        actionGrid.Controls.Add(ActionButton("Signing Status", RunSigningReadinessAsync), 0, 11);
+        actionGrid.Controls.Add(ActionButton("Open Reports", OpenReportFolder), 0, 12);
+        actionGrid.Controls.Add(ActionButton("Open Bundles", OpenSupportBundleFolder), 0, 13);
+        actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 14);
 
         var status = new FantasyPanel(_assets.Panel)
         {
@@ -804,7 +815,10 @@ internal sealed class MainForm : Form
         AddReportPage("Command Output", _output);
         AddReportPage("Diagnostics Summary", _diagnosticsSummary);
         AddReportPage("Plugin Inventory", _pluginInventory);
+        AddReportPage("Plugin Compatibility", _pluginCompatibility);
         AddReportPage("Package Health", _packageHealth);
+        AddReportPage("Signing Readiness", _signingReadiness);
+        AddReportPage("Loader Check", _loaderCheck);
         viewerGrid.Controls.Add(_reportTabs, 0, 1);
 
         return outputPanel;
@@ -1058,6 +1072,393 @@ internal sealed class MainForm : Form
         });
     }
 
+    private Task RunSigningReadinessAsync()
+    {
+        var packageRoot = _packageRoot.Text.Trim();
+        var script = ResolveToolScript(packageRoot, "Test-FoALoaderSigningReadiness.ps1");
+
+        return RunToolAsync("Signing Status", "powershell.exe", new[]
+        {
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            script,
+            "-PackageRoot",
+            packageRoot,
+            "-ExpectedState",
+            "UnsignedDev",
+            "-AsJson",
+            "-NoThrow"
+        });
+    }
+
+    private async Task RunGameWithLoaderCheckAsync()
+    {
+        SetBusy(true);
+        _state.Text = "Run Game Check running";
+        _state.ForeColor = Theme.Gold;
+        _summary.Text = "Launching FoA and checking loader bootstrap evidence...";
+        _findings.Items.Clear();
+        _output.Clear();
+
+        try
+        {
+            var result = await Task.Run(() => RunLoaderCheck(_deploymentRoot.Text.Trim())).ConfigureAwait(true);
+            SetResult(result.Status, result.HealthState, result.Summary, result.Findings, result.Output);
+            _loaderCheck.Text = result.Output;
+            RefreshReportViewer();
+            SelectReportPage("Loader Check");
+        }
+        catch (Exception ex)
+        {
+            SetResult("FAIL", "LOADER_CHECK_ERROR", ex.Message, Array.Empty<Finding>(), ex.ToString());
+            _loaderCheck.Text = ex.ToString();
+            SelectReportPage("Loader Check");
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private static LoaderCheckResult RunLoaderCheck(string root)
+    {
+        var findings = new List<Finding>();
+        var actions = new List<string>();
+        var startedAtUtc = DateTime.UtcNow;
+        var fullRoot = Path.GetFullPath(root);
+
+        if (!Directory.Exists(fullRoot))
+        {
+            var finding = new Finding("Error", "FOA-001", "loader-check", fullRoot, "Deployment root does not exist.");
+            return new LoaderCheckResult(
+                "FAIL",
+                "DEPLOYMENT_INVALID",
+                "Loader entered process: NO",
+                new[] { finding },
+                $"FoA Mono Loader run-game check{Environment.NewLine}Deployment root does not exist: {fullRoot}{Environment.NewLine}");
+        }
+
+        var exePath = FindFoAExecutable(fullRoot);
+        if (exePath is null)
+        {
+            findings.Add(new Finding("Error", "FOA-001", "loader-check", fullRoot, "Could not find Fall of Avalon.exe in the deployment root."));
+            return BuildLoaderCheckResult(fullRoot, null, startedAtUtc, false, false, false, null, null, null, actions, findings);
+        }
+
+        var localProxyPath = Path.Combine(fullRoot, "winhttp.dll");
+        var localProxyPresent = File.Exists(localProxyPath);
+        if (!localProxyPresent)
+            findings.Add(new Finding("Error", "NAT-001", "native-proxy", "winhttp.dll", "Local Doorstop proxy DLL is missing."));
+
+        var existingProcess = FindRunningGameProcess(exePath);
+        Process? launchedProcess = null;
+        if (existingProcess is not null)
+        {
+            actions.Add($"FoA was already running: pid={existingProcess.Id}");
+        }
+        else
+        {
+            try
+            {
+                launchedProcess = Process.Start(new ProcessStartInfo
+                {
+                    FileName = exePath,
+                    WorkingDirectory = fullRoot,
+                    UseShellExecute = true
+                });
+                actions.Add($"Launched {Path.GetFileName(exePath)}.");
+            }
+            catch (Exception ex)
+            {
+                findings.Add(new Finding("Error", "FOA-002", "game-launch", GetRelativeDisplayPath(fullRoot, exePath), $"Could not launch FoA: {ex.Message}"));
+            }
+        }
+
+        Thread.Sleep(TimeSpan.FromSeconds(12));
+
+        var process = existingProcess ?? launchedProcess ?? FindRunningGameProcess(exePath);
+        var runningAfterWait = false;
+        if (process is not null)
+        {
+            try
+            {
+                process.Refresh();
+                runningAfterWait = !process.HasExited;
+            }
+            catch
+            {
+                runningAfterWait = false;
+            }
+        }
+
+        var moduleEvidence = TryFindLoadedWinHttpModule(fullRoot, exePath, process, findings);
+        var doorstopEvidence = ReadLogEvidence(
+            fullRoot,
+            "Doorstop",
+            "doorstop",
+            "doorstop_*.log",
+            startedAtUtc,
+            "Doorstop started",
+            "Proxy loaded",
+            "Invoking method",
+            "Done");
+        var bootstrapEvidence = ReadSingleLogEvidence(
+            fullRoot,
+            "Bootstrap",
+            Path.Combine("FoALoader", "logs", "bootstrap", "FoALoader.bootstrap.log"),
+            "FoALoader.bootstrap.log",
+            startedAtUtc,
+            "FOA-BOOT-001",
+            "FOA-BOOT-100",
+            "FOA-BOOT-199");
+        var bepinexEvidence = ReadSingleLogEvidence(
+            fullRoot,
+            "BepInEx",
+            Path.Combine("BepInEx", "LogOutput.log"),
+            null,
+            startedAtUtc,
+            "BepInEx",
+            "Chainloader",
+            "plugins to load");
+
+        if (runningAfterWait && moduleEvidence.ModulePath is null && !moduleEvidence.AccessFailed)
+            findings.Add(new Finding("Warning", "NAT-002", "process-module", GetRelativeDisplayPath(fullRoot, exePath), "FoA is running, but winhttp.dll was not visible in the loaded module list."));
+        if (!doorstopEvidence.Current)
+            findings.Add(new Finding("Warning", "NAT-003", "doorstop-log", doorstopEvidence.Path ?? "doorstop_*.log", "No current Doorstop log was observed for this launch window."));
+        if (!bootstrapEvidence.Current)
+            findings.Add(new Finding("Warning", "MON-002", "bootstrap-log", bootstrapEvidence.Path ?? "FoALoader.bootstrap.log", "No current FoA bootstrap log was observed for this launch window."));
+        if (!bepinexEvidence.Current)
+            findings.Add(new Finding("Warning", "BEP-003", "bepinex-log", bepinexEvidence.Path ?? "BepInEx/LogOutput.log", "No current BepInEx chainloader log was observed for this launch window."));
+
+        return BuildLoaderCheckResult(
+            fullRoot,
+            exePath,
+            startedAtUtc,
+            runningAfterWait,
+            localProxyPresent,
+            moduleEvidence.LocalProxyLoaded,
+            doorstopEvidence,
+            bootstrapEvidence,
+            bepinexEvidence,
+            actions,
+            findings);
+    }
+
+    private static LoaderCheckResult BuildLoaderCheckResult(
+        string root,
+        string? exePath,
+        DateTime startedAtUtc,
+        bool runningAfterWait,
+        bool localProxyPresent,
+        bool localProxyLoaded,
+        LogEvidence? doorstopEvidence,
+        LogEvidence? bootstrapEvidence,
+        LogEvidence? bepinexEvidence,
+        IReadOnlyList<string> actions,
+        IReadOnlyList<Finding> findings)
+    {
+        var loaderEntered = localProxyLoaded ||
+                            (doorstopEvidence?.Matched == true && doorstopEvidence.Current) ||
+                            (bootstrapEvidence?.Matched == true && bootstrapEvidence.Current);
+        var hasErrors = findings.Any(finding => string.Equals(finding.Severity, "Error", StringComparison.OrdinalIgnoreCase));
+        var status = hasErrors || !loaderEntered ? "FAIL" : findings.Any(finding => string.Equals(finding.Severity, "Warning", StringComparison.OrdinalIgnoreCase)) ? "WARN" : "PASS";
+        var healthState = loaderEntered ? "LOADER_ENTERED_PROCESS" : "LOADER_NOT_CONFIRMED";
+        var summary = $"Loader entered process: {(loaderEntered ? "YES" : "NO")}";
+
+        var builder = new StringBuilder();
+        builder.AppendLine("FoA Mono Loader Run Game With Loader Check");
+        builder.AppendLine();
+        builder.AppendLine($"Status: {status}");
+        builder.AppendLine(summary);
+        builder.AppendLine($"Checked UTC: {DateTime.UtcNow:o}");
+        builder.AppendLine($"Launch started UTC: {startedAtUtc:o}");
+        builder.AppendLine($"Deployment root: {root}");
+        builder.AppendLine($"Executable: {FormatReportValue(exePath)}");
+        builder.AppendLine($"Game running after wait: {(runningAfterWait ? "YES" : "NO")}");
+        builder.AppendLine($"Local winhttp.dll present: {(localProxyPresent ? "YES" : "NO")}");
+        builder.AppendLine($"Local winhttp.dll loaded in process: {(localProxyLoaded ? "YES" : "NO")}");
+        AppendLogEvidence(builder, "Doorstop log", doorstopEvidence);
+        AppendLogEvidence(builder, "Bootstrap log", bootstrapEvidence);
+        AppendLogEvidence(builder, "BepInEx log", bepinexEvidence);
+
+        if (actions.Count > 0)
+        {
+            builder.AppendLine();
+            builder.AppendLine("Actions:");
+            foreach (var action in actions)
+                builder.AppendLine($"- {action}");
+        }
+
+        if (findings.Count > 0)
+        {
+            builder.AppendLine();
+            builder.AppendLine("Findings:");
+            foreach (var finding in findings)
+                builder.AppendLine($"- [{finding.Severity}] {finding.Code} {finding.Stage} {finding.Path} - {finding.Message}");
+        }
+
+        return new LoaderCheckResult(status, healthState, summary, findings, builder.ToString());
+    }
+
+    private static void AppendLogEvidence(StringBuilder builder, string label, LogEvidence? evidence)
+    {
+        builder.AppendLine();
+        builder.AppendLine($"{label}:");
+        if (evidence is null || evidence.Path is null)
+        {
+            builder.AppendLine("- Path: not found");
+            builder.AppendLine("- Current launch evidence: NO");
+            return;
+        }
+
+        builder.AppendLine($"- Path: {evidence.Path}");
+        builder.AppendLine($"- Last write UTC: {evidence.LastWriteUtc:o}");
+        builder.AppendLine($"- Current launch evidence: {(evidence.Current ? "YES" : "NO")}");
+        builder.AppendLine($"- Expected marker found: {(evidence.Matched ? "YES" : "NO")}");
+    }
+
+    private static string? FindFoAExecutable(string root)
+    {
+        var preferred = Path.Combine(root, "Fall of Avalon.exe");
+        if (File.Exists(preferred))
+            return preferred;
+
+        return Directory.GetFiles(root, "*.exe", SearchOption.TopDirectoryOnly)
+            .Where(path =>
+            {
+                var name = Path.GetFileName(path);
+                return name.Contains("Avalon", StringComparison.OrdinalIgnoreCase) &&
+                       !name.Equals("FoALoader.Tools.exe", StringComparison.OrdinalIgnoreCase) &&
+                       !name.Equals("BepInEx.Patcher.exe", StringComparison.OrdinalIgnoreCase);
+            })
+            .OrderBy(path => path.Length)
+            .FirstOrDefault();
+    }
+
+    private static Process? FindRunningGameProcess(string exePath)
+    {
+        var processName = Path.GetFileNameWithoutExtension(exePath);
+        foreach (var process in Process.GetProcessesByName(processName))
+        {
+            var path = TryGetMainModulePath(process);
+            if (path is null || PathsEqual(path, exePath))
+                return process;
+        }
+
+        return null;
+    }
+
+    private static ModuleEvidence TryFindLoadedWinHttpModule(string root, string exePath, Process? process, List<Finding> findings)
+    {
+        var candidates = new List<Process>();
+        if (process is not null)
+            candidates.Add(process);
+        candidates.AddRange(Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exePath)).Where(candidate => process is null || candidate.Id != process.Id));
+
+        var localProxyPath = Path.Combine(root, "winhttp.dll");
+        var accessFailed = false;
+        foreach (var candidate in candidates)
+        {
+            try
+            {
+                candidate.Refresh();
+                if (candidate.HasExited)
+                    continue;
+
+                foreach (ProcessModule module in candidate.Modules)
+                {
+                    if (!string.Equals(module.ModuleName, "winhttp.dll", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var modulePath = module.FileName;
+                    return new ModuleEvidence(modulePath, PathsEqual(modulePath, localProxyPath), accessFailed);
+                }
+            }
+            catch (Exception ex)
+            {
+                accessFailed = true;
+                findings.Add(new Finding("Warning", "NAT-004", "process-module", GetRelativeDisplayPath(root, exePath), $"Could not inspect process modules: {ex.Message}"));
+            }
+        }
+
+        return new ModuleEvidence(null, false, accessFailed);
+    }
+
+    private static string? TryGetMainModulePath(Process process)
+    {
+        try
+        {
+            return process.MainModule?.FileName;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static LogEvidence ReadLogEvidence(string root, string label, string organizedCategory, string filter, DateTime startedAtUtc, params string[] markers)
+    {
+        var candidates = new List<FileInfo>();
+        var organizedRoot = Path.Combine(root, "FoALoader", "logs", organizedCategory);
+        if (Directory.Exists(organizedRoot))
+            candidates.AddRange(Directory.GetFiles(organizedRoot, filter, SearchOption.TopDirectoryOnly).Select(path => new FileInfo(path)));
+        candidates.AddRange(Directory.GetFiles(root, filter, SearchOption.TopDirectoryOnly).Select(path => new FileInfo(path)));
+
+        var latest = candidates
+            .Where(file => file.Exists)
+            .OrderByDescending(file => file.LastWriteTimeUtc)
+            .FirstOrDefault();
+        return latest is null
+            ? new LogEvidence(label, null, DateTime.MinValue, false, false)
+            : ReadLogEvidence(latest, startedAtUtc, markers);
+    }
+
+    private static LogEvidence ReadSingleLogEvidence(string root, string label, string primaryRelativePath, string? legacyFileName, DateTime startedAtUtc, params string[] markers)
+    {
+        var candidates = new List<FileInfo>();
+        var primary = Path.Combine(root, primaryRelativePath);
+        if (File.Exists(primary))
+            candidates.Add(new FileInfo(primary));
+        if (!string.IsNullOrWhiteSpace(legacyFileName))
+        {
+            var legacy = Path.Combine(root, legacyFileName);
+            if (File.Exists(legacy))
+                candidates.Add(new FileInfo(legacy));
+        }
+
+        var latest = candidates.OrderByDescending(file => file.LastWriteTimeUtc).FirstOrDefault();
+        return latest is null
+            ? new LogEvidence(label, null, DateTime.MinValue, false, false)
+            : ReadLogEvidence(latest, startedAtUtc, markers);
+    }
+
+    private static LogEvidence ReadLogEvidence(FileInfo file, DateTime startedAtUtc, params string[] markers)
+    {
+        var tail = ReadFileTail(file.FullName, 96 * 1024);
+        var matched = markers.Any(marker => tail.Contains(marker, StringComparison.OrdinalIgnoreCase));
+        var current = file.LastWriteTimeUtc >= startedAtUtc.AddSeconds(-5);
+        return new LogEvidence(file.Name, file.FullName, file.LastWriteTimeUtc, current, matched);
+    }
+
+    private static string ReadFileTail(string path, int maxBytes)
+    {
+        try
+        {
+            using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var length = stream.Length;
+            var offset = Math.Max(0, length - maxBytes);
+            stream.Seek(offset, SeekOrigin.Begin);
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return reader.ReadToEnd();
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
     private string ResolveToolScript(string packageRoot, string scriptName)
     {
         var candidates = new List<string>();
@@ -1228,7 +1629,10 @@ internal sealed class MainForm : Form
             var message = $"Deployment folder not found: {root}";
             _diagnosticsSummary.Text = message;
             _pluginInventory.Text = message;
+            _pluginCompatibility.Text = message;
             _packageHealth.Text = message;
+            _signingReadiness.Text = BuildSigningReadinessReport(_packageRoot.Text.Trim(), root);
+            _loaderCheck.Text = "No loader check has run in this session.";
             UpdateHealthDashboard(root, parsed);
             return;
         }
@@ -1237,7 +1641,11 @@ internal sealed class MainForm : Form
             Path.Combine(root, "FoALoader", "reports", "diagnostics", "FoALoaderDiagnostics_latest.txt"),
             "No latest diagnostics summary found. Run Full Diagnostics first.");
         _pluginInventory.Text = BuildPluginInventoryReport(root);
+        _pluginCompatibility.Text = BuildPluginCompatibilityReport(root);
         _packageHealth.Text = BuildPackageHealthReport(root);
+        _signingReadiness.Text = BuildSigningReadinessReport(_packageRoot.Text.Trim(), root);
+        if (string.IsNullOrWhiteSpace(_loaderCheck.Text))
+            _loaderCheck.Text = "No loader check has run in this session.";
         UpdateHealthDashboard(root, parsed);
     }
 
@@ -1563,6 +1971,174 @@ internal sealed class MainForm : Form
         return builder.ToString();
     }
 
+    private static string BuildPluginCompatibilityReport(string root)
+    {
+        var reportPath = Path.Combine(root, "FoALoader", "reports", "plugin-inventory", "FoALoaderPluginInventory_latest.json");
+        var report = ReadJsonObject(reportPath);
+        if (report is null)
+            return "No latest plugin inventory report found. Run Plugin Inventory or Full Diagnostics first.";
+
+        var plugins = report["plugins"] as JsonArray ?? new JsonArray();
+        var pluginObjects = plugins.OfType<JsonObject>().ToArray();
+        var duplicateGuidMap = pluginObjects
+            .SelectMany(plugin => ReadJsonStringArray(plugin, "pluginGuids").Select(guid => new { Guid = guid, Plugin = plugin }))
+            .GroupBy(item => item.Guid, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .ToDictionary(group => group.Key, group => group.Select(item => ReadJsonString(item.Plugin, "path")).ToArray(), StringComparer.OrdinalIgnoreCase);
+
+        var missingDependency = pluginObjects
+            .Where(plugin => ReadJsonStringArray(plugin, "missingReferences").Count > 0)
+            .ToArray();
+        var blockedFiles = pluginObjects
+            .Where(plugin => ReadJsonBoolean(plugin, "zoneIdentifierBlocked"))
+            .ToArray();
+        var metadataFailures = pluginObjects
+            .Where(plugin => !string.IsNullOrWhiteSpace(ReadJsonRawString(plugin, "metadataError")) || !ReadJsonBoolean(plugin, "managedAssembly"))
+            .ToArray();
+        var duplicatePluginIds = pluginObjects
+            .Where(plugin => ReadJsonStringArray(plugin, "pluginGuids").Any(guid => duplicateGuidMap.ContainsKey(guid)))
+            .ToArray();
+
+        var riskyPlugins = pluginObjects
+            .Select(plugin => BuildPluginRisk(plugin, duplicateGuidMap))
+            .Where(risk => risk.Score > 0)
+            .OrderByDescending(risk => risk.Score)
+            .ThenBy(risk => risk.Path, StringComparer.OrdinalIgnoreCase)
+            .Take(10)
+            .ToArray();
+
+        var builder = new StringBuilder();
+        builder.AppendLine("FoA Mono Loader Plugin Compatibility Summary");
+        builder.AppendLine();
+        builder.AppendLine($"Status: {ReadJsonString(report, "status")}");
+        builder.AppendLine($"State: {ReadJsonString(report, "pluginState")}");
+        builder.AppendLine($"Checked UTC: {ReadJsonString(report, "checkedAtUtc")}");
+        builder.AppendLine($"Plugin count: {ReadJsonString(report, "pluginCount")}");
+        builder.AppendLine($"Report: {reportPath}");
+        builder.AppendLine();
+        builder.AppendLine("Grouped warnings:");
+        AppendCompatibilityGroup(builder, "Missing dependency", missingDependency, plugin => ReadJsonArray(plugin, "missingReferences"));
+        AppendCompatibilityGroup(builder, "Duplicate plugin ID", duplicatePluginIds, plugin =>
+        {
+            var duplicateIds = ReadJsonStringArray(plugin, "pluginGuids")
+                .Where(guid => duplicateGuidMap.ContainsKey(guid))
+                .ToArray();
+            return duplicateIds.Length == 0 ? "None" : string.Join(", ", duplicateIds);
+        });
+        AppendCompatibilityGroup(builder, "Blocked file", blockedFiles, _ => "Zone.Identifier present");
+        AppendCompatibilityGroup(builder, "Metadata read failure", metadataFailures, plugin => ReadJsonRawString(plugin, "metadataError") ?? "Not a managed plugin assembly");
+
+        builder.AppendLine();
+        builder.AppendLine("Top 10 risky plugins:");
+        if (riskyPlugins.Length == 0)
+        {
+            builder.AppendLine("- None");
+        }
+        else
+        {
+            foreach (var risk in riskyPlugins)
+                builder.AppendLine($"- score={risk.Score} {risk.Path} :: {string.Join("; ", risk.Reasons)}");
+        }
+
+        return builder.ToString();
+    }
+
+    private static PluginRisk BuildPluginRisk(JsonObject plugin, IReadOnlyDictionary<string, string[]> duplicateGuidMap)
+    {
+        var reasons = new List<string>();
+        var score = 0;
+        var missingReferences = ReadJsonStringArray(plugin, "missingReferences");
+        if (missingReferences.Count > 0)
+        {
+            score += 100 + (missingReferences.Count * 5);
+            reasons.Add($"missing dependencies: {string.Join(", ", missingReferences)}");
+        }
+
+        var duplicateIds = ReadJsonStringArray(plugin, "pluginGuids")
+            .Where(guid => duplicateGuidMap.ContainsKey(guid))
+            .ToArray();
+        if (duplicateIds.Length > 0)
+        {
+            score += 80 + (duplicateIds.Length * 5);
+            reasons.Add($"duplicate plugin IDs: {string.Join(", ", duplicateIds)}");
+        }
+
+        if (ReadJsonBoolean(plugin, "zoneIdentifierBlocked"))
+        {
+            score += 60;
+            reasons.Add("blocked file: Zone.Identifier present");
+        }
+
+        var metadataError = ReadJsonRawString(plugin, "metadataError");
+        if (!string.IsNullOrWhiteSpace(metadataError) || !ReadJsonBoolean(plugin, "managedAssembly"))
+        {
+            score += 40;
+            reasons.Add(string.IsNullOrWhiteSpace(metadataError) ? "metadata read failure" : $"metadata read failure: {metadataError}");
+        }
+
+        return new PluginRisk(ReadJsonString(plugin, "path"), score, reasons);
+    }
+
+    private static void AppendCompatibilityGroup(StringBuilder builder, string title, IReadOnlyList<JsonObject> plugins, Func<JsonObject, string> detail)
+    {
+        builder.AppendLine($"- {title}: {plugins.Count}");
+        foreach (var plugin in plugins.Take(10))
+            builder.AppendLine($"  - {ReadJsonString(plugin, "path")} :: {detail(plugin)}");
+        if (plugins.Count > 10)
+            builder.AppendLine($"  - ... {plugins.Count - 10} more");
+    }
+
+    private static string BuildSigningReadinessReport(string packageRoot, string deploymentRoot)
+    {
+        var root = Directory.Exists(packageRoot) ? packageRoot : deploymentRoot;
+        var manifest = ReadJsonObject(Path.Combine(root, "FoALoader.manifest.json"));
+        var contract = ReadJsonObject(Path.Combine(root, "FoALoader.vortex.contract.json"));
+        var components = manifest?["components"] as JsonObject;
+        var signing = contract?["signing"] as JsonObject;
+
+        var builder = new StringBuilder();
+        builder.AppendLine("FoA Mono Loader Signed-Release Readiness");
+        builder.AppendLine();
+        builder.AppendLine($"Checked UTC: {DateTime.UtcNow:o}");
+        builder.AppendLine($"Package root: {root}");
+        builder.AppendLine($"Current status: {ReadJsonRawString(components ?? new JsonObject(), "desktopToolSigningState") ?? "unsigned-dev-build"}");
+        builder.AppendLine($"Future status: {ReadJsonRawString(signing ?? new JsonObject(), "publicReleaseExpectedState") ?? "SignedRelease"}");
+        builder.AppendLine($"Readiness script: {ReadJsonRawString(signing ?? new JsonObject(), "readinessScript") ?? "FoALoader/scripts/Test-FoALoaderSigningReadiness.ps1"}");
+        builder.AppendLine();
+        builder.AppendLine("Files requiring signing/reputation evidence:");
+        foreach (var relativePath in new[] { "FoALoader.Tools.exe", "FoALoader.Tools.dll", "winhttp.dll" })
+            AppendSigningFile(builder, root, relativePath);
+
+        builder.AppendLine();
+        builder.AppendLine("Public release gate:");
+        builder.AppendLine("- Sign FoALoader.Tools.exe and FoALoader.Tools.dll with Authenticode.");
+        builder.AppendLine("- Timestamp the signatures with the certificate authority timestamp service.");
+        builder.AppendLine("- Keep winhttp.dll provenance documented as UnityDoorstop/BepInEx native proxy.");
+        builder.AppendLine("- Re-run Test-FoALoaderSigningReadiness.ps1 with ExpectedState SignedRelease before upload.");
+
+        return builder.ToString();
+    }
+
+    private static void AppendSigningFile(StringBuilder builder, string root, string relativePath)
+    {
+        var path = Path.Combine(root, relativePath);
+        builder.AppendLine($"- {relativePath}");
+        if (!File.Exists(path))
+        {
+            builder.AppendLine("  Status: MISSING");
+            builder.AppendLine("  Timestamp: MISSING");
+            return;
+        }
+
+        var signatureStatus = GetSignedFileStatus(path);
+        builder.AppendLine($"  Status: {signatureStatus}");
+        builder.AppendLine($"  SHA256: {GetSha256(path)}");
+        builder.AppendLine($"  Last write UTC: {File.GetLastWriteTimeUtc(path):o}");
+        builder.AppendLine(signatureStatus.Equals("Signed", StringComparison.OrdinalIgnoreCase)
+            ? "  Timestamp: verify with Test-FoALoaderSigningReadiness.ps1 SignedRelease"
+            : "  Timestamp: MISSING (unsigned dev)");
+    }
+
     private string BuildPackageHealthReport(string root)
     {
         var builder = new StringBuilder();
@@ -1676,9 +2252,60 @@ internal sealed class MainForm : Form
             : "None";
     }
 
+    private static IReadOnlyList<string> ReadJsonStringArray(JsonObject obj, string name)
+    {
+        return obj[name] is JsonArray array
+            ? array.Select(FormatReportValue).Where(value => !string.IsNullOrWhiteSpace(value) && value != "null").ToArray()
+            : Array.Empty<string>();
+    }
+
+    private static bool ReadJsonBoolean(JsonObject obj, string name)
+    {
+        if (obj[name] is JsonValue value)
+        {
+            if (value.TryGetValue<bool>(out var boolValue))
+                return boolValue;
+            if (value.TryGetValue<string>(out var stringValue) && bool.TryParse(stringValue, out var parsed))
+                return parsed;
+        }
+
+        return false;
+    }
+
     private static string FormatReportValue(object? value)
     {
         return JsonReportValue.Format(value);
+    }
+
+    private static string GetSignedFileStatus(string path)
+    {
+        try
+        {
+            using var certificate = X509Certificate.CreateFromSignedFile(path);
+            return certificate is null ? "NotSigned" : "Signed";
+        }
+        catch (CryptographicException)
+        {
+            return "NotSigned";
+        }
+        catch (Exception ex)
+        {
+            return $"Unknown ({ex.Message})";
+        }
+    }
+
+    private static string GetSha256(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            var hash = SHA256.HashData(stream);
+            return "sha256:" + Convert.ToHexString(hash).ToLowerInvariant();
+        }
+        catch (Exception ex)
+        {
+            return $"unavailable: {ex.Message}";
+        }
     }
 
     private void ResizeFindingsColumns()
@@ -1703,6 +2330,23 @@ internal sealed class MainForm : Form
     private static string Quote(string value)
     {
         return "\"" + value.Replace("\"", "\\\"") + "\"";
+    }
+
+    private static bool PathsEqual(string left, string right)
+    {
+        return string.Equals(Path.GetFullPath(left).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), Path.GetFullPath(right).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string GetRelativeDisplayPath(string root, string path)
+    {
+        try
+        {
+            return Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
+        }
+        catch
+        {
+            return path;
+        }
     }
 }
 
@@ -2018,6 +2662,14 @@ internal sealed record LayoutMetrics(
     int CommandRailWidth);
 
 internal sealed record Finding(string Severity, string Code, string Stage, string Path, string Message);
+
+internal sealed record PluginRisk(string Path, int Score, IReadOnlyList<string> Reasons);
+
+internal sealed record LoaderCheckResult(string Status, string HealthState, string Summary, IReadOnlyList<Finding> Findings, string Output);
+
+internal sealed record ModuleEvidence(string? ModulePath, bool LocalProxyLoaded, bool AccessFailed);
+
+internal sealed record LogEvidence(string Label, string? Path, DateTime LastWriteUtc, bool Current, bool Matched);
 
 internal sealed record ToolJson(
     string? Status,

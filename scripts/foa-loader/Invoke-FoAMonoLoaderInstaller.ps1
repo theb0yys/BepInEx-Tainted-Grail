@@ -5,7 +5,7 @@ param(
 
     [string] $PackageRoot,
 
-    [ValidateSet('Check', 'Repair', 'Deploy', 'Unblock', 'OrganizeLogs', 'Uninstall')]
+    [ValidateSet('Check', 'Repair', 'Deploy', 'Unblock', 'OrganizeLogs', 'CleanDiagnostics', 'Uninstall')]
     [string] $Mode = 'Check',
 
     [string] $HealthScriptPath,
@@ -20,6 +20,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $FoALogRootRelativePath = 'FoALoader\logs'
+$FoADiagnosticArchiveRootRelativePath = 'FoALoader\archives\diagnostics'
 $InstallerLogRelativePath = 'FoALoader\logs\installer\FoALoader.installer.log'
 $FoAStateRootRelativePath = 'FoALoader\state'
 $ToolScriptRootRelativePath = 'FoALoader\scripts'
@@ -289,6 +290,158 @@ function Move-FoALoaderLogs {
                 copied = $false
             })
         }
+    }
+
+    $actions.ToArray()
+}
+
+function New-DiagnosticArchiveRoot {
+    param([string] $Root)
+
+    $archiveRoot = Join-Path (Join-Path $Root $FoADiagnosticArchiveRootRelativePath) ([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmssZ'))
+    $index = 1
+    $candidate = $archiveRoot
+    while (Test-Path -LiteralPath $candidate) {
+        $candidate = "$archiveRoot-$index"
+        $index++
+    }
+
+    New-Item -ItemType Directory -Path $candidate -Force | Out-Null
+    $candidate
+}
+
+function Get-UniqueDiagnosticArchiveDestination {
+    param(
+        [string] $ArchiveRoot,
+        [string] $Category,
+        [string] $RelativePath
+    )
+
+    $safeRelativePath = (Normalize-InstallerRelativePath $RelativePath) -replace '/', [System.IO.Path]::DirectorySeparatorChar
+    $candidate = Join-Path (Join-Path $ArchiveRoot $Category) $safeRelativePath
+    $destinationDirectory = Split-Path -Parent $candidate
+    if (-not (Test-Path -LiteralPath $destinationDirectory -PathType Container)) {
+        New-Item -ItemType Directory -Path $destinationDirectory -Force | Out-Null
+    }
+
+    if (-not (Test-Path -LiteralPath $candidate)) {
+        return $candidate
+    }
+
+    $baseName = [System.IO.Path]::GetFileNameWithoutExtension($candidate)
+    $extension = [System.IO.Path]::GetExtension($candidate)
+    $parent = Split-Path -Parent $candidate
+    $index = 1
+    do {
+        $candidate = Join-Path $parent "$baseName-$index$extension"
+        $index++
+    } while (Test-Path -LiteralPath $candidate)
+
+    $candidate
+}
+
+function Move-DiagnosticArtifact {
+    param(
+        [string] $Root,
+        [string] $ArchiveRoot,
+        [System.IO.FileInfo] $File,
+        [string] $Category,
+        [System.Collections.Generic.List[object]] $Actions
+    )
+
+    if ($null -eq $File -or -not (Test-Path -LiteralPath $File.FullName -PathType Leaf)) {
+        return
+    }
+
+    $relativePath = Get-RelativeInstallerPath $Root $File.FullName
+    $destination = Get-UniqueDiagnosticArchiveDestination -ArchiveRoot $ArchiveRoot -Category $Category -RelativePath $relativePath
+    Move-Item -LiteralPath $File.FullName -Destination $destination -Force
+    $Actions.Add([pscustomobject]@{
+        action = 'archived-diagnostic'
+        category = $Category
+        path = $relativePath
+        destination = Get-RelativeInstallerPath $Root $destination
+        copied = $false
+    })
+}
+
+function Invoke-CleanDiagnosticState {
+    param([string] $Root)
+
+    $actions = New-Object System.Collections.Generic.List[object]
+    $archiveRoot = $null
+
+    function Ensure-ArchiveRoot {
+        if ([string]::IsNullOrWhiteSpace($script:cleanDiagnosticArchiveRoot)) {
+            $script:cleanDiagnosticArchiveRoot = New-DiagnosticArchiveRoot $Root
+        }
+
+        $script:cleanDiagnosticArchiveRoot
+    }
+
+    $script:cleanDiagnosticArchiveRoot = $null
+
+    $rootLogSets = @(
+        [pscustomobject]@{ Category = 'legacy-root-logs'; Filter = 'FoALoader.installer.log' },
+        [pscustomobject]@{ Category = 'legacy-root-logs'; Filter = 'FoALoader.bootstrap.log' },
+        [pscustomobject]@{ Category = 'legacy-root-logs'; Filter = 'preloader_*.log' },
+        [pscustomobject]@{ Category = 'legacy-root-logs'; Filter = 'doorstop_*.log' },
+        [pscustomobject]@{ Category = 'legacy-root-logs'; Filter = 'output_log.txt' }
+    )
+
+    foreach ($set in $rootLogSets) {
+        foreach ($file in @(Get-ChildItem -LiteralPath $Root -Filter $set.Filter -File -ErrorAction SilentlyContinue)) {
+            $archiveRoot = Ensure-ArchiveRoot
+            Move-DiagnosticArtifact -Root $Root -ArchiveRoot $archiveRoot -File $file -Category $set.Category -Actions $actions
+        }
+    }
+
+    $doorstopLogRoot = Join-Path (Join-Path $Root $FoALogRootRelativePath) 'doorstop'
+    if (Test-Path -LiteralPath $doorstopLogRoot -PathType Container) {
+        $doorstopSpam = @(
+            Get-ChildItem -LiteralPath $doorstopLogRoot -File -Filter 'doorstop_*.log' -ErrorAction SilentlyContinue
+            Get-ChildItem -LiteralPath $doorstopLogRoot -File -Filter 'output_log*.txt' -ErrorAction SilentlyContinue
+        )
+        foreach ($file in $doorstopSpam) {
+            $archiveRoot = Ensure-ArchiveRoot
+            Move-DiagnosticArtifact -Root $Root -ArchiveRoot $archiveRoot -File $file -Category 'doorstop-spam' -Actions $actions
+        }
+    }
+
+    $supportBundleRoot = Join-Path $Root 'FoALoader\support-bundles'
+    if (Test-Path -LiteralPath $supportBundleRoot -PathType Container) {
+        $oldBundles = @(Get-ChildItem -LiteralPath $supportBundleRoot -File -Filter 'FoALoaderSupport_*.zip' -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTimeUtc -Descending |
+            Select-Object -Skip 1)
+        foreach ($file in $oldBundles) {
+            $archiveRoot = Ensure-ArchiveRoot
+            Move-DiagnosticArtifact -Root $Root -ArchiveRoot $archiveRoot -File $file -Category 'old-support-bundles' -Actions $actions
+        }
+    }
+
+    $reportRoot = Join-Path $Root 'FoALoader\reports'
+    if (Test-Path -LiteralPath $reportRoot -PathType Container) {
+        $quarantineRoot = Join-Path $reportRoot 'quarantine'
+        $quarantinePrefix = [System.IO.Path]::GetFullPath($quarantineRoot).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+        $staleReports = @(Get-ChildItem -LiteralPath $reportRoot -Recurse -File -Include '*.json', '*.csv', '*.txt' -ErrorAction SilentlyContinue |
+            Where-Object {
+                $fullPath = [System.IO.Path]::GetFullPath($_.FullName)
+                -not $fullPath.StartsWith($quarantinePrefix, [StringComparison]::OrdinalIgnoreCase) -and
+                $_.Name -notmatch '_latest\.(json|csv|txt)$'
+            })
+
+        foreach ($file in $staleReports) {
+            $archiveRoot = Ensure-ArchiveRoot
+            Move-DiagnosticArtifact -Root $Root -ArchiveRoot $archiveRoot -File $file -Category 'stale-reports' -Actions $actions
+        }
+    }
+
+    if ([string]::IsNullOrWhiteSpace($script:cleanDiagnosticArchiveRoot)) {
+        $actions.Add([pscustomobject]@{
+            action = 'clean-diagnostics-noop'
+            path = $FoADiagnosticArchiveRootRelativePath.Replace('\', '/')
+            copied = $false
+        })
     }
 
     $actions.ToArray()
@@ -847,6 +1000,15 @@ if ($Mode -eq 'Repair' -or $Mode -eq 'Deploy') {
     } catch {
         $findings.Add((New-InstallerFinding 'OWN-001' 'safe-uninstall' 'Error' "Safe uninstall failed: $($_.Exception.Message)" $deployment))
         Write-InstallerLog $deployment "mode=$Mode uninstallError=$($_.Exception.Message)" | Out-Null
+    }
+} elseif ($Mode -eq 'CleanDiagnostics') {
+    try {
+        $cleanActions = @(Invoke-CleanDiagnosticState $deployment)
+        $actions = @($actions) + $cleanActions
+        Write-InstallerLog $deployment "mode=$Mode archivedDiagnostics=$(@($cleanActions | Where-Object { $_.action -eq 'archived-diagnostic' }).Count)" | Out-Null
+    } catch {
+        $findings.Add((New-InstallerFinding 'PKG-001' 'diagnostic-cleanup' 'Error' "Diagnostic cleanup failed: $($_.Exception.Message)" $deployment))
+        Write-InstallerLog $deployment "mode=$Mode cleanDiagnosticsError=$($_.Exception.Message)" | Out-Null
     }
 }
 

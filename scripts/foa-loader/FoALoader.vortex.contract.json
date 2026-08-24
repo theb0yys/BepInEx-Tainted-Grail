@@ -1,7 +1,7 @@
 {
   "schemaVersion": "foa-loader-vortex-contract-v1",
   "package": "FoA Mono Loader",
-  "version": "1.8.4",
+  "version": "1.8.5",
   "targetGame": "Tainted Grail: The Fall of Avalon",
   "targetRuntime": "Windows x64 Unity Mono",
   "manifest": "FoALoader.manifest.json",
@@ -105,6 +105,19 @@
       "-AsJson",
       "-NoThrow"
     ],
+    "cleanDiagnosticsArguments": [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "FoALoader\\scripts\\Invoke-FoAMonoLoaderInstaller.ps1",
+      "-DeploymentRoot",
+      "{gameRoot}",
+      "-Mode",
+      "CleanDiagnostics",
+      "-AsJson",
+      "-NoThrow"
+    ],
     "uninstallArguments": [
       "-NoProfile",
       "-ExecutionPolicy",
@@ -162,7 +175,8 @@
     "pluginInventoryReportRoot": "FoALoader\\reports\\plugin-inventory",
     "diagnosticsReportRoot": "FoALoader\\reports\\diagnostics",
     "diagnosticsSummary": "FoALoader\\reports\\diagnostics\\FoALoaderDiagnostics_latest.txt",
-    "supportBundleRoot": "FoALoader\\support-bundles"
+    "supportBundleRoot": "FoALoader\\support-bundles",
+    "diagnosticArchiveRoot": "FoALoader\\archives\\diagnostics"
   },
   "desktopTool": {
     "executable": "FoALoader.Tools.exe",
@@ -192,7 +206,11 @@
       "OpenSupportBundles",
       "RefreshReports",
       "CopySupportBundlePath",
-      "HealthDashboard"
+      "HealthDashboard",
+      "RunGameLoaderCheck",
+      "CleanDiagnostics",
+      "PluginCompatibilitySummary",
+      "SigningStatus"
     ],
     "uiAssets": {
       "storage": "embedded-resource",
@@ -205,6 +223,7 @@
     "readinessScript": "FoALoader\\scripts\\Test-FoALoaderSigningReadiness.ps1",
     "currentExpectedState": "UnsignedDev",
     "publicReleaseExpectedState": "SignedRelease",
+    "visibleReadinessTab": true,
     "requiredSignedFiles": [
       "FoALoader.Tools.exe",
       "FoALoader.Tools.dll"
@@ -239,6 +258,10 @@
     "desktop-crash-log",
     "startup-self-repair",
     "report-quarantine",
+    "run-game-loader-check",
+    "clean-diagnostic-state",
+    "plugin-compatibility-summary",
+    "signed-release-readiness-tab",
     "support-bundle-redaction"
   ],
   "disallowedSignals": [

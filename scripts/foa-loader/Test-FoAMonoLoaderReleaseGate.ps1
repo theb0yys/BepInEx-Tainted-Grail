@@ -964,6 +964,10 @@ Assert-Gate (@($contract.requiredSignals) -contains 'proxy-dll-upload-checklist'
 Assert-Gate (@($contract.requiredSignals) -contains 'desktop-crash-log') 'Packaged contract must require desktop crash log support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'startup-self-repair') 'Packaged contract must require startup self-repair support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'report-quarantine') 'Packaged contract must require report quarantine support.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'run-game-loader-check') 'Packaged contract must require run-game loader check support.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'clean-diagnostic-state') 'Packaged contract must require clean diagnostic state support.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'plugin-compatibility-summary') 'Packaged contract must require plugin compatibility summary support.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'signed-release-readiness-tab') 'Packaged contract must require signed-release readiness tab support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'transactional-deploy-repair') 'Packaged contract must require transactional deploy/repair support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'installed-state-ownership') 'Packaged contract must require installed-state ownership support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'safe-uninstall') 'Packaged contract must require safe uninstall support.' 'FoALoader.vortex.contract.json'
@@ -975,6 +979,7 @@ Assert-Gate (@($contract.installerWrapper.repairArguments) -contains 'Repair') '
 Assert-Gate (@($contract.installerWrapper.deployArguments) -contains 'Deploy') 'Packaged deploy path must expose Deploy mode.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.unblockArguments) -contains 'Unblock') 'Packaged unblock path must expose Unblock mode.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.organizeLogsArguments) -contains 'OrganizeLogs') 'Packaged organize-logs path must expose OrganizeLogs mode.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.installerWrapper.cleanDiagnosticsArguments) -contains 'CleanDiagnostics') 'Packaged clean-diagnostics path must expose CleanDiagnostics mode.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.uninstallArguments) -contains 'Uninstall') 'Packaged uninstall path must expose Uninstall mode.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.diagnosticsArguments) -contains 'FoALoader\scripts\Invoke-FoAMonoLoaderDiagnostics.ps1') 'Packaged full-diagnostics path must expose Invoke-FoAMonoLoaderDiagnostics.ps1 under FoALoader\scripts.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.pluginInventoryArguments) -contains 'FoALoader\scripts\Test-FoAMonoLoaderPlugins.ps1') 'Packaged plugin-inventory path must expose Test-FoAMonoLoaderPlugins.ps1 under FoALoader\scripts.' 'FoALoader.vortex.contract.json'
@@ -987,6 +992,7 @@ Assert-Gate ($contract.installerWrapper.pluginInventoryReportRoot -eq 'FoALoader
 Assert-Gate ($contract.installerWrapper.diagnosticsReportRoot -eq 'FoALoader\reports\diagnostics') 'Packaged installer wrapper must expose the diagnostics report root.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.installerWrapper.diagnosticsSummary -eq 'FoALoader\reports\diagnostics\FoALoaderDiagnostics_latest.txt') 'Packaged installer wrapper must expose the latest diagnostics summary path.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.installerWrapper.supportBundleRoot -eq 'FoALoader\support-bundles') 'Packaged installer wrapper must expose FoALoader\support-bundles as supportBundleRoot.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.installerWrapper.diagnosticArchiveRoot -eq 'FoALoader\archives\diagnostics') 'Packaged installer wrapper must expose FoALoader\archives\diagnostics as diagnosticArchiveRoot.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.executable -eq 'FoALoader.Tools.exe') 'Packaged contract must expose FoALoader.Tools.exe.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.assembly -eq 'FoALoader.Tools.dll') 'Packaged contract must expose the framework-dependent desktop tool assembly.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.deps -eq 'FoALoader.Tools.deps.json') 'Packaged contract must expose the desktop tool deps manifest.' 'FoALoader.vortex.contract.json'
@@ -1003,6 +1009,7 @@ Assert-Gate ($contract.desktopTool.uiAssets.storage -eq 'embedded-resource') 'Pa
 Assert-Gate ($contract.desktopTool.uiAssets.assembly -eq 'FoALoader.Tools.dll') 'Packaged desktop tool must declare UI assets embedded in FoALoader.Tools.dll.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.signing.readinessScript -eq 'FoALoader\scripts\Test-FoALoaderSigningReadiness.ps1') 'Packaged contract must expose signing readiness script.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.signing.publicReleaseExpectedState -eq 'SignedRelease') 'Packaged contract must document signed public release state.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.signing.visibleReadinessTab -eq $true) 'Packaged contract must expose the visible signing readiness tab.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.signing.uploadChecklist -eq 'FoALoader.upload-checklist.txt') 'Packaged contract must expose the upload checklist.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'OrganizeLogs') 'Packaged desktop tool modes must include OrganizeLogs.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'FullDiagnostics') 'Packaged desktop tool modes must include FullDiagnostics.' 'FoALoader.vortex.contract.json'
@@ -1014,6 +1021,10 @@ Assert-Gate (@($contract.desktopTool.modes) -contains 'OpenSupportBundles') 'Pac
 Assert-Gate (@($contract.desktopTool.modes) -contains 'RefreshReports') 'Packaged desktop tool modes must include RefreshReports.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'CopySupportBundlePath') 'Packaged desktop tool modes must include CopySupportBundlePath.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'HealthDashboard') 'Packaged desktop tool modes must include HealthDashboard.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.desktopTool.modes) -contains 'RunGameLoaderCheck') 'Packaged desktop tool modes must include RunGameLoaderCheck.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.desktopTool.modes) -contains 'CleanDiagnostics') 'Packaged desktop tool modes must include CleanDiagnostics.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.desktopTool.modes) -contains 'PluginCompatibilitySummary') 'Packaged desktop tool modes must include PluginCompatibilitySummary.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.desktopTool.modes) -contains 'SigningStatus') 'Packaged desktop tool modes must include SigningStatus.' 'FoALoader.vortex.contract.json'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.exe') -PathType Leaf) 'Packaged desktop repair/validation executable is missing.' 'FoALoader.Tools.exe'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.dll') -PathType Leaf) 'Packaged framework-dependent desktop tool assembly is missing.' 'FoALoader.Tools.dll'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.deps.json') -PathType Leaf) 'Packaged desktop tool deps manifest is missing.' 'FoALoader.Tools.deps.json'
@@ -1185,6 +1196,45 @@ Assert-Gate (@($organizeResult.parsed.actions | Where-Object { $_.action -eq 'or
 Assert-Gate (@($organizeResult.parsed.actions | Where-Object { $_.action -eq 'organized-log' -and $_.category -eq 'doorstop' }).Count -eq 2) 'Installer OrganizeLogs did not report Doorstop log organization.' $organizeResult.uiOutputPath
 Assert-Gate (Test-Path -LiteralPath $organizeResult.installerLogPath -PathType Leaf) 'Installer OrganizeLogs did not write the organized installer log.' $organizeResult.installerLogPath
 $caseResults.Add($organizeResult)
+
+$cleanDiagnosticsRoot = New-DeploymentFromPackage 'contract-clean-diagnostics'
+$cleanUserPlugin = Join-Path $cleanDiagnosticsRoot 'BepInEx\plugins\User.Plugin.dll'
+$cleanUserConfig = Join-Path $cleanDiagnosticsRoot 'BepInEx\config\User.Plugin.cfg'
+New-Item -ItemType Directory -Path (Split-Path -Parent $cleanUserConfig) -Force | Out-Null
+Set-Content -LiteralPath $cleanUserPlugin -Value 'user-plugin'
+Set-Content -LiteralPath $cleanUserConfig -Value 'user-config'
+Set-Content -LiteralPath (Join-Path $cleanDiagnosticsRoot 'FoALoader.bootstrap.log') -Value 'legacy bootstrap log'
+Set-Content -LiteralPath (Join-Path $cleanDiagnosticsRoot 'doorstop_100.log') -Value 'legacy doorstop log'
+New-Item -ItemType Directory -Path (Join-Path $cleanDiagnosticsRoot 'FoALoader\logs\doorstop') -Force | Out-Null
+for ($i = 1; $i -le 5; $i++) {
+    $doorstopLog = Join-Path $cleanDiagnosticsRoot "FoALoader\logs\doorstop\doorstop_$i.log"
+    Set-Content -LiteralPath $doorstopLog -Value "doorstop spam $i"
+    (Get-Item -LiteralPath $doorstopLog).LastWriteTimeUtc = [DateTime]::UtcNow.AddMinutes(-$i)
+}
+New-Item -ItemType Directory -Path (Join-Path $cleanDiagnosticsRoot 'FoALoader\reports\plugin-inventory') -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $cleanDiagnosticsRoot 'FoALoader\reports\plugin-inventory\FoALoaderPluginInventory_20260824-000001.json') -Value '{}'
+Set-Content -LiteralPath (Join-Path $cleanDiagnosticsRoot 'FoALoader\reports\plugin-inventory\FoALoaderPluginInventory_latest.json') -Value '{}'
+New-Item -ItemType Directory -Path (Join-Path $cleanDiagnosticsRoot 'FoALoader\support-bundles') -Force | Out-Null
+$oldCleanBundle = Join-Path $cleanDiagnosticsRoot 'FoALoader\support-bundles\FoALoaderSupport_20260824-000001.zip'
+$latestCleanBundle = Join-Path $cleanDiagnosticsRoot 'FoALoader\support-bundles\FoALoaderSupport_20260824-000002.zip'
+Set-Content -LiteralPath $oldCleanBundle -Value 'old bundle'
+Set-Content -LiteralPath $latestCleanBundle -Value 'latest bundle'
+(Get-Item -LiteralPath $oldCleanBundle).LastWriteTimeUtc = [DateTime]::UtcNow.AddHours(-2)
+(Get-Item -LiteralPath $latestCleanBundle).LastWriteTimeUtc = [DateTime]::UtcNow.AddHours(-1)
+$cleanDiagnosticsResult = Invoke-ContractCommand 'contract-clean-diagnostics' $contract.installerWrapper.command $contract.installerWrapper.cleanDiagnosticsArguments $cleanDiagnosticsRoot $wrapperLog
+Assert-Gate ($cleanDiagnosticsResult.exitCode -eq 0) "Installer CleanDiagnostics exited with code $($cleanDiagnosticsResult.exitCode)." $cleanDiagnosticsResult.uiOutputPath
+Assert-Gate ($cleanDiagnosticsResult.parsed.status -eq 'PASS') "Installer CleanDiagnostics expected PASS, got '$($cleanDiagnosticsResult.parsed.status)'." $cleanDiagnosticsResult.uiOutputPath
+Assert-Gate (Test-Path -LiteralPath (Join-Path $cleanDiagnosticsRoot 'FoALoader\archives\diagnostics') -PathType Container) 'Installer CleanDiagnostics did not create FoALoader\archives\diagnostics.' $cleanDiagnosticsResult.uiOutputPath
+Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $cleanDiagnosticsRoot 'FoALoader.bootstrap.log') -PathType Leaf)) 'Installer CleanDiagnostics did not archive legacy root bootstrap logs.' $cleanDiagnosticsResult.uiOutputPath
+Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $cleanDiagnosticsRoot 'doorstop_100.log') -PathType Leaf)) 'Installer CleanDiagnostics did not archive legacy root Doorstop logs.' $cleanDiagnosticsResult.uiOutputPath
+Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $cleanDiagnosticsRoot 'FoALoader\reports\plugin-inventory\FoALoaderPluginInventory_20260824-000001.json') -PathType Leaf)) 'Installer CleanDiagnostics did not archive stale timestamped report files.' $cleanDiagnosticsResult.uiOutputPath
+Assert-Gate (Test-Path -LiteralPath (Join-Path $cleanDiagnosticsRoot 'FoALoader\reports\plugin-inventory\FoALoaderPluginInventory_latest.json') -PathType Leaf) 'Installer CleanDiagnostics must preserve latest report aliases.' $cleanDiagnosticsResult.uiOutputPath
+Assert-Gate (-not (Test-Path -LiteralPath $oldCleanBundle -PathType Leaf)) 'Installer CleanDiagnostics did not archive old support bundles.' $cleanDiagnosticsResult.uiOutputPath
+Assert-Gate (Test-Path -LiteralPath $latestCleanBundle -PathType Leaf) 'Installer CleanDiagnostics must preserve the newest support bundle.' $cleanDiagnosticsResult.uiOutputPath
+Assert-Gate (Test-Path -LiteralPath $cleanUserPlugin -PathType Leaf) 'Installer CleanDiagnostics must preserve user plugin files.' $cleanDiagnosticsResult.uiOutputPath
+Assert-Gate (Test-Path -LiteralPath $cleanUserConfig -PathType Leaf) 'Installer CleanDiagnostics must preserve user config files.' $cleanDiagnosticsResult.uiOutputPath
+Assert-Gate (@($cleanDiagnosticsResult.parsed.actions | Where-Object { $_.action -eq 'archived-diagnostic' }).Count -ge 5) 'Installer CleanDiagnostics did not report archived diagnostic artifacts.' $cleanDiagnosticsResult.uiOutputPath
+$caseResults.Add($cleanDiagnosticsResult)
 
 $unblockRoot = New-DeploymentFromPackage 'contract-unblock-zone-identifier'
 $blockedPath = Join-Path $unblockRoot 'BepInEx\plugins\.foa-loader-keep'

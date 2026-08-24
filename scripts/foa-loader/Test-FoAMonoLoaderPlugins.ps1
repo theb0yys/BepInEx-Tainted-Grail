@@ -204,6 +204,139 @@ function Convert-PluginsToCsv {
     @($rows | ConvertTo-Csv -NoTypeInformation)
 }
 
+function Get-PluginCompatibilitySummary {
+    param([object[]] $PluginRows)
+
+    $rows = @($PluginRows)
+    $missingDependency = @($rows |
+        Where-Object { @($_.missingReferences).Count -gt 0 } |
+        ForEach-Object {
+            [pscustomobject]@{
+                path = $_.path
+                missingReferences = @($_.missingReferences)
+            }
+        })
+
+    $duplicateGuidRows = @()
+    foreach ($plugin in $rows) {
+        foreach ($guid in @($plugin.pluginGuids)) {
+            if (-not [string]::IsNullOrWhiteSpace($guid)) {
+                $duplicateGuidRows += [pscustomobject]@{
+                    pluginId = $guid
+                    path = $plugin.path
+                }
+            }
+        }
+    }
+
+    $duplicatePluginId = @($duplicateGuidRows |
+        Group-Object pluginId |
+        Where-Object { $_.Count -gt 1 } |
+        ForEach-Object {
+            [pscustomobject]@{
+                pluginId = $_.Name
+                paths = @($_.Group | ForEach-Object { $_.path })
+            }
+        })
+
+    $duplicateAssemblyName = @($rows |
+        Where-Object { $_.managedAssembly -and -not [string]::IsNullOrWhiteSpace($_.assemblyName) } |
+        Group-Object assemblyName |
+        Where-Object { $_.Count -gt 1 } |
+        ForEach-Object {
+            [pscustomobject]@{
+                assemblyName = $_.Name
+                paths = @($_.Group | ForEach-Object { $_.path })
+            }
+        })
+
+    $blockedFile = @($rows |
+        Where-Object { $_.zoneIdentifierBlocked } |
+        ForEach-Object {
+            [pscustomobject]@{
+                path = $_.path
+                sha256 = $_.sha256
+            }
+        })
+
+    $metadataReadFailure = @($rows |
+        Where-Object { -not [string]::IsNullOrWhiteSpace($_.metadataError) } |
+        ForEach-Object {
+            [pscustomobject]@{
+                path = $_.path
+                managedAssembly = $_.managedAssembly
+                metadataError = $_.metadataError
+            }
+        })
+
+    $riskRows = @($rows | ForEach-Object {
+        $score = 0
+        $reasons = New-Object System.Collections.Generic.List[string]
+
+        if (@($_.missingReferences).Count -gt 0) {
+            $score += 5
+            $reasons.Add("missing dependency: $(@($_.missingReferences) -join ', ')")
+        }
+        if ($_.zoneIdentifierBlocked) {
+            $score += 4
+            $reasons.Add('blocked file: Zone.Identifier present')
+        }
+        if (-not [string]::IsNullOrWhiteSpace($_.metadataError)) {
+            $score += 2
+            $reasons.Add("metadata read failure: $($_.metadataError)")
+        }
+        if (-not $_.managedAssembly) {
+            $score += 1
+            $reasons.Add('not a managed .NET assembly')
+        }
+
+        foreach ($duplicate in $duplicatePluginId) {
+            if (@($duplicate.paths) -contains $_.path) {
+                $score += 4
+                $reasons.Add("duplicate plugin ID: $($duplicate.pluginId)")
+            }
+        }
+        foreach ($duplicate in $duplicateAssemblyName) {
+            if (@($duplicate.paths) -contains $_.path) {
+                $score += 2
+                $reasons.Add("duplicate assembly name: $($duplicate.assemblyName)")
+            }
+        }
+
+        if ($score -gt 0) {
+            [pscustomobject]@{
+                path = $_.path
+                score = $score
+                reasons = $reasons.ToArray()
+            }
+        }
+    } | Sort-Object -Property @{ Expression = 'score'; Descending = $true }, path | Select-Object -First 10)
+
+    [pscustomobject]@{
+        missingDependency = [pscustomobject]@{
+            count = @($missingDependency).Count
+            plugins = @($missingDependency)
+        }
+        duplicatePluginId = [pscustomobject]@{
+            count = @($duplicatePluginId).Count
+            groups = @($duplicatePluginId)
+        }
+        blockedFile = [pscustomobject]@{
+            count = @($blockedFile).Count
+            plugins = @($blockedFile)
+        }
+        metadataReadFailure = [pscustomobject]@{
+            count = @($metadataReadFailure).Count
+            plugins = @($metadataReadFailure)
+        }
+        duplicateAssemblyName = [pscustomobject]@{
+            count = @($duplicateAssemblyName).Count
+            groups = @($duplicateAssemblyName)
+        }
+        topRiskyPlugins = @($riskRows)
+    }
+}
+
 $findings = New-Object System.Collections.Generic.List[object]
 $pluginRoot = Join-Path $root 'BepInEx\plugins'
 $plugins = @()
@@ -279,6 +412,7 @@ $result = [pscustomobject]@{
     checkedAtUtc = [DateTime]::UtcNow.ToString('o')
     pluginCount = @($plugins).Count
     plugins = @($plugins)
+    compatibilitySummary = Get-PluginCompatibilitySummary -PluginRows @($plugins)
     findings = $findings.ToArray()
 }
 

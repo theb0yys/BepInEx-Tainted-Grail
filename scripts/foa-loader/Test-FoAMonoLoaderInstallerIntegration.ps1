@@ -272,6 +272,7 @@ Assert-True (@($contract.installerWrapper.repairArguments) -contains 'Repair') '
 Assert-True (@($contract.installerWrapper.deployArguments) -contains 'Deploy') 'Vortex contract must expose deploy mode.'
 Assert-True (@($contract.installerWrapper.unblockArguments) -contains 'Unblock') 'Vortex contract must expose unblock mode.'
 Assert-True (@($contract.installerWrapper.organizeLogsArguments) -contains 'OrganizeLogs') 'Vortex contract must expose organize logs mode.'
+Assert-True (@($contract.installerWrapper.cleanDiagnosticsArguments) -contains 'CleanDiagnostics') 'Vortex contract must expose clean diagnostics mode.'
 Assert-True (@($contract.installerWrapper.uninstallArguments) -contains 'Uninstall') 'Vortex contract must expose uninstall mode.'
 Assert-True (@($contract.installerWrapper.diagnosticsArguments) -contains 'FoALoader\scripts\Invoke-FoAMonoLoaderDiagnostics.ps1') 'Vortex contract must expose full diagnostics mode from FoALoader\scripts.'
 Assert-True (@($contract.installerWrapper.pluginInventoryArguments) -contains 'FoALoader\scripts\Test-FoAMonoLoaderPlugins.ps1') 'Vortex contract must expose plugin inventory mode from FoALoader\scripts.'
@@ -284,6 +285,7 @@ Assert-True ($contract.installerWrapper.pluginInventoryReportRoot -eq 'FoALoader
 Assert-True ($contract.installerWrapper.diagnosticsReportRoot -eq 'FoALoader\reports\diagnostics') 'Vortex contract must expose the diagnostics report root.'
 Assert-True ($contract.installerWrapper.diagnosticsSummary -eq 'FoALoader\reports\diagnostics\FoALoaderDiagnostics_latest.txt') 'Vortex contract must expose the diagnostics text summary path.'
 Assert-True ($contract.installerWrapper.supportBundleRoot -eq 'FoALoader\support-bundles') 'Vortex contract must expose the support bundle root.'
+Assert-True ($contract.installerWrapper.diagnosticArchiveRoot -eq 'FoALoader\archives\diagnostics') 'Vortex contract must expose the diagnostic archive root.'
 Assert-True ($contract.desktopTool.executable -eq 'FoALoader.Tools.exe') 'Vortex contract must expose the desktop repair/validation executable.'
 Assert-True ($contract.desktopTool.assembly -eq 'FoALoader.Tools.dll') 'Vortex contract must expose the desktop repair/validation assembly.'
 Assert-True ($contract.desktopTool.deps -eq 'FoALoader.Tools.deps.json') 'Vortex contract must expose the desktop repair/validation deps manifest.'
@@ -305,6 +307,10 @@ Assert-True (@($contract.desktopTool.modes) -contains 'OpenSupportBundles') 'Vor
 Assert-True (@($contract.desktopTool.modes) -contains 'RefreshReports') 'Vortex contract desktop tool modes must include RefreshReports.'
 Assert-True (@($contract.desktopTool.modes) -contains 'CopySupportBundlePath') 'Vortex contract desktop tool modes must include CopySupportBundlePath.'
 Assert-True (@($contract.desktopTool.modes) -contains 'HealthDashboard') 'Vortex contract desktop tool modes must include HealthDashboard.'
+Assert-True (@($contract.desktopTool.modes) -contains 'RunGameLoaderCheck') 'Vortex contract desktop tool modes must include RunGameLoaderCheck.'
+Assert-True (@($contract.desktopTool.modes) -contains 'CleanDiagnostics') 'Vortex contract desktop tool modes must include CleanDiagnostics.'
+Assert-True (@($contract.desktopTool.modes) -contains 'PluginCompatibilitySummary') 'Vortex contract desktop tool modes must include PluginCompatibilitySummary.'
+Assert-True (@($contract.desktopTool.modes) -contains 'SigningStatus') 'Vortex contract desktop tool modes must include SigningStatus.'
 Assert-True ($contract.desktopTool.uiAssets.storage -eq 'embedded-resource') 'Vortex contract must state that desktop UI assets are embedded resources.'
 Assert-True ($contract.desktopTool.uiAssets.assembly -eq 'FoALoader.Tools.dll') 'Vortex contract must state that desktop UI assets are embedded in the tool assembly.'
 Assert-True (@($contract.requiredSignals) -contains 'scanner-friendly-desktop-packaging') 'Vortex contract must require scanner-friendly desktop packaging.'
@@ -314,8 +320,13 @@ Assert-True (@($contract.requiredSignals) -contains 'proxy-dll-upload-checklist'
 Assert-True (@($contract.requiredSignals) -contains 'desktop-crash-log') 'Vortex contract must require desktop crash log support.'
 Assert-True (@($contract.requiredSignals) -contains 'startup-self-repair') 'Vortex contract must require startup self-repair support.'
 Assert-True (@($contract.requiredSignals) -contains 'report-quarantine') 'Vortex contract must require malformed report quarantine support.'
+Assert-True (@($contract.requiredSignals) -contains 'run-game-loader-check') 'Vortex contract must require run-game loader check support.'
+Assert-True (@($contract.requiredSignals) -contains 'clean-diagnostic-state') 'Vortex contract must require clean diagnostic state support.'
+Assert-True (@($contract.requiredSignals) -contains 'plugin-compatibility-summary') 'Vortex contract must require plugin compatibility summary support.'
+Assert-True (@($contract.requiredSignals) -contains 'signed-release-readiness-tab') 'Vortex contract must require signed-release readiness tab support.'
 Assert-True ($contract.signing.readinessScript -eq 'FoALoader\scripts\Test-FoALoaderSigningReadiness.ps1') 'Vortex contract must expose the signing readiness script.'
 Assert-True ($contract.signing.publicReleaseExpectedState -eq 'SignedRelease') 'Vortex contract must document signed public release expectations.'
+Assert-True ($contract.signing.visibleReadinessTab -eq $true) 'Vortex contract must expose a visible signing readiness tab.'
 Assert-True ($contract.signing.uploadChecklist -eq 'FoALoader.upload-checklist.txt') 'Vortex contract must expose the upload checklist.'
 
 $baseline = Invoke-DeploymentHealth $PackageRoot
@@ -341,6 +352,10 @@ $pluginClean = Invoke-PluginInventory $pluginCleanRoot
 Assert-True ($pluginClean.status -eq 'PASS') "Plugin inventory clean case expected PASS, got '$($pluginClean.status)'."
 Assert-True ($pluginClean.pluginState -eq 'HEALTHY') "Plugin inventory clean case expected HEALTHY, got '$($pluginClean.pluginState)'."
 Assert-True ($pluginClean.pluginCount -eq 0) "Plugin inventory clean case expected 0 plugins, got '$($pluginClean.pluginCount)'."
+Assert-True ($pluginClean.compatibilitySummary.missingDependency.count -eq 0) 'Plugin inventory clean case must report zero missing dependency groups.'
+Assert-True ($pluginClean.compatibilitySummary.duplicatePluginId.count -eq 0) 'Plugin inventory clean case must report zero duplicate plugin ID groups.'
+Assert-True ($pluginClean.compatibilitySummary.blockedFile.count -eq 0) 'Plugin inventory clean case must report zero blocked files.'
+Assert-True ($pluginClean.compatibilitySummary.metadataReadFailure.count -eq 0) 'Plugin inventory clean case must report zero metadata read failures.'
 Assert-True (Test-Path -LiteralPath $pluginClean.jsonReportPath -PathType Leaf) 'Plugin inventory clean case must write a JSON report file.'
 Assert-True (Test-Path -LiteralPath $pluginClean.csvReportPath -PathType Leaf) 'Plugin inventory clean case must write a CSV report file.'
 Assert-True (Test-Path -LiteralPath (Join-Path $pluginCleanRoot 'FoALoader\reports\plugin-inventory\FoALoaderPluginInventory_latest.json') -PathType Leaf) 'Plugin inventory clean case must maintain latest JSON report.'
@@ -353,6 +368,7 @@ $pluginZone = Invoke-PluginInventory $pluginZoneRoot
 Assert-True ($pluginZone.status -eq 'WARN') "Plugin inventory Zone.Identifier case expected WARN, got '$($pluginZone.status)'."
 Assert-True ($pluginZone.pluginState -eq 'WARNING') "Plugin inventory Zone.Identifier case expected WARNING, got '$($pluginZone.pluginState)'."
 Assert-True (@($pluginZone.findings | Where-Object { $_.code -eq 'PKG-001' -and $_.stage -eq 'package-zone' }).Count -eq 1) 'Plugin inventory must report Zone.Identifier streams on plugin DLLs.'
+Assert-True ($pluginZone.compatibilitySummary.blockedFile.count -eq 1) 'Plugin compatibility summary must group Zone.Identifier blocked files.'
 
 $pluginDuplicateRoot = Reset-CaseDeployment 'plugin-inventory-duplicate-assembly'
 Copy-Item -LiteralPath (Join-Path $pluginDuplicateRoot 'BepInEx\core\BepInEx.dll') -Destination (Join-Path $pluginDuplicateRoot 'BepInEx\plugins\DuplicateA.dll') -Force
@@ -360,6 +376,7 @@ Copy-Item -LiteralPath (Join-Path $pluginDuplicateRoot 'BepInEx\core\BepInEx.dll
 $pluginDuplicate = Invoke-PluginInventory $pluginDuplicateRoot
 Assert-True ($pluginDuplicate.status -eq 'WARN') "Plugin inventory duplicate case expected WARN, got '$($pluginDuplicate.status)'."
 Assert-True (@($pluginDuplicate.findings | Where-Object { $_.code -eq 'PLG-002' -and $_.stage -eq 'plugin-duplicates' }).Count -ge 1) 'Plugin inventory must report duplicate assembly identities.'
+Assert-True ($pluginDuplicate.compatibilitySummary.duplicateAssemblyName.count -ge 1) 'Plugin compatibility summary must group duplicate assembly names.'
 
 $diagnosticsRoot = Reset-CaseDeployment 'full-diagnostics-clean'
 $diagnosticsResult = Invoke-FullDiagnostics $diagnosticsRoot
@@ -492,6 +509,43 @@ Assert-True (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs\doo
 Assert-True (@($organizeResult.actions | Where-Object { $_.action -eq 'organized-log' -and $_.category -eq 'installer' }).Count -eq 1) 'Wrapper OrganizeLogs must report installer log organization.'
 Assert-True (@($organizeResult.actions | Where-Object { $_.action -eq 'organized-log' -and $_.category -eq 'bootstrap' }).Count -eq 1) 'Wrapper OrganizeLogs must report bootstrap log organization.'
 Assert-True (@($organizeResult.actions | Where-Object { $_.action -eq 'organized-log' -and $_.category -eq 'doorstop' }).Count -eq 2) 'Wrapper OrganizeLogs must report Doorstop log organization.'
+
+$cleanRoot = Reset-CaseDeployment 'wrapper-clean-diagnostics'
+$userPluginDuringClean = Join-Path $cleanRoot 'BepInEx\plugins\User.Plugin.dll'
+$userConfigDuringClean = Join-Path $cleanRoot 'BepInEx\config\User.Plugin.cfg'
+New-Item -ItemType Directory -Path (Split-Path -Parent $userConfigDuringClean) -Force | Out-Null
+Set-Content -LiteralPath $userPluginDuringClean -Value 'user-plugin'
+Set-Content -LiteralPath $userConfigDuringClean -Value 'user-config'
+Set-Content -LiteralPath (Join-Path $cleanRoot 'FoALoader.bootstrap.log') -Value 'legacy bootstrap log'
+Set-Content -LiteralPath (Join-Path $cleanRoot 'doorstop_100.log') -Value 'legacy doorstop log'
+New-Item -ItemType Directory -Path (Join-Path $cleanRoot 'FoALoader\logs\doorstop') -Force | Out-Null
+for ($i = 1; $i -le 5; $i++) {
+    $doorstopLog = Join-Path $cleanRoot "FoALoader\logs\doorstop\doorstop_$i.log"
+    Set-Content -LiteralPath $doorstopLog -Value "doorstop spam $i"
+    (Get-Item -LiteralPath $doorstopLog).LastWriteTimeUtc = [DateTime]::UtcNow.AddMinutes(-$i)
+}
+New-Item -ItemType Directory -Path (Join-Path $cleanRoot 'FoALoader\reports\plugin-inventory') -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $cleanRoot 'FoALoader\reports\plugin-inventory\FoALoaderPluginInventory_20260824-000001.json') -Value '{}'
+Set-Content -LiteralPath (Join-Path $cleanRoot 'FoALoader\reports\plugin-inventory\FoALoaderPluginInventory_latest.json') -Value '{}'
+New-Item -ItemType Directory -Path (Join-Path $cleanRoot 'FoALoader\support-bundles') -Force | Out-Null
+$oldBundle = Join-Path $cleanRoot 'FoALoader\support-bundles\FoALoaderSupport_20260824-000001.zip'
+$latestBundle = Join-Path $cleanRoot 'FoALoader\support-bundles\FoALoaderSupport_20260824-000002.zip'
+Set-Content -LiteralPath $oldBundle -Value 'old bundle'
+Set-Content -LiteralPath $latestBundle -Value 'latest bundle'
+(Get-Item -LiteralPath $oldBundle).LastWriteTimeUtc = [DateTime]::UtcNow.AddHours(-2)
+(Get-Item -LiteralPath $latestBundle).LastWriteTimeUtc = [DateTime]::UtcNow.AddHours(-1)
+$cleanResult = Invoke-InstallerWrapper $cleanRoot 'CleanDiagnostics'
+Assert-True ($cleanResult.status -eq 'PASS') "Wrapper CleanDiagnostics expected PASS, got '$($cleanResult.status)'."
+Assert-True (Test-Path -LiteralPath (Join-Path $cleanRoot 'FoALoader\archives\diagnostics') -PathType Container) 'Wrapper CleanDiagnostics must create FoALoader\archives\diagnostics.'
+Assert-True (-not (Test-Path -LiteralPath (Join-Path $cleanRoot 'FoALoader.bootstrap.log') -PathType Leaf)) 'Wrapper CleanDiagnostics must archive legacy root bootstrap logs.'
+Assert-True (-not (Test-Path -LiteralPath (Join-Path $cleanRoot 'doorstop_100.log') -PathType Leaf)) 'Wrapper CleanDiagnostics must archive legacy root Doorstop logs.'
+Assert-True (-not (Test-Path -LiteralPath (Join-Path $cleanRoot 'FoALoader\reports\plugin-inventory\FoALoaderPluginInventory_20260824-000001.json') -PathType Leaf)) 'Wrapper CleanDiagnostics must archive stale timestamped report files.'
+Assert-True (Test-Path -LiteralPath (Join-Path $cleanRoot 'FoALoader\reports\plugin-inventory\FoALoaderPluginInventory_latest.json') -PathType Leaf) 'Wrapper CleanDiagnostics must preserve latest report aliases.'
+Assert-True (-not (Test-Path -LiteralPath $oldBundle -PathType Leaf)) 'Wrapper CleanDiagnostics must archive old support bundles.'
+Assert-True (Test-Path -LiteralPath $latestBundle -PathType Leaf) 'Wrapper CleanDiagnostics must preserve the newest support bundle.'
+Assert-True (Test-Path -LiteralPath $userPluginDuringClean -PathType Leaf) 'Wrapper CleanDiagnostics must preserve user plugin files.'
+Assert-True (Test-Path -LiteralPath $userConfigDuringClean -PathType Leaf) 'Wrapper CleanDiagnostics must preserve user config files.'
+Assert-True (@($cleanResult.actions | Where-Object { $_.action -eq 'archived-diagnostic' }).Count -ge 5) 'Wrapper CleanDiagnostics must report archived diagnostic artifacts.'
 
 $redeployRoot = Reset-CaseDeployment 'wrapper-deploy-missing-manifest'
 Remove-Item -LiteralPath (Join-Path $redeployRoot 'FoALoader.manifest.json') -Force
