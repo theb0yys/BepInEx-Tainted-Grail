@@ -79,10 +79,13 @@ $requiredFiles = @(
     [pscustomobject]@{ Path = 'FoALoader\scripts\New-FoAMonoLoaderSupportBundle.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA support bundle script is missing.' },
     [pscustomobject]@{ Path = 'FoALoader\scripts\Test-FoAMonoLoaderDeployment.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA deployment health script is missing.' },
     [pscustomobject]@{ Path = 'FoALoader\scripts\Test-FoAMonoLoaderPlugins.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA plugin inventory script is missing.' },
+    [pscustomobject]@{ Path = 'FoALoader\scripts\Test-FoALoaderSigningReadiness.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA signing readiness script is missing.' },
     [pscustomobject]@{ Path = 'FoALoader\scripts\Verify-FoAMonoLoaderPackage.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA package validator script is missing.' },
     [pscustomobject]@{ Path = '.doorstop_version'; Code = 'PKG-001'; Stage = 'package-layout'; Message = 'Required package file is missing.' },
     [pscustomobject]@{ Path = 'changelog.txt'; Code = 'PKG-001'; Stage = 'package-layout'; Message = 'Required package file is missing.' },
     [pscustomobject]@{ Path = 'FoALoader.security-notes.txt'; Code = 'PKG-001'; Stage = 'package-layout'; Message = 'Required package security notes are missing.' },
+    [pscustomobject]@{ Path = 'FoALoader.upload-checklist.txt'; Code = 'PKG-001'; Stage = 'package-layout'; Message = 'Required upload checklist is missing.' },
+    [pscustomobject]@{ Path = 'README_FIRST_EXTRACT_ALL.txt'; Code = 'PKG-001'; Stage = 'package-layout'; Message = 'Required desktop launch layout readme is missing.' },
     [pscustomobject]@{ Path = 'BepInEx\core\BepInEx.dll'; Code = 'BEP-001'; Stage = 'preloader-core'; Message = 'Required BepInEx core file is missing.' },
     [pscustomobject]@{ Path = 'BepInEx\core\BepInEx.Preloader.dll'; Code = 'BEP-001'; Stage = 'preloader-core'; Message = 'Required BepInEx preloader file is missing.' },
     [pscustomobject]@{ Path = 'BepInEx\core\0Harmony.dll'; Code = 'BEP-001'; Stage = 'preloader-core'; Message = 'Required BepInEx core dependency is missing.' },
@@ -253,6 +256,21 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         }
         if ($manifest.components.scannerFriendlyPackaging -ne $true) {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest scannerFriendlyPackaging=true.' 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.desktopPaintCrashRegressionGate -ne $true) {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest desktopPaintCrashRegressionGate=true.' 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.desktopToolSigningState -ne 'unsigned-dev-build') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest desktopToolSigningState is '$($manifest.components.desktopToolSigningState)', expected unsigned-dev-build." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.signingReadiness -ne 'FoALoader\scripts\Test-FoALoaderSigningReadiness.ps1') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest signingReadiness is '$($manifest.components.signingReadiness)', expected FoALoader\scripts\Test-FoALoaderSigningReadiness.ps1." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.uploadChecklist -ne 'FoALoader.upload-checklist.txt') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest uploadChecklist is '$($manifest.components.uploadChecklist)', expected FoALoader.upload-checklist.txt." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.desktopLaunchReadme -ne 'README_FIRST_EXTRACT_ALL.txt') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest desktopLaunchReadme is '$($manifest.components.desktopLaunchReadme)', expected README_FIRST_EXTRACT_ALL.txt." 'FoALoader.manifest.json'))
         }
         if ($manifest.components.toolScriptRoot -ne 'FoALoader\scripts') {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest toolScriptRoot is '$($manifest.components.toolScriptRoot)', expected FoALoader\scripts." 'FoALoader.manifest.json'))

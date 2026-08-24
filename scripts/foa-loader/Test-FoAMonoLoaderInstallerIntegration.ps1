@@ -290,6 +290,8 @@ Assert-True ($contract.desktopTool.deps -eq 'FoALoader.Tools.deps.json') 'Vortex
 Assert-True ($contract.desktopTool.runtimeConfig -eq 'FoALoader.Tools.runtimeconfig.json') 'Vortex contract must expose the desktop repair/validation runtime config.'
 Assert-True ($contract.desktopTool.packaging -eq 'framework-dependent-multi-file') 'Vortex contract must declare the desktop tool as framework-dependent multi-file.'
 Assert-True ($contract.desktopTool.runtime -eq 'Microsoft.WindowsDesktop.App 8') 'Vortex contract must declare the installed Windows Desktop runtime 8 lane.'
+Assert-True ($contract.desktopTool.signingState -eq 'unsigned-dev-build') 'Vortex contract must expose the current desktop signing state.'
+Assert-True ($contract.desktopTool.tinyPaintRegression -eq '--paint-tiny-regression') 'Vortex contract must expose the tiny paint regression mode.'
 Assert-True (@($contract.desktopTool.modes) -contains 'OrganizeLogs') 'Vortex contract desktop tool modes must include OrganizeLogs.'
 Assert-True (@($contract.desktopTool.modes) -contains 'FullDiagnostics') 'Vortex contract desktop tool modes must include FullDiagnostics.'
 Assert-True (@($contract.desktopTool.modes) -contains 'PluginInventory') 'Vortex contract desktop tool modes must include PluginInventory.'
@@ -303,6 +305,12 @@ Assert-True (@($contract.desktopTool.modes) -contains 'HealthDashboard') 'Vortex
 Assert-True ($contract.desktopTool.uiAssets.storage -eq 'embedded-resource') 'Vortex contract must state that desktop UI assets are embedded resources.'
 Assert-True ($contract.desktopTool.uiAssets.assembly -eq 'FoALoader.Tools.dll') 'Vortex contract must state that desktop UI assets are embedded in the tool assembly.'
 Assert-True (@($contract.requiredSignals) -contains 'scanner-friendly-desktop-packaging') 'Vortex contract must require scanner-friendly desktop packaging.'
+Assert-True (@($contract.requiredSignals) -contains 'desktop-tiny-paint-regression') 'Vortex contract must require desktop tiny paint regression.'
+Assert-True (@($contract.requiredSignals) -contains 'signing-readiness-report') 'Vortex contract must require signing readiness reporting.'
+Assert-True (@($contract.requiredSignals) -contains 'proxy-dll-upload-checklist') 'Vortex contract must require a proxy-DLL upload checklist.'
+Assert-True ($contract.signing.readinessScript -eq 'FoALoader\scripts\Test-FoALoaderSigningReadiness.ps1') 'Vortex contract must expose the signing readiness script.'
+Assert-True ($contract.signing.publicReleaseExpectedState -eq 'SignedRelease') 'Vortex contract must document signed public release expectations.'
+Assert-True ($contract.signing.uploadChecklist -eq 'FoALoader.upload-checklist.txt') 'Vortex contract must expose the upload checklist.'
 
 $baseline = Invoke-DeploymentHealth $PackageRoot
 Assert-True ($baseline.status -eq 'PASS') "Baseline deployment health expected PASS, got '$($baseline.status)'."

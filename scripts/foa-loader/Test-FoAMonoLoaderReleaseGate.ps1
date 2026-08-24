@@ -528,6 +528,100 @@ function Invoke-DesktopToolStartupSmoke {
     }
 }
 
+function Invoke-DesktopToolTinyPaintRegression {
+    param(
+        [string] $CaseName,
+        [string] $Executable,
+        [string] $Mode
+    )
+
+    $exePath = Join-Path $PackageRoot $Executable
+    $outputTempPath = Join-Path ([System.IO.Path]::GetTempPath()) ("foa-loader-{0}.tiny-paint.txt" -f ([Guid]::NewGuid().ToString('N')))
+    $outputPath = Join-Path $evidenceRoot "$CaseName.txt"
+    $startedAt = [DateTime]::UtcNow
+    $exitCode = $null
+    $errorText = ''
+    $outputExists = $false
+
+    try {
+        $process = Start-Process -FilePath $exePath -WorkingDirectory $PackageRoot -ArgumentList @($Mode, $outputTempPath) -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop
+        $exitCode = $process.ExitCode
+        if (Test-Path -LiteralPath $outputTempPath -PathType Leaf) {
+            Copy-Item -LiteralPath $outputTempPath -Destination $outputPath -Force
+            Remove-Item -LiteralPath $outputTempPath -Force -ErrorAction SilentlyContinue
+        }
+        $outputExists = Test-Path -LiteralPath $outputPath -PathType Leaf
+    } catch {
+        $errorText = $_.Exception.ToString()
+    }
+
+    $evidence = [pscustomobject]@{
+        case = $CaseName
+        executable = $exePath
+        mode = $Mode
+        startedAtUtc = $startedAt.ToString('o')
+        exitCode = $exitCode
+        outputPath = $outputPath
+        outputExists = $outputExists
+        error = $errorText
+    }
+    $evidencePath = Write-EvidenceText $CaseName 'tiny-paint-regression.json' ($evidence | ConvertTo-Json -Depth 6)
+
+    [pscustomobject]@{
+        case = $CaseName
+        command = $exePath
+        arguments = @($Mode, $outputTempPath)
+        workingDirectory = $PackageRoot
+        exitCode = $exitCode
+        uiOutputPath = $evidencePath
+        parsed = $evidence
+        outputPath = $outputPath
+    }
+}
+
+function Invoke-SigningReadiness {
+    param(
+        [string] $CaseName,
+        [string] $ScriptPath
+    )
+
+    $rawObjects = $null
+    $exitCode = 0
+    try {
+        $rawObjects = & powershell -NoProfile -ExecutionPolicy Bypass -File $ScriptPath -PackageRoot $PackageRoot -ExpectedState UnsignedDev -AsJson -NoThrow 2>&1
+        $exitCode = $LASTEXITCODE
+    } catch {
+        $rawObjects = $_.Exception.ToString()
+        $exitCode = 1
+    }
+
+    if ($null -eq $exitCode) {
+        $exitCode = 0
+    }
+
+    $rawText = (@($rawObjects) | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
+    $uiOutputPath = Write-EvidenceText $CaseName 'signing-readiness.json' $rawText
+    $parsed = $null
+
+    try {
+        if (-not [string]::IsNullOrWhiteSpace($rawText)) {
+            $parsed = $rawText | ConvertFrom-Json
+        }
+    } catch {
+        Add-Finding 'SIG-001' $CaseName 'Error' "Signing readiness output was not valid JSON: $($_.Exception.Message)" $uiOutputPath
+    }
+
+    [pscustomobject]@{
+        case = $CaseName
+        command = 'powershell'
+        arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ScriptPath, '-PackageRoot', $PackageRoot, '-ExpectedState', 'UnsignedDev', '-AsJson', '-NoThrow')
+        workingDirectory = $PackageRoot
+        exitCode = $exitCode
+        uiOutputPath = $uiOutputPath
+        parsed = $parsed
+    }
+}
+
 function Measure-UiBitmapSamples {
     param(
         [System.Drawing.Bitmap] $Bitmap
@@ -782,6 +876,9 @@ Assert-Gate (@($contract.requiredSignals) -contains 'top-level-health-dashboard'
 Assert-Gate (@($contract.requiredSignals) -contains 'ui-screenshot-regression') 'Packaged contract must require UI screenshot regression evidence.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'copy-support-bundle-path') 'Packaged contract must require copy support bundle path support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'scanner-friendly-desktop-packaging') 'Packaged contract must require scanner-friendly desktop packaging.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'desktop-tiny-paint-regression') 'Packaged contract must require desktop tiny paint regression.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'signing-readiness-report') 'Packaged contract must require signing readiness evidence.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'proxy-dll-upload-checklist') 'Packaged contract must require proxy DLL upload checklist evidence.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'transactional-deploy-repair') 'Packaged contract must require transactional deploy/repair support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'installed-state-ownership') 'Packaged contract must require installed-state ownership support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'safe-uninstall') 'Packaged contract must require safe uninstall support.' 'FoALoader.vortex.contract.json'
@@ -812,8 +909,13 @@ Assert-Gate ($contract.desktopTool.runtimeConfig -eq 'FoALoader.Tools.runtimecon
 Assert-Gate ($contract.desktopTool.targetFramework -eq 'net8.0-windows') 'Packaged desktop tool must target net8.0-windows.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.runtime -eq 'Microsoft.WindowsDesktop.App 8') 'Packaged desktop tool must use the installed Microsoft Windows Desktop runtime 8 lane.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.packaging -eq 'framework-dependent-multi-file') 'Packaged desktop tool must use scanner-friendly framework-dependent multi-file packaging.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.desktopTool.signingState -eq 'unsigned-dev-build') 'Packaged desktop tool must declare unsigned development signing state.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.desktopTool.tinyPaintRegression -eq '--paint-tiny-regression') 'Packaged desktop tool must expose the tiny paint regression mode.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.uiAssets.storage -eq 'embedded-resource') 'Packaged desktop tool must declare embedded-resource UI assets.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.uiAssets.assembly -eq 'FoALoader.Tools.dll') 'Packaged desktop tool must declare UI assets embedded in FoALoader.Tools.dll.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.signing.readinessScript -eq 'FoALoader\scripts\Test-FoALoaderSigningReadiness.ps1') 'Packaged contract must expose signing readiness script.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.signing.publicReleaseExpectedState -eq 'SignedRelease') 'Packaged contract must document signed public release state.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.signing.uploadChecklist -eq 'FoALoader.upload-checklist.txt') 'Packaged contract must expose the upload checklist.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'OrganizeLogs') 'Packaged desktop tool modes must include OrganizeLogs.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'FullDiagnostics') 'Packaged desktop tool modes must include FullDiagnostics.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'PluginInventory') 'Packaged desktop tool modes must include PluginInventory.' 'FoALoader.vortex.contract.json'
@@ -829,6 +931,9 @@ Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.dll
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.deps.json') -PathType Leaf) 'Packaged desktop tool deps manifest is missing.' 'FoALoader.Tools.deps.json'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.runtimeconfig.json') -PathType Leaf) 'Packaged desktop tool runtime config is missing.' 'FoALoader.Tools.runtimeconfig.json'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.security-notes.txt') -PathType Leaf) 'Packaged security notes are missing.' 'FoALoader.security-notes.txt'
+Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.upload-checklist.txt') -PathType Leaf) 'Packaged upload checklist is missing.' 'FoALoader.upload-checklist.txt'
+Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'README_FIRST_EXTRACT_ALL.txt') -PathType Leaf) 'Packaged desktop launch layout readme is missing.' 'README_FIRST_EXTRACT_ALL.txt'
+Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader\scripts\Test-FoALoaderSigningReadiness.ps1') -PathType Leaf) 'Packaged signing readiness script is missing.' 'FoALoader\scripts\Test-FoALoaderSigningReadiness.ps1'
 Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.assets'))) 'Packaged desktop tool must not leave raw FoALoader.Tools.assets files beside the executable.' 'FoALoader.Tools.assets'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader\scripts\Invoke-FoAMonoLoaderInstaller.ps1') -PathType Leaf) 'Packaged helper scripts must live under FoALoader\scripts.' 'FoALoader\scripts'
 Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $PackageRoot 'Invoke-FoAMonoLoaderInstaller.ps1') -PathType Leaf)) 'Packaged helper scripts must not be dumped into the package root.' 'Invoke-FoAMonoLoaderInstaller.ps1'
@@ -840,6 +945,20 @@ if (-not [string]::IsNullOrWhiteSpace($ArtifactPath)) {
     Assert-Gate ($archiveDesktopResult.parsed.screenshotExists -eq $true) 'Extracted release archive desktop tool did not write a screenshot.' $archiveDesktopResult.uiOutputPath
     $caseResults.Add($archiveDesktopResult)
 }
+
+$tinyPaintResult = Invoke-DesktopToolTinyPaintRegression 'desktop-tool-tiny-paint-regression' $contract.desktopTool.executable $contract.desktopTool.tinyPaintRegression
+Assert-Gate ($tinyPaintResult.exitCode -eq 0) "Packaged desktop tiny paint regression exited with code '$($tinyPaintResult.exitCode)'." $tinyPaintResult.uiOutputPath
+Assert-Gate ([string]::IsNullOrWhiteSpace($tinyPaintResult.parsed.error)) "Packaged desktop tiny paint regression failed: $($tinyPaintResult.parsed.error)" $tinyPaintResult.uiOutputPath
+Assert-Gate ($tinyPaintResult.parsed.outputExists -eq $true) 'Packaged desktop tiny paint regression did not write output evidence.' $tinyPaintResult.uiOutputPath
+$caseResults.Add($tinyPaintResult)
+
+$signingReadinessScript = Join-Path $PackageRoot $contract.signing.readinessScript
+$signingReadinessResult = Invoke-SigningReadiness 'signing-readiness' $signingReadinessScript
+Assert-Gate ($signingReadinessResult.exitCode -eq 0) "Signing readiness exited with code '$($signingReadinessResult.exitCode)'." $signingReadinessResult.uiOutputPath
+Assert-Gate ($null -ne $signingReadinessResult.parsed) 'Signing readiness did not emit parseable JSON.' $signingReadinessResult.uiOutputPath
+Assert-Gate ($signingReadinessResult.parsed.status -ne 'FAIL') "Signing readiness returned FAIL for unsigned development package." $signingReadinessResult.uiOutputPath
+Assert-Gate ($signingReadinessResult.parsed.expectedState -eq 'UnsignedDev') 'Signing readiness did not run in unsigned development mode.' $signingReadinessResult.uiOutputPath
+$caseResults.Add($signingReadinessResult)
 
 if (-not $SkipDesktopToolStartupSmoke) {
     $desktopStartupResult = Invoke-DesktopToolStartupSmoke 'desktop-tool-startup-smoke' $contract.desktopTool.executable

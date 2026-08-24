@@ -24,11 +24,13 @@ The current FoA Mono mod ecosystem expects the v5 assembly surface, especially `
 - The package includes helper PowerShell scripts under `FoALoader\scripts`, not loose in the game/package root.
 - The package includes `FoALoader\scripts\Verify-FoAMonoLoaderPackage.ps1` for file layout, hash, Doorstop config, x64 proxy, mixed-version, and Zone.Identifier checks.
 - The package includes `FoALoader\scripts\Test-FoAMonoLoaderPlugins.ps1` for plugin DLL inventory, Zone.Identifier, duplicate identity, and missing-reference checks.
+- The package includes `FoALoader\scripts\Test-FoALoaderSigningReadiness.ps1` for current unsigned-development and future signed-release Authenticode checks.
 - The package includes `FoALoader\scripts\New-FoAMonoLoaderSupportBundle.ps1` for redacted support bundles under `FoALoader\support-bundles`.
 - The package includes `FoALoader\scripts\Invoke-FoAMonoLoaderDiagnostics.ps1` for one-shot health, package, plugin, and support-bundle diagnostics.
 - The package includes `FoALoader.Tools.exe` plus `FoALoader.Tools.dll`, `.deps.json`, and `.runtimeconfig.json`, a framework-dependent Windows desktop repair/validation tool targeting `net8.0-windows` and the installed Microsoft Windows Desktop runtime.
 - The desktop tool embeds its Dark Fantasy UI images and theB0yys teal logo into the desktop tool assembly; the package must not expose loose `FoALoader.Tools.assets` image files.
 - Full diagnostics writes both JSON and human-readable text summaries, including `FoALoaderDiagnostics_latest.txt`.
+- The package includes `FoALoader.upload-checklist.txt`, `FoALoader.security-notes.txt`, and `README_FIRST_EXTRACT_ALL.txt` for upload hosts and users launching the desktop tool from the extracted package.
 - The release zip has a `.sha256` sidecar and `.attestation.json` record for archive-level verification.
 - The preloader writes `FoALoader\logs\bootstrap\FoALoader.bootstrap.log` before normal BepInEx logging is guaranteed.
 - The Windows native Doorstop proxy is the official verbose build and writes `doorstop_<tick>.log` before managed BepInEx diagnostics can run.
@@ -86,23 +88,25 @@ The desktop report viewer reads `FoALoaderDiagnostics_latest.txt`, `FoALoaderDia
 
 ## Phase 5 Release Gate
 
-`Test-FoAMonoLoaderReleaseGate.ps1` exercises the actual packaged installer/Vortex distribution path by reading `FoALoader.vortex.contract.json` from `bin\dist\win_x64` and invoking the packaged PowerShell commands from that package root. It also extracts the release zip and runs the extracted desktop tool in screenshot-capture mode, so the gate catches archives whose `FoALoader.Tools.exe` cannot open after download/extraction. It captures structured UI JSON and organized installer-log evidence under `bin\foa-loader-release-gate\evidence`.
+`Test-FoAMonoLoaderReleaseGate.ps1` exercises the actual packaged installer/Vortex distribution path by reading `FoALoader.vortex.contract.json` from `bin\dist\win_x64` and invoking the packaged PowerShell commands from that package root. It also extracts the release zip and runs the extracted desktop tool in screenshot-capture mode, so the gate catches archives whose `FoALoader.Tools.exe` cannot open after download/extraction. The gate runs a tiny-paint regression for startup/resize drawing crashes and records signing-readiness output for `FoALoader.Tools.*`. It captures structured UI JSON and organized installer-log evidence under `bin\foa-loader-release-gate\evidence`.
 
-The gate requires a release zip that preserves deployable plugin/patcher paths, a clean health check, a clean wrapper `Check`, packaged framework-dependent desktop tool files (`FoALoader.Tools.exe`, `.dll`, `.deps.json`, and `.runtimeconfig.json`), contract-backed plugin inventory with report files, contract-backed full diagnostics, contract-backed redacted support bundle creation, contract-backed `OrganizeLogs` for legacy root logs, contract-backed `Unblock` of a `Zone.Identifier` stream, manifest-backed `Repair` of a corrupted `winhttp.dll`, and manifest-backed `Deploy` into an empty deployment root. Deploy must recreate both manifest-attested files and manifest-attested directories. A failed repair/redeploy leaves the release state at `RELEASE_BLOCKED`.
+The gate requires a release zip that preserves deployable plugin/patcher paths, a clean health check, a clean wrapper `Check`, packaged framework-dependent desktop tool files (`FoALoader.Tools.exe`, `.dll`, `.deps.json`, and `.runtimeconfig.json`), a tiny-paint desktop regression pass, a signing-readiness report, contract-backed plugin inventory with report files, contract-backed full diagnostics, contract-backed redacted support bundle creation, contract-backed `OrganizeLogs` for legacy root logs, contract-backed `Unblock` of a `Zone.Identifier` stream, manifest-backed `Repair` of a corrupted `winhttp.dll`, and manifest-backed `Deploy` into an empty deployment root. Deploy must recreate both manifest-attested files and manifest-attested directories. A failed repair/redeploy leaves the release state at `RELEASE_BLOCKED`.
 
 ## Phase 6 Stable Release
 
-FoA Mono Loader `1.8.1` is the scanner-friendly desktop package release for the FoA Windows x64 Unity Mono runtime. It keeps the v1.8.0 health dashboard/UI screenshot-regression work, preserves the same BepInEx v5 plugin API, and does not include gameplay mods.
+FoA Mono Loader `1.8.2` is the signing-readiness and desktop paint-crash fix release for the FoA Windows x64 Unity Mono runtime. It keeps the v1.8.1 scanner-friendly package layout, preserves the same BepInEx v5 plugin API, and does not include gameplay mods.
 
-The v1.8.1 packaging change responds to automated suspicious-file handling on the previous archive. The package still must ship the official Doorstop `winhttp.dll` proxy and repair scripts because they are required for BepInEx bootstrap and user repair, but the desktop UI is no longer published as a packed single-file executable. The package also includes `FoALoader.security-notes.txt`, manifest hashes, the `.sha256` sidecar, and attestation JSON so scanners, hosts, and users can inspect what each file is for.
+The v1.8.2 package still must ship the official Doorstop `winhttp.dll` proxy and repair scripts because they are required for BepInEx bootstrap and user repair. Upload reputation is handled by `docs/FOA_LOADER_SIGNING_AND_UPLOAD.md`, packaged `FoALoader.upload-checklist.txt`, `FoALoader.security-notes.txt`, `README_FIRST_EXTRACT_ALL.txt`, manifest hashes, the `.sha256` sidecar, attestation JSON, and the signing-readiness script.
 
 Stable release criteria:
 
-- Product version is `1.8.1` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
+- Product version is `1.8.2` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
 - Source commit in `FoALoader.manifest.json` and `.attestation.json` matches the committed source used for packaging.
 - Windows proxy is official UnityDoorstop `4.5.0` verbose build and emits `doorstop_*.log`.
 - Doorstop config has `redirect_output_log = true`, `ignore_disable_switch = true`, and `dll_search_path_override = BepInEx\core`.
 - `FoALoader.Tools.exe`, `FoALoader.Tools.dll`, `FoALoader.Tools.deps.json`, and `FoALoader.Tools.runtimeconfig.json` are present in the package, target the installed Microsoft Windows Desktop runtime through `net8.0-windows`, and keep all UI/logo images embedded in the desktop tool assembly.
+- `README_FIRST_EXTRACT_ALL.txt` is present in the package root and explains that users must extract the whole archive before launching `FoALoader.Tools.exe`.
+- `FoALoader.Tools.exe` exposes `--paint-tiny-regression`, and the release gate runs it to catch the `GraphicsPath.AddArc` invalid-rectangle crash seen during startup/resize painting.
 - The desktop tool opens with a top-level health dashboard for `Loader`, `Package`, `Plugins`, and `Logs`; each card links to report details and exposes a guided action.
 - No `FoALoader.Tools.assets` directory is present in the package root.
 - All helper PowerShell scripts are under `FoALoader\scripts`; package validation fails if they are dumped into the root.
@@ -114,7 +118,7 @@ Stable release criteria:
 - `Refresh Reports` and `Copy Bundle Path` use measured toolbar button widths, reserved toolbar height, and full-label report tabs so labels are readable under high-DPI scaling.
 - `Copy Bundle Path` copies the latest support bundle zip path when diagnostics or support-bundle evidence exists.
 - The installer contract exposes full diagnostics, plugin inventory, and support bundle commands; release tests prove JSON/CSV/text report files are generated and the support bundle contains redacted JSON/log/report evidence with no raw DLL files.
-- Package validation, failure injection, installer integration, desktop-tool startup smoke, desktop UI screenshot regression, and release gate all pass against the exact staged artifact.
+- Package validation, failure injection, installer integration, signing-readiness, desktop-tool startup smoke, desktop UI screenshot regression, tiny-paint regression, and release gate all pass against the exact staged artifact.
 - A live FoA Mono launch must report `CHAINLOADER_LOG_PRESENT` before claiming plugin-load readiness. If BepInEx reports `0 plugins to load`, the loader is working and the deployment contains no plugin DLLs.
 
 ## Failure Stage Codes

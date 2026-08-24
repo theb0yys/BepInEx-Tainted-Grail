@@ -18,6 +18,8 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         if (args.Length == 2 && string.Equals(args[0], "--capture-ui-screenshot", StringComparison.OrdinalIgnoreCase))
             return UiRegressionCapture.Capture(args[1]);
+        if (args.Length == 2 && string.Equals(args[0], "--paint-tiny-regression", StringComparison.OrdinalIgnoreCase))
+            return UiRegressionCapture.PaintTinyRegression(args[1]);
 
         Application.Run(new MainForm());
         return 0;
@@ -30,10 +32,7 @@ internal static class UiRegressionCapture
     {
         try
         {
-            var fullOutputPath = Path.GetFullPath(outputPath);
-            var directory = Path.GetDirectoryName(fullOutputPath);
-            if (!string.IsNullOrWhiteSpace(directory))
-                Directory.CreateDirectory(directory);
+            var fullOutputPath = PrepareOutputPath(outputPath);
 
             using var form = new MainForm
             {
@@ -59,6 +58,50 @@ internal static class UiRegressionCapture
             Console.Error.WriteLine(ex);
             return 1;
         }
+    }
+
+    public static int PaintTinyRegression(string outputPath)
+    {
+        try
+        {
+            var fullOutputPath = PrepareOutputPath(outputPath);
+            var sizes = new[]
+            {
+                new Size(1, 1),
+                new Size(2, 2),
+                new Size(3, 3),
+                new Size(8, 2),
+                new Size(2, 8)
+            };
+
+            foreach (var size in sizes)
+            {
+                using var panel = new FantasyPanel(null)
+                {
+                    Size = size
+                };
+                using var bitmap = new Bitmap(size.Width, size.Height);
+                panel.DrawToBitmap(bitmap, new Rectangle(Point.Empty, size));
+            }
+
+            File.WriteAllText(fullOutputPath, "PASS: tiny FantasyPanel paint regression completed.");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            TryDeleteBrokenCapture(outputPath);
+            Console.Error.WriteLine(ex);
+            return 1;
+        }
+    }
+
+    private static string PrepareOutputPath(string outputPath)
+    {
+        var fullOutputPath = Path.GetFullPath(outputPath);
+        var directory = Path.GetDirectoryName(fullOutputPath);
+        if (!string.IsNullOrWhiteSpace(directory))
+            Directory.CreateDirectory(directory);
+        return fullOutputPath;
     }
 
     private static void TryDeleteBrokenCapture(string outputPath)
@@ -1783,20 +1826,20 @@ internal sealed class FantasyPanel : Panel
     private static GraphicsPath RoundedRect(Rectangle bounds, int radius)
     {
         var path = new GraphicsPath();
-        if (bounds.Width <= 1 || bounds.Height <= 1)
+        if (bounds.Width < 4 || bounds.Height < 4)
         {
             path.AddRectangle(bounds);
             return path;
         }
 
-        radius = Math.Min(radius, Math.Min(bounds.Width, bounds.Height) / 2);
-        if (radius <= 0)
-        {
-            path.AddRectangle(bounds);
-            return path;
-        }
-
+        radius = Math.Min(radius, (Math.Min(bounds.Width, bounds.Height) - 1) / 2);
         var d = radius * 2;
+        if (radius <= 0 || d < 2)
+        {
+            path.AddRectangle(bounds);
+            return path;
+        }
+
         var rect = new Rectangle(bounds.X, bounds.Y, d, d);
         path.AddArc(rect, 180, 90);
         rect.X = bounds.Right - d;

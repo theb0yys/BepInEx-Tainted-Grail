@@ -7,7 +7,7 @@
 const string DOORSTOP_VER = "4.5.0";
 const string DOORSTOP_WIN_FLAVOR = "verbose";
 const string FOA_LOADER_PACKAGE = "FoA Mono Loader";
-const string FOA_LOADER_VERSION = "1.8.1";
+const string FOA_LOADER_VERSION = "1.8.2";
 
 var target = Argument("target", "Build");
 var isBleedingEdge = Argument("bleeding_edge", false);
@@ -115,6 +115,11 @@ void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
                 ["desktopToolPackaging"] = "framework-dependent-multi-file",
                 ["desktopToolRuntime"] = "Microsoft.WindowsDesktop.App 8",
                 ["scannerFriendlyPackaging"] = true,
+                ["desktopPaintCrashRegressionGate"] = true,
+                ["desktopToolSigningState"] = "unsigned-dev-build",
+                ["signingReadiness"] = "FoALoader\\scripts\\Test-FoALoaderSigningReadiness.ps1",
+                ["uploadChecklist"] = "FoALoader.upload-checklist.txt",
+                ["desktopLaunchReadme"] = "README_FIRST_EXTRACT_ALL.txt",
                 ["toolScriptRoot"] = "FoALoader\\scripts",
                 ["pluginInventory"] = "FoALoader\\scripts\\Test-FoAMonoLoaderPlugins.ps1",
                 ["supportBundle"] = "FoALoader\\scripts\\New-FoAMonoLoaderSupportBundle.ps1",
@@ -319,17 +324,40 @@ Task("MakeDist")
             CopyFileToDirectory(File("./scripts/foa-loader/New-FoAMonoLoaderSupportBundle.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Test-FoAMonoLoaderDeployment.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Test-FoAMonoLoaderPlugins.ps1"), foaScriptDir);
+            CopyFileToDirectory(File("./scripts/foa-loader/Test-FoALoaderSigningReadiness.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Verify-FoAMonoLoaderPackage.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./bin/foa-tools/FoALoader.Tools.exe"), distArchDir);
             CopyFiles("./bin/foa-tools/*.json", distArchDir);
             CopyFiles("./bin/foa-tools/*.dll", distArchDir);
+            FileWriteText(distArchDir + File("FoALoader.upload-checklist.txt"),
+                "FoA Mono Loader upload checklist\r\n\r\n" +
+                "1. Upload the zip, .sha256 sidecar, and .attestation.json together.\r\n" +
+                "2. Include FoALoader.security-notes.txt in the upload description or moderator note.\r\n" +
+                "3. Explain that root winhttp.dll is the UnityDoorstop proxy used by BepInEx, not a network payload.\r\n" +
+                "4. Explain that FoALoader\\scripts contains plain-text validation/repair/support scripts.\r\n" +
+                "5. Verify the package before upload with FoALoader\\scripts\\Verify-FoAMonoLoaderPackage.ps1.\r\n" +
+                "6. For a public signed release, run FoALoader\\scripts\\Test-FoALoaderSigningReadiness.ps1 -ExpectedState SignedRelease.\r\n" +
+                "7. Extract the whole zip before launching FoALoader.Tools.exe; do not run only the exe from inside the compressed folder.\r\n" +
+                "8. If a host flags the archive, submit the manifest, SHA-256 sidecar, attestation, security notes, and signing-readiness output.\r\n");
+            FileWriteText(distArchDir + File("README_FIRST_EXTRACT_ALL.txt"),
+                "FoA Mono Loader launch note\r\n\r\n" +
+                "Extract the whole zip before running FoALoader.Tools.exe.\r\n\r\n" +
+                "Do not run FoALoader.Tools.exe directly from the compressed-folder preview, and do not copy only the exe by itself.\r\n" +
+                "The desktop tool is a framework-dependent Windows app and needs these adjacent files to stay beside it:\r\n\r\n" +
+                "- FoALoader.Tools.dll\r\n" +
+                "- FoALoader.Tools.deps.json\r\n" +
+                "- FoALoader.Tools.runtimeconfig.json\r\n" +
+                "- FoALoader\\scripts\\...\r\n\r\n" +
+                "If the window opens incorrectly or does not start, extract this archive into one folder first, then run FoALoader.Tools.exe from that extracted folder.\r\n");
             FileWriteText(distArchDir + File("FoALoader.security-notes.txt"),
                 "FoA Mono Loader security notes\r\n\r\n" +
                 "This archive contains BepInEx 5 for Tainted Grail: The Fall of Avalon on Windows x64 Unity Mono.\r\n" +
                 "The root winhttp.dll is the UnityDoorstop proxy DLL used by BepInEx to bootstrap Unity Mono games.\r\n" +
                 "FoALoader.Tools.exe is an unsigned framework-dependent .NET Windows Forms launcher/validator targeting Microsoft.WindowsDesktop.App 8.\r\n" +
                 "FoALoader.Tools.dll contains the embedded UI/logo resources; no loose UI asset directory is shipped.\r\n" +
+                "README_FIRST_EXTRACT_ALL.txt explains the required multi-file desktop launch layout.\r\n" +
                 "FoALoader\\scripts contains plain-text PowerShell validation, repair, support-bundle, and log-organization tools.\r\n" +
+                "FoALoader\\scripts\\Test-FoALoaderSigningReadiness.ps1 records current unsigned-dev or signed-release state for FoALoader.Tools.*.\r\n" +
                 "File hashes are recorded in FoALoader.manifest.json and the release zip has .sha256 and .attestation.json sidecars.\r\n");
         }
         FileWriteText(distArchDir + File("changelog.txt"), changelog);
