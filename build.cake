@@ -7,7 +7,7 @@
 const string DOORSTOP_VER = "4.5.0";
 const string DOORSTOP_WIN_FLAVOR = "verbose";
 const string FOA_LOADER_PACKAGE = "FoA Mono Loader";
-const string FOA_LOADER_VERSION = "1.8.0";
+const string FOA_LOADER_VERSION = "1.8.1";
 
 var target = Argument("target", "Build");
 var isBleedingEdge = Argument("bleeding_edge", false);
@@ -112,6 +112,9 @@ void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
                 ["desktopHealthDashboard"] = "loader, package, plugins, logs",
                 ["desktopCopySupportBundlePath"] = true,
                 ["desktopScreenshotRegressionGate"] = true,
+                ["desktopToolPackaging"] = "framework-dependent-multi-file",
+                ["desktopToolRuntime"] = "Microsoft.WindowsDesktop.App 8",
+                ["scannerFriendlyPackaging"] = true,
                 ["toolScriptRoot"] = "FoALoader\\scripts",
                 ["pluginInventory"] = "FoALoader\\scripts\\Test-FoAMonoLoaderPlugins.ps1",
                 ["supportBundle"] = "FoALoader\\scripts\\New-FoAMonoLoaderSupportBundle.ps1",
@@ -226,7 +229,7 @@ Task("Build")
         Configuration = "Release",
         OutputDirectory = "./bin/foa-tools/",
         MSBuildSettings = new DotNetMSBuildSettings()
-            .WithProperty("PublishSingleFile", "true")
+            .WithProperty("PublishSingleFile", "false")
             .WithProperty("SelfContained", "false")
             .WithProperty("RuntimeIdentifier", "win-x64")
             .WithProperty("DebugType", "none")
@@ -320,6 +323,14 @@ Task("MakeDist")
             CopyFileToDirectory(File("./bin/foa-tools/FoALoader.Tools.exe"), distArchDir);
             CopyFiles("./bin/foa-tools/*.json", distArchDir);
             CopyFiles("./bin/foa-tools/*.dll", distArchDir);
+            FileWriteText(distArchDir + File("FoALoader.security-notes.txt"),
+                "FoA Mono Loader security notes\r\n\r\n" +
+                "This archive contains BepInEx 5 for Tainted Grail: The Fall of Avalon on Windows x64 Unity Mono.\r\n" +
+                "The root winhttp.dll is the UnityDoorstop proxy DLL used by BepInEx to bootstrap Unity Mono games.\r\n" +
+                "FoALoader.Tools.exe is an unsigned framework-dependent .NET Windows Forms launcher/validator targeting Microsoft.WindowsDesktop.App 8.\r\n" +
+                "FoALoader.Tools.dll contains the embedded UI/logo resources; no loose UI asset directory is shipped.\r\n" +
+                "FoALoader\\scripts contains plain-text PowerShell validation, repair, support-bundle, and log-organization tools.\r\n" +
+                "File hashes are recorded in FoALoader.manifest.json and the release zip has .sha256 and .attestation.json sidecars.\r\n");
         }
         FileWriteText(distArchDir + File("changelog.txt"), changelog);
         if(os == "win" && arch == "x64")

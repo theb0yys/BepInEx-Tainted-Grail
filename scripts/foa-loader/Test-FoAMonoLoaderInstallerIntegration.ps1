@@ -285,6 +285,11 @@ Assert-True ($contract.installerWrapper.diagnosticsReportRoot -eq 'FoALoader\rep
 Assert-True ($contract.installerWrapper.diagnosticsSummary -eq 'FoALoader\reports\diagnostics\FoALoaderDiagnostics_latest.txt') 'Vortex contract must expose the diagnostics text summary path.'
 Assert-True ($contract.installerWrapper.supportBundleRoot -eq 'FoALoader\support-bundles') 'Vortex contract must expose the support bundle root.'
 Assert-True ($contract.desktopTool.executable -eq 'FoALoader.Tools.exe') 'Vortex contract must expose the desktop repair/validation executable.'
+Assert-True ($contract.desktopTool.assembly -eq 'FoALoader.Tools.dll') 'Vortex contract must expose the desktop repair/validation assembly.'
+Assert-True ($contract.desktopTool.deps -eq 'FoALoader.Tools.deps.json') 'Vortex contract must expose the desktop repair/validation deps manifest.'
+Assert-True ($contract.desktopTool.runtimeConfig -eq 'FoALoader.Tools.runtimeconfig.json') 'Vortex contract must expose the desktop repair/validation runtime config.'
+Assert-True ($contract.desktopTool.packaging -eq 'framework-dependent-multi-file') 'Vortex contract must declare the desktop tool as framework-dependent multi-file.'
+Assert-True ($contract.desktopTool.runtime -eq 'Microsoft.WindowsDesktop.App 8') 'Vortex contract must declare the installed Windows Desktop runtime 8 lane.'
 Assert-True (@($contract.desktopTool.modes) -contains 'OrganizeLogs') 'Vortex contract desktop tool modes must include OrganizeLogs.'
 Assert-True (@($contract.desktopTool.modes) -contains 'FullDiagnostics') 'Vortex contract desktop tool modes must include FullDiagnostics.'
 Assert-True (@($contract.desktopTool.modes) -contains 'PluginInventory') 'Vortex contract desktop tool modes must include PluginInventory.'
@@ -296,6 +301,8 @@ Assert-True (@($contract.desktopTool.modes) -contains 'RefreshReports') 'Vortex 
 Assert-True (@($contract.desktopTool.modes) -contains 'CopySupportBundlePath') 'Vortex contract desktop tool modes must include CopySupportBundlePath.'
 Assert-True (@($contract.desktopTool.modes) -contains 'HealthDashboard') 'Vortex contract desktop tool modes must include HealthDashboard.'
 Assert-True ($contract.desktopTool.uiAssets.storage -eq 'embedded-resource') 'Vortex contract must state that desktop UI assets are embedded resources.'
+Assert-True ($contract.desktopTool.uiAssets.assembly -eq 'FoALoader.Tools.dll') 'Vortex contract must state that desktop UI assets are embedded in the tool assembly.'
+Assert-True (@($contract.requiredSignals) -contains 'scanner-friendly-desktop-packaging') 'Vortex contract must require scanner-friendly desktop packaging.'
 
 $baseline = Invoke-DeploymentHealth $PackageRoot
 Assert-True ($baseline.status -eq 'PASS') "Baseline deployment health expected PASS, got '$($baseline.status)'."

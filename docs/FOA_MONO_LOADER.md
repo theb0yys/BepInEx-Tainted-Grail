@@ -26,8 +26,8 @@ The current FoA Mono mod ecosystem expects the v5 assembly surface, especially `
 - The package includes `FoALoader\scripts\Test-FoAMonoLoaderPlugins.ps1` for plugin DLL inventory, Zone.Identifier, duplicate identity, and missing-reference checks.
 - The package includes `FoALoader\scripts\New-FoAMonoLoaderSupportBundle.ps1` for redacted support bundles under `FoALoader\support-bundles`.
 - The package includes `FoALoader\scripts\Invoke-FoAMonoLoaderDiagnostics.ps1` for one-shot health, package, plugin, and support-bundle diagnostics.
-- The package includes `FoALoader.Tools.exe`, a Windows desktop repair/validation tool targeting `net8.0-windows` and the installed Microsoft Windows Desktop runtime.
-- The desktop tool embeds its Dark Fantasy UI images and theB0yys teal logo into the executable; the package must not expose loose `FoALoader.Tools.assets` image files.
+- The package includes `FoALoader.Tools.exe` plus `FoALoader.Tools.dll`, `.deps.json`, and `.runtimeconfig.json`, a framework-dependent Windows desktop repair/validation tool targeting `net8.0-windows` and the installed Microsoft Windows Desktop runtime.
+- The desktop tool embeds its Dark Fantasy UI images and theB0yys teal logo into the desktop tool assembly; the package must not expose loose `FoALoader.Tools.assets` image files.
 - Full diagnostics writes both JSON and human-readable text summaries, including `FoALoaderDiagnostics_latest.txt`.
 - The release zip has a `.sha256` sidecar and `.attestation.json` record for archive-level verification.
 - The preloader writes `FoALoader\logs\bootstrap\FoALoader.bootstrap.log` before normal BepInEx logging is guaranteed.
@@ -47,7 +47,7 @@ Runtime health also understands native `doorstop_*.log` output. A native log wit
 
 `FoALoader\scripts\Invoke-FoAMonoLoaderInstaller.ps1` is the package-local adapter for installers that do not embed a full Vortex extension. It calls the deployment health script, writes `FoALoader\logs\installer\FoALoader.installer.log`, emits JSON for UI/log consumers, and supports `Check`, `Repair`, `Deploy`, `Unblock`, `OrganizeLogs`, and `Uninstall` modes. Repair/deploy copies only files listed in `FoALoader.manifest.json` from a package source into the deployment root through a transaction: existing files are replaced through `System.IO.File.Replace`, new files are staged first, and failures trigger rollback. Successful repair/deploy writes ownership state to `FoALoader\state\FoALoader.installed-state.json` and last-operation evidence to `FoALoader\state\FoALoader.last-transaction.json`. Safe uninstall reads that ownership state and removes only matching loader-owned files, preserving modified files, user plugins, and non-empty plugin folders. Repair, deploy, and unblock remove `Zone.Identifier` alternate data streams so downloaded plugin DLLs are not left in a Windows-blocked state. A missing deployment root reports `FOA-001` instead of creating a new directory.
 
-`FoALoader.Tools.exe` is the user-facing desktop adapter over the same contract. It provides full diagnostics, validate, repair, deploy, unblock, package-verify, plugin-inventory, support-bundle, organize-logs, log-folder, report-folder, and support-bundle-folder actions without requiring users to invoke PowerShell directly. It also includes an in-app report viewer with tabs for command output, the latest diagnostics summary, plugin inventory, and package health, plus a one-click copy action for the latest support bundle path. The tool embeds the Dark Fantasy UI PNGs and theB0yys teal logo as .NET resources, so release packages ship the executable without a loose UI asset directory.
+`FoALoader.Tools.exe` is the user-facing desktop adapter over the same contract. It provides full diagnostics, validate, repair, deploy, unblock, package-verify, plugin-inventory, support-bundle, organize-logs, log-folder, report-folder, and support-bundle-folder actions without requiring users to invoke PowerShell directly. It also includes an in-app report viewer with tabs for command output, the latest diagnostics summary, plugin inventory, and package health, plus a one-click copy action for the latest support bundle path. The tool embeds the Dark Fantasy UI PNGs and theB0yys teal logo as .NET resources in `FoALoader.Tools.dll`, so release packages ship the normal framework-dependent desktop files without a loose UI asset directory.
 
 ## Polish Utilities
 
@@ -86,21 +86,23 @@ The desktop report viewer reads `FoALoaderDiagnostics_latest.txt`, `FoALoaderDia
 
 ## Phase 5 Release Gate
 
-`Test-FoAMonoLoaderReleaseGate.ps1` exercises the actual packaged installer/Vortex distribution path by reading `FoALoader.vortex.contract.json` from `bin\dist\win_x64` and invoking the packaged PowerShell commands from that package root. It captures structured UI JSON and organized installer-log evidence under `bin\foa-loader-release-gate\evidence`.
+`Test-FoAMonoLoaderReleaseGate.ps1` exercises the actual packaged installer/Vortex distribution path by reading `FoALoader.vortex.contract.json` from `bin\dist\win_x64` and invoking the packaged PowerShell commands from that package root. It also extracts the release zip and runs the extracted desktop tool in screenshot-capture mode, so the gate catches archives whose `FoALoader.Tools.exe` cannot open after download/extraction. It captures structured UI JSON and organized installer-log evidence under `bin\foa-loader-release-gate\evidence`.
 
-The gate requires a release zip that preserves deployable plugin/patcher paths, a clean health check, a clean wrapper `Check`, packaged `FoALoader.Tools.exe`, contract-backed plugin inventory with report files, contract-backed full diagnostics, contract-backed redacted support bundle creation, contract-backed `OrganizeLogs` for legacy root logs, contract-backed `Unblock` of a `Zone.Identifier` stream, manifest-backed `Repair` of a corrupted `winhttp.dll`, and manifest-backed `Deploy` into an empty deployment root. Deploy must recreate both manifest-attested files and manifest-attested directories. A failed repair/redeploy leaves the release state at `RELEASE_BLOCKED`.
+The gate requires a release zip that preserves deployable plugin/patcher paths, a clean health check, a clean wrapper `Check`, packaged framework-dependent desktop tool files (`FoALoader.Tools.exe`, `.dll`, `.deps.json`, and `.runtimeconfig.json`), contract-backed plugin inventory with report files, contract-backed full diagnostics, contract-backed redacted support bundle creation, contract-backed `OrganizeLogs` for legacy root logs, contract-backed `Unblock` of a `Zone.Identifier` stream, manifest-backed `Repair` of a corrupted `winhttp.dll`, and manifest-backed `Deploy` into an empty deployment root. Deploy must recreate both manifest-attested files and manifest-attested directories. A failed repair/redeploy leaves the release state at `RELEASE_BLOCKED`.
 
 ## Phase 6 Stable Release
 
-FoA Mono Loader `1.8.0` is the health dashboard and UI screenshot-regression release for the FoA Windows x64 Unity Mono runtime. The package keeps the same BepInEx v5 plugin API and does not include gameplay mods.
+FoA Mono Loader `1.8.1` is the scanner-friendly desktop package release for the FoA Windows x64 Unity Mono runtime. It keeps the v1.8.0 health dashboard/UI screenshot-regression work, preserves the same BepInEx v5 plugin API, and does not include gameplay mods.
+
+The v1.8.1 packaging change responds to automated suspicious-file handling on the previous archive. The package still must ship the official Doorstop `winhttp.dll` proxy and repair scripts because they are required for BepInEx bootstrap and user repair, but the desktop UI is no longer published as a packed single-file executable. The package also includes `FoALoader.security-notes.txt`, manifest hashes, the `.sha256` sidecar, and attestation JSON so scanners, hosts, and users can inspect what each file is for.
 
 Stable release criteria:
 
-- Product version is `1.8.0` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
+- Product version is `1.8.1` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
 - Source commit in `FoALoader.manifest.json` and `.attestation.json` matches the committed source used for packaging.
 - Windows proxy is official UnityDoorstop `4.5.0` verbose build and emits `doorstop_*.log`.
 - Doorstop config has `redirect_output_log = true`, `ignore_disable_switch = true`, and `dll_search_path_override = BepInEx\core`.
-- `FoALoader.Tools.exe` is present in the package, targets the installed Microsoft Windows Desktop runtime through `net8.0-windows`, and embeds all UI/logo images.
+- `FoALoader.Tools.exe`, `FoALoader.Tools.dll`, `FoALoader.Tools.deps.json`, and `FoALoader.Tools.runtimeconfig.json` are present in the package, target the installed Microsoft Windows Desktop runtime through `net8.0-windows`, and keep all UI/logo images embedded in the desktop tool assembly.
 - The desktop tool opens with a top-level health dashboard for `Loader`, `Package`, `Plugins`, and `Logs`; each card links to report details and exposes a guided action.
 - No `FoALoader.Tools.assets` directory is present in the package root.
 - All helper PowerShell scripts are under `FoALoader\scripts`; package validation fails if they are dumped into the root.

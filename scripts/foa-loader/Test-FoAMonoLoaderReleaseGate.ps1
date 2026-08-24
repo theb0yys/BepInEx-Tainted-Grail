@@ -206,6 +206,70 @@ function Assert-ArchiveContainsDeploymentDirectories {
     }
 }
 
+function Invoke-ArchiveDesktopToolExtractionSmoke {
+    param(
+        [string] $CaseName,
+        [string] $ZipPath,
+        [string] $Executable
+    )
+
+    $extractRoot = Join-Path $WorkRoot $CaseName
+    $screenshotPath = Join-Path $evidenceRoot "$CaseName.png"
+    $captureTempPath = Join-Path ([System.IO.Path]::GetTempPath()) ("foa-loader-{0}.archive-smoke.png" -f ([Guid]::NewGuid().ToString('N')))
+    $startedAt = [DateTime]::UtcNow
+    $exitCode = $null
+    $errorText = ''
+    $exePath = Join-Path $extractRoot $Executable
+    $screenshotExists = $false
+
+    try {
+        if (Test-Path -LiteralPath $extractRoot) {
+            Remove-Item -LiteralPath $extractRoot -Recurse -Force
+        }
+        New-Item -ItemType Directory -Path $extractRoot -Force | Out-Null
+        Expand-Archive -LiteralPath $ZipPath -DestinationPath $extractRoot -Force
+
+        if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
+            throw "Extracted desktop executable is missing: $exePath"
+        }
+
+        $process = Start-Process -FilePath $exePath -WorkingDirectory $extractRoot -ArgumentList @('--capture-ui-screenshot', $captureTempPath) -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop
+        $exitCode = $process.ExitCode
+        if (Test-Path -LiteralPath $captureTempPath -PathType Leaf) {
+            Copy-Item -LiteralPath $captureTempPath -Destination $screenshotPath -Force
+            Remove-Item -LiteralPath $captureTempPath -Force -ErrorAction SilentlyContinue
+        }
+        $screenshotExists = Test-Path -LiteralPath $screenshotPath -PathType Leaf
+    } catch {
+        $errorText = $_.Exception.ToString()
+    }
+
+    $evidence = [pscustomobject]@{
+        case = $CaseName
+        archive = $ZipPath
+        extractRoot = $extractRoot
+        executable = $exePath
+        startedAtUtc = $startedAt.ToString('o')
+        exitCode = $exitCode
+        captureTempPath = $captureTempPath
+        screenshotPath = $screenshotPath
+        screenshotExists = $screenshotExists
+        error = $errorText
+    }
+    $evidencePath = Write-EvidenceText $CaseName 'archive-desktop-smoke.json' ($evidence | ConvertTo-Json -Depth 6)
+
+    [pscustomobject]@{
+        case = $CaseName
+        command = $exePath
+        arguments = @('--capture-ui-screenshot', $captureTempPath)
+        workingDirectory = $extractRoot
+        exitCode = $exitCode
+        uiOutputPath = $evidencePath
+        parsed = $evidence
+        screenshotPath = $screenshotPath
+    }
+}
+
 function Get-ZipEntries {
     param([string] $ZipPath)
 
@@ -717,6 +781,7 @@ Assert-Gate (@($contract.requiredSignals) -contains 'in-app-report-viewer') 'Pac
 Assert-Gate (@($contract.requiredSignals) -contains 'top-level-health-dashboard') 'Packaged contract must require top-level health dashboard support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'ui-screenshot-regression') 'Packaged contract must require UI screenshot regression evidence.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'copy-support-bundle-path') 'Packaged contract must require copy support bundle path support.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'scanner-friendly-desktop-packaging') 'Packaged contract must require scanner-friendly desktop packaging.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'transactional-deploy-repair') 'Packaged contract must require transactional deploy/repair support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'installed-state-ownership') 'Packaged contract must require installed-state ownership support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'safe-uninstall') 'Packaged contract must require safe uninstall support.' 'FoALoader.vortex.contract.json'
@@ -741,8 +806,14 @@ Assert-Gate ($contract.installerWrapper.diagnosticsReportRoot -eq 'FoALoader\rep
 Assert-Gate ($contract.installerWrapper.diagnosticsSummary -eq 'FoALoader\reports\diagnostics\FoALoaderDiagnostics_latest.txt') 'Packaged installer wrapper must expose the latest diagnostics summary path.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.installerWrapper.supportBundleRoot -eq 'FoALoader\support-bundles') 'Packaged installer wrapper must expose FoALoader\support-bundles as supportBundleRoot.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.executable -eq 'FoALoader.Tools.exe') 'Packaged contract must expose FoALoader.Tools.exe.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.desktopTool.assembly -eq 'FoALoader.Tools.dll') 'Packaged contract must expose the framework-dependent desktop tool assembly.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.desktopTool.deps -eq 'FoALoader.Tools.deps.json') 'Packaged contract must expose the desktop tool deps manifest.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.desktopTool.runtimeConfig -eq 'FoALoader.Tools.runtimeconfig.json') 'Packaged contract must expose the desktop tool runtime config.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.targetFramework -eq 'net8.0-windows') 'Packaged desktop tool must target net8.0-windows.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.desktopTool.runtime -eq 'Microsoft.WindowsDesktop.App 8') 'Packaged desktop tool must use the installed Microsoft Windows Desktop runtime 8 lane.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.desktopTool.packaging -eq 'framework-dependent-multi-file') 'Packaged desktop tool must use scanner-friendly framework-dependent multi-file packaging.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.uiAssets.storage -eq 'embedded-resource') 'Packaged desktop tool must declare embedded-resource UI assets.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.desktopTool.uiAssets.assembly -eq 'FoALoader.Tools.dll') 'Packaged desktop tool must declare UI assets embedded in FoALoader.Tools.dll.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'OrganizeLogs') 'Packaged desktop tool modes must include OrganizeLogs.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'FullDiagnostics') 'Packaged desktop tool modes must include FullDiagnostics.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'PluginInventory') 'Packaged desktop tool modes must include PluginInventory.' 'FoALoader.vortex.contract.json'
@@ -754,9 +825,21 @@ Assert-Gate (@($contract.desktopTool.modes) -contains 'RefreshReports') 'Package
 Assert-Gate (@($contract.desktopTool.modes) -contains 'CopySupportBundlePath') 'Packaged desktop tool modes must include CopySupportBundlePath.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'HealthDashboard') 'Packaged desktop tool modes must include HealthDashboard.' 'FoALoader.vortex.contract.json'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.exe') -PathType Leaf) 'Packaged desktop repair/validation executable is missing.' 'FoALoader.Tools.exe'
+Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.dll') -PathType Leaf) 'Packaged framework-dependent desktop tool assembly is missing.' 'FoALoader.Tools.dll'
+Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.deps.json') -PathType Leaf) 'Packaged desktop tool deps manifest is missing.' 'FoALoader.Tools.deps.json'
+Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.runtimeconfig.json') -PathType Leaf) 'Packaged desktop tool runtime config is missing.' 'FoALoader.Tools.runtimeconfig.json'
+Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.security-notes.txt') -PathType Leaf) 'Packaged security notes are missing.' 'FoALoader.security-notes.txt'
 Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.assets'))) 'Packaged desktop tool must not leave raw FoALoader.Tools.assets files beside the executable.' 'FoALoader.Tools.assets'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader\scripts\Invoke-FoAMonoLoaderInstaller.ps1') -PathType Leaf) 'Packaged helper scripts must live under FoALoader\scripts.' 'FoALoader\scripts'
 Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $PackageRoot 'Invoke-FoAMonoLoaderInstaller.ps1') -PathType Leaf)) 'Packaged helper scripts must not be dumped into the package root.' 'Invoke-FoAMonoLoaderInstaller.ps1'
+
+if (-not [string]::IsNullOrWhiteSpace($ArtifactPath)) {
+    $archiveDesktopResult = Invoke-ArchiveDesktopToolExtractionSmoke 'archive-extract-desktop-tool-smoke' $ArtifactPath $contract.desktopTool.executable
+    Assert-Gate ($archiveDesktopResult.exitCode -eq 0) "Extracted release archive desktop tool screenshot smoke exited with code '$($archiveDesktopResult.exitCode)'." $archiveDesktopResult.uiOutputPath
+    Assert-Gate ([string]::IsNullOrWhiteSpace($archiveDesktopResult.parsed.error)) "Extracted release archive desktop tool smoke failed: $($archiveDesktopResult.parsed.error)" $archiveDesktopResult.uiOutputPath
+    Assert-Gate ($archiveDesktopResult.parsed.screenshotExists -eq $true) 'Extracted release archive desktop tool did not write a screenshot.' $archiveDesktopResult.uiOutputPath
+    $caseResults.Add($archiveDesktopResult)
+}
 
 if (-not $SkipDesktopToolStartupSmoke) {
     $desktopStartupResult = Invoke-DesktopToolStartupSmoke 'desktop-tool-startup-smoke' $contract.desktopTool.executable

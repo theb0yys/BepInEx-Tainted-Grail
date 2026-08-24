@@ -71,6 +71,9 @@ $requiredFiles = @(
     [pscustomobject]@{ Path = 'doorstop_config.ini'; Code = 'NAT-003'; Stage = 'doorstop-config'; Message = 'Doorstop configuration file is missing.' },
     [pscustomobject]@{ Path = 'FoALoader.vortex.contract.json'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA installer/Vortex contract is missing.' },
     [pscustomobject]@{ Path = 'FoALoader.Tools.exe'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA desktop repair/validation tool is missing.' },
+    [pscustomobject]@{ Path = 'FoALoader.Tools.dll'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA desktop repair/validation tool assembly is missing.' },
+    [pscustomobject]@{ Path = 'FoALoader.Tools.deps.json'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA desktop tool dependency manifest is missing.' },
+    [pscustomobject]@{ Path = 'FoALoader.Tools.runtimeconfig.json'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA desktop tool runtime configuration is missing.' },
     [pscustomobject]@{ Path = 'FoALoader\scripts\Invoke-FoAMonoLoaderDiagnostics.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA full diagnostics script is missing.' },
     [pscustomobject]@{ Path = 'FoALoader\scripts\Invoke-FoAMonoLoaderInstaller.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA installer wrapper is missing.' },
     [pscustomobject]@{ Path = 'FoALoader\scripts\New-FoAMonoLoaderSupportBundle.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA support bundle script is missing.' },
@@ -79,6 +82,7 @@ $requiredFiles = @(
     [pscustomobject]@{ Path = 'FoALoader\scripts\Verify-FoAMonoLoaderPackage.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA package validator script is missing.' },
     [pscustomobject]@{ Path = '.doorstop_version'; Code = 'PKG-001'; Stage = 'package-layout'; Message = 'Required package file is missing.' },
     [pscustomobject]@{ Path = 'changelog.txt'; Code = 'PKG-001'; Stage = 'package-layout'; Message = 'Required package file is missing.' },
+    [pscustomobject]@{ Path = 'FoALoader.security-notes.txt'; Code = 'PKG-001'; Stage = 'package-layout'; Message = 'Required package security notes are missing.' },
     [pscustomobject]@{ Path = 'BepInEx\core\BepInEx.dll'; Code = 'BEP-001'; Stage = 'preloader-core'; Message = 'Required BepInEx core file is missing.' },
     [pscustomobject]@{ Path = 'BepInEx\core\BepInEx.Preloader.dll'; Code = 'BEP-001'; Stage = 'preloader-core'; Message = 'Required BepInEx preloader file is missing.' },
     [pscustomobject]@{ Path = 'BepInEx\core\0Harmony.dll'; Code = 'BEP-001'; Stage = 'preloader-core'; Message = 'Required BepInEx core dependency is missing.' },
@@ -111,7 +115,7 @@ foreach ($relativePath in $requiredDirectories) {
 
 $looseDesktopAssetsPath = Join-Path $root 'FoALoader.Tools.assets'
 if (Test-Path -LiteralPath $looseDesktopAssetsPath -PathType Container) {
-    $findings.Add((New-Finding 'PKG-001' 'package-layout' 'Error' 'FoALoader.Tools UI assets must be embedded in FoALoader.Tools.exe, not shipped as loose package-root files.' 'FoALoader.Tools.assets'))
+    $findings.Add((New-Finding 'PKG-001' 'package-layout' 'Error' 'FoALoader.Tools UI assets must be embedded in the desktop tool assembly, not shipped as loose package-root files.' 'FoALoader.Tools.assets'))
 }
 
 $looseRootScripts = @(
@@ -240,6 +244,15 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         }
         if ($manifest.components.desktopScreenshotRegressionGate -ne $true) {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest desktopScreenshotRegressionGate=true.' 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.desktopToolPackaging -ne 'framework-dependent-multi-file') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest desktopToolPackaging is '$($manifest.components.desktopToolPackaging)', expected framework-dependent-multi-file." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.desktopToolRuntime -ne 'Microsoft.WindowsDesktop.App 8') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest desktopToolRuntime is '$($manifest.components.desktopToolRuntime)', expected Microsoft.WindowsDesktop.App 8." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.scannerFriendlyPackaging -ne $true) {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest scannerFriendlyPackaging=true.' 'FoALoader.manifest.json'))
         }
         if ($manifest.components.toolScriptRoot -ne 'FoALoader\scripts') {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest toolScriptRoot is '$($manifest.components.toolScriptRoot)', expected FoALoader\scripts." 'FoALoader.manifest.json'))

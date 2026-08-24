@@ -30,7 +30,8 @@ internal static class UiRegressionCapture
     {
         try
         {
-            var directory = Path.GetDirectoryName(Path.GetFullPath(outputPath));
+            var fullOutputPath = Path.GetFullPath(outputPath);
+            var directory = Path.GetDirectoryName(fullOutputPath);
             if (!string.IsNullOrWhiteSpace(directory))
                 Directory.CreateDirectory(directory);
 
@@ -48,7 +49,7 @@ internal static class UiRegressionCapture
             form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, form.Size));
             using var stream = new MemoryStream();
             bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
-            File.WriteAllBytes(outputPath, stream.ToArray());
+            File.WriteAllBytes(fullOutputPath, stream.ToArray());
             form.Close();
             return 0;
         }

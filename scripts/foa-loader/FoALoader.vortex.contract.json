@@ -1,7 +1,7 @@
 {
   "schemaVersion": "foa-loader-vortex-contract-v1",
   "package": "FoA Mono Loader",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "targetGame": "Tainted Grail: The Fall of Avalon",
   "targetRuntime": "Windows x64 Unity Mono",
   "manifest": "FoALoader.manifest.json",
@@ -166,8 +166,12 @@
   },
   "desktopTool": {
     "executable": "FoALoader.Tools.exe",
+    "assembly": "FoALoader.Tools.dll",
+    "deps": "FoALoader.Tools.deps.json",
+    "runtimeConfig": "FoALoader.Tools.runtimeconfig.json",
     "targetFramework": "net8.0-windows",
-    "runtime": "Microsoft.WindowsDesktop.App 8.x",
+    "runtime": "Microsoft.WindowsDesktop.App 8",
+    "packaging": "framework-dependent-multi-file",
     "modes": [
       "Check",
       "Repair",
@@ -187,6 +191,7 @@
     ],
     "uiAssets": {
       "storage": "embedded-resource",
+      "assembly": "FoALoader.Tools.dll",
       "theme": "Dark Fantasy UI",
       "logo": "theB0yys_tainted_grail_teal.png"
     }
@@ -211,6 +216,7 @@
     "top-level-health-dashboard",
     "ui-screenshot-regression",
     "copy-support-bundle-path",
+    "scanner-friendly-desktop-packaging",
     "support-bundle-redaction"
   ],
   "disallowedSignals": [
