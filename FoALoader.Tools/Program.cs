@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -1271,7 +1272,7 @@ internal sealed class MainForm : Form
 
     private static string? ReadJsonRawString(JsonObject obj, string name)
     {
-        return obj[name]?.GetValue<string>();
+        return JsonReportValue.ReadNullableString(obj, name);
     }
 
     private void RememberSupportBundle(ToolJson parsed)
@@ -1462,7 +1463,7 @@ internal sealed class MainForm : Form
 
     private static string ReadJsonString(JsonObject obj, string name)
     {
-        return FormatReportValue(obj[name]);
+        return JsonReportValue.Format(obj[name]);
     }
 
     private static string ReadJsonArray(JsonObject obj, string name)
@@ -1474,25 +1475,7 @@ internal sealed class MainForm : Form
 
     private static string FormatReportValue(object? value)
     {
-        if (value is null)
-            return "None";
-
-        if (value is JsonValue jsonValue)
-        {
-            if (jsonValue.TryGetValue<string>(out var stringValue))
-                return string.IsNullOrWhiteSpace(stringValue) ? "None" : stringValue;
-
-            if (jsonValue.TryGetValue<bool>(out var boolValue))
-                return boolValue ? "True" : "False";
-
-            return jsonValue.ToJsonString(new JsonSerializerOptions { WriteIndented = false });
-        }
-
-        if (value is JsonNode jsonNode)
-            return jsonNode.ToJsonString(new JsonSerializerOptions { WriteIndented = false });
-
-        var text = value.ToString();
-        return string.IsNullOrWhiteSpace(text) ? "None" : text;
+        return JsonReportValue.Format(value);
     }
 
     private void ResizeFindingsColumns()
@@ -1517,6 +1500,68 @@ internal sealed class MainForm : Form
     private static string Quote(string value)
     {
         return "\"" + value.Replace("\"", "\\\"") + "\"";
+    }
+}
+
+internal static class JsonReportValue
+{
+    public static string? ReadNullableString(JsonObject obj, string name)
+    {
+        var value = obj[name];
+        if (value is null)
+            return null;
+
+        return FormatValue(value, nullForEmpty: true);
+    }
+
+    public static string Format(object? value)
+    {
+        if (value is null)
+            return "None";
+
+        return FormatValue(value, nullForEmpty: false) ?? "None";
+    }
+
+    private static string? FormatValue(object? value, bool nullForEmpty)
+    {
+        if (value is null)
+            return nullForEmpty ? null : "None";
+
+        if (value is JsonValue jsonValue)
+        {
+            if (jsonValue.TryGetValue<string>(out var stringValue))
+                return string.IsNullOrWhiteSpace(stringValue) && nullForEmpty ? null : EmptyAsNone(stringValue);
+
+            if (jsonValue.TryGetValue<bool>(out var boolValue))
+                return boolValue ? "True" : "False";
+
+            if (jsonValue.TryGetValue<int>(out var intValue))
+                return intValue.ToString(CultureInfo.InvariantCulture);
+
+            if (jsonValue.TryGetValue<long>(out var longValue))
+                return longValue.ToString(CultureInfo.InvariantCulture);
+
+            if (jsonValue.TryGetValue<double>(out var doubleValue))
+                return doubleValue.ToString(CultureInfo.InvariantCulture);
+
+            if (jsonValue.TryGetValue<decimal>(out var decimalValue))
+                return decimalValue.ToString(CultureInfo.InvariantCulture);
+
+            return jsonValue.ToJsonString(new JsonSerializerOptions { WriteIndented = false });
+        }
+
+        if (value is JsonNode jsonNode)
+            return jsonNode.ToJsonString(new JsonSerializerOptions { WriteIndented = false });
+
+        var text = value.ToString();
+        if (string.IsNullOrWhiteSpace(text))
+            return nullForEmpty ? null : "None";
+        return text;
+    }
+
+    private static string EmptyAsNone(string value)
+    {
+        return string.IsNullOrWhiteSpace(value) ? "None" : value;
     }
 }
 
@@ -1652,7 +1697,7 @@ internal sealed record ToolJson(
 
     private static string? ReadNullableString(JsonObject obj, string name)
     {
-        return obj[name]?.GetValue<string>();
+        return JsonReportValue.ReadNullableString(obj, name);
     }
 }
 

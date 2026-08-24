@@ -34,7 +34,7 @@ $props = Read-RepoFile 'Directory.Build.props'
 Assert-True ($props -match '<BepInExVersionPrefix>5\.4\.23\.5</BepInExVersionPrefix>') 'BepInEx v5.4.23.5 must remain the Phase 1 FoA Mono baseline.'
 
 $build = Read-RepoFile 'build.cake'
-Assert-True ($build -match 'const string FOA_LOADER_VERSION = "1\.8\.2";') 'FoA Mono Loader product version must be 1.8.2 for the signed-release path and desktop paint-crash fix.'
+Assert-True ($build -match 'const string FOA_LOADER_VERSION = "1\.8\.3";') 'FoA Mono Loader product version must be 1.8.3 for the desktop report JSON startup fix.'
 Assert-True ($build -match 'const string DOORSTOP_VER = "4\.5\.0";') 'UnityDoorstop 4.5.0 must remain pinned.'
 Assert-True ($build -match 'const string DOORSTOP_WIN_FLAVOR = "verbose";') 'FoA Windows packages must use the official verbose Doorstop build for native bootstrap diagnostics.'
 Assert-True ($build -match 'doorstop_win_\{DOORSTOP_WIN_FLAVOR\}_\{DOORSTOP_VER\}\.zip') 'Build must download the configured Windows Doorstop flavor.'
@@ -230,7 +230,7 @@ Assert-True ($installerIntegration -match 'wrapper-safe-uninstall') 'Installer i
 $contractPath = Join-Path $RepositoryRoot 'scripts\foa-loader\FoALoader.vortex.contract.json'
 Assert-True (Test-Path -LiteralPath $contractPath -PathType Leaf) 'FoA Vortex/installer contract must exist.'
 $contract = Get-Content -LiteralPath $contractPath -Raw | ConvertFrom-Json
-Assert-True ($contract.version -eq '1.8.2') 'FoA Vortex/installer contract version must match the 1.8.2 signed-release path and desktop paint-crash fix.'
+Assert-True ($contract.version -eq '1.8.3') 'FoA Vortex/installer contract version must match the 1.8.3 desktop report JSON startup fix.'
 
 $releaseGatePath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderReleaseGate.ps1'
 Assert-True (Test-Path -LiteralPath $releaseGatePath -PathType Leaf) 'FoA release gate script must exist.'
@@ -343,8 +343,8 @@ Assert-True (Test-Path -LiteralPath $desktopToolProjectPath -PathType Leaf) 'FoA
 $desktopToolProject = Get-Content -LiteralPath $desktopToolProjectPath -Raw
 $null = [xml] $desktopToolProject
 Assert-True ($desktopToolProject -match '<TargetFramework>net8\.0-windows</TargetFramework>') 'FoA desktop tool must target net8.0-windows.'
-Assert-True ($desktopToolProject -match '<Version>1\.8\.2</Version>') 'FoA desktop tool project version must be 1.8.2.'
-Assert-True ($desktopToolProject -match '<AssemblyVersion>1\.8\.2\.0</AssemblyVersion>') 'FoA desktop tool assembly version must be 1.8.2.0.'
+Assert-True ($desktopToolProject -match '<Version>1\.8\.3</Version>') 'FoA desktop tool project version must be 1.8.3.'
+Assert-True ($desktopToolProject -match '<AssemblyVersion>1\.8\.3\.0</AssemblyVersion>') 'FoA desktop tool assembly version must be 1.8.3.0.'
 Assert-True ($desktopToolProject -match '<UseWindowsForms>true</UseWindowsForms>') 'FoA desktop tool must use Windows Forms.'
 Assert-True ($desktopToolProject -match '<SelfContained>false</SelfContained>') 'FoA desktop tool must use the installed Windows Desktop runtime.'
 Assert-True ($desktopToolProject -match '<PublishSingleFile>false</PublishSingleFile>') 'FoA desktop tool must avoid single-file packaging to reduce scanner false positives.'
@@ -370,6 +370,8 @@ Assert-True ($desktopToolProgram -match '--capture-ui-screenshot') 'FoA desktop 
 Assert-True ($desktopToolProgram -match '--paint-tiny-regression') 'FoA desktop tool must expose a tiny paint regression mode.'
 Assert-True ($desktopToolProgram -match 'PaintTinyRegression') 'FoA desktop tool must implement tiny paint regression.'
 Assert-True ($desktopToolProgram -match 'bounds\.Width < 4 \|\| bounds\.Height < 4') 'FoA desktop rounded panels must avoid AddArc on tiny paint rectangles.'
+Assert-True ($desktopToolProgram -match 'JsonReportValue') 'FoA desktop report readers must use scalar-safe JSON formatting.'
+Assert-True ($desktopToolProgram -match 'TryGetValue<long>') 'FoA desktop report readers must accept numeric JSON values in existing report files.'
 Assert-True ($desktopToolProgram -match 'UiRegressionCapture') 'FoA desktop tool must implement UI regression capture.'
 Assert-True ($desktopToolProgram -match 'DrawToBitmap') 'FoA desktop UI regression capture must render a full form bitmap.'
 Assert-True ($desktopToolProgram -match 'HealthDashboardCard') 'FoA desktop tool must render health dashboard cards.'
