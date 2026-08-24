@@ -1524,9 +1524,10 @@ internal sealed class FindingsListView : ListView
 
 internal sealed class ReportTabControl : UserControl
 {
-    private const int TabWidth = 240;
+    private const int MinimumTabWidth = 240;
     private const int TabHeight = 44;
     private const int TabGap = 4;
+    private const int TabTextHorizontalPadding = 64;
 
     private readonly FlowLayoutPanel _tabStrip = new();
     private readonly Panel _pageHost = new();
@@ -1576,7 +1577,7 @@ internal sealed class ReportTabControl : UserControl
         var index = _pages.Count;
         var tab = new ReportTabButton(title)
         {
-            Size = new Size(TabWidth, TabHeight),
+            Size = new Size(MeasureTabWidth(title, Font), TabHeight),
             Margin = new Padding(0, 0, TabGap, 0),
             Font = Font
         };
@@ -1587,6 +1588,12 @@ internal sealed class ReportTabControl : UserControl
 
         if (_pages.Count == 1)
             SelectPage(0);
+    }
+
+    private static int MeasureTabWidth(string title, Font font)
+    {
+        var textSize = TextRenderer.MeasureText(title, font, Size.Empty, TextFormatFlags.NoPrefix);
+        return Math.Max(MinimumTabWidth, textSize.Width + TabTextHorizontalPadding);
     }
 
     private void SelectPage(int index)

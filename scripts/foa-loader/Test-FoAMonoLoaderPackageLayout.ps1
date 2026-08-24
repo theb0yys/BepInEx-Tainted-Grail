@@ -34,7 +34,7 @@ $props = Read-RepoFile 'Directory.Build.props'
 Assert-True ($props -match '<BepInExVersionPrefix>5\.4\.23\.5</BepInExVersionPrefix>') 'BepInEx v5.4.23.5 must remain the Phase 1 FoA Mono baseline.'
 
 $build = Read-RepoFile 'build.cake'
-Assert-True ($build -match 'const string FOA_LOADER_VERSION = "1\.7\.2";') 'FoA Mono Loader product version must be 1.7.2 for the report-tab clipping fix release.'
+Assert-True ($build -match 'const string FOA_LOADER_VERSION = "1\.7\.3";') 'FoA Mono Loader product version must be 1.7.3 for the report-tab full-label fix release.'
 Assert-True ($build -match 'const string DOORSTOP_VER = "4\.5\.0";') 'UnityDoorstop 4.5.0 must remain pinned.'
 Assert-True ($build -match 'const string DOORSTOP_WIN_FLAVOR = "verbose";') 'FoA Windows packages must use the official verbose Doorstop build for native bootstrap diagnostics.'
 Assert-True ($build -match 'doorstop_win_\{DOORSTOP_WIN_FLAVOR\}_\{DOORSTOP_VER\}\.zip') 'Build must download the configured Windows Doorstop flavor.'
@@ -215,7 +215,7 @@ Assert-True ($installerIntegration -match 'wrapper-safe-uninstall') 'Installer i
 $contractPath = Join-Path $RepositoryRoot 'scripts\foa-loader\FoALoader.vortex.contract.json'
 Assert-True (Test-Path -LiteralPath $contractPath -PathType Leaf) 'FoA Vortex/installer contract must exist.'
 $contract = Get-Content -LiteralPath $contractPath -Raw | ConvertFrom-Json
-Assert-True ($contract.version -eq '1.7.2') 'FoA Vortex/installer contract version must match the 1.7.2 report-tab clipping fix release.'
+Assert-True ($contract.version -eq '1.7.3') 'FoA Vortex/installer contract version must match the 1.7.3 report-tab full-label fix release.'
 
 $releaseGatePath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderReleaseGate.ps1'
 Assert-True (Test-Path -LiteralPath $releaseGatePath -PathType Leaf) 'FoA release gate script must exist.'
@@ -334,7 +334,8 @@ Assert-True ($desktopToolProgram -match 'ReportToolbarButtonWidth') 'FoA desktop
 Assert-True ($desktopToolProgram -match 'ToolbarButtonHorizontalPadding') 'FoA desktop report toolbar buttons must include enough horizontal padding.'
 Assert-True ($desktopToolProgram -match 'ToolScriptRootRelativePath') 'FoA desktop tool must resolve packaged scripts from FoALoader\scripts.'
 Assert-True ($desktopToolProgram -match 'ResolveToolScript') 'FoA desktop tool must centralize script resolution.'
-Assert-True ($desktopToolProgram -match 'Size = new Size\(TabWidth, TabHeight\)') 'FoA desktop report tab boxes must use fixed custom dimensions.'
+Assert-True ($desktopToolProgram -match 'MeasureTabWidth') 'FoA desktop report tab boxes must size to full visible labels.'
+Assert-True ($desktopToolProgram -match 'TabTextHorizontalPadding') 'FoA desktop report tab labels must include measured horizontal padding.'
 Assert-True ($desktopToolProgram -match 'Clipboard\.SetText') 'FoA desktop tool must copy the latest support bundle path to the clipboard.'
 Assert-True ($desktopToolProgram -match 'Test-FoAMonoLoaderPlugins\.ps1') 'FoA desktop tool must call the plugin inventory script.'
 Assert-True ($desktopToolProgram -match 'New-FoAMonoLoaderSupportBundle\.ps1') 'FoA desktop tool must call the support bundle script.'
