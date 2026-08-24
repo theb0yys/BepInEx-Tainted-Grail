@@ -540,20 +540,26 @@ Set-Content -LiteralPath (Join-Path $organizeRoot 'FoALoader.bootstrap.log') -Va
     'severity=INFO code=FOA-BOOT-199 stage=preloader message=finished'
 )
 Set-Content -LiteralPath (Join-Path $organizeRoot 'doorstop_1.log') -Value "Doorstop enabled!`nInvoking method 00000000`nDone"
+Set-Content -LiteralPath (Join-Path $organizeRoot 'doorstop_extra.log') -Value 'Additional Doorstop backlog log.'
 Set-Content -LiteralPath (Join-Path $organizeRoot 'output_log.txt') -Value 'Doorstop output log exists.'
+Set-Content -LiteralPath (Join-Path $organizeRoot 'output_log_2.txt') -Value 'Rotated Doorstop output log exists.'
 $organizeResult = Invoke-InstallerWrapper $organizeRoot 'OrganizeLogs'
 Assert-True ($organizeResult.status -eq 'PASS') "Wrapper OrganizeLogs expected PASS, got '$($organizeResult.status)'."
 Assert-True ($organizeResult.healthState -eq 'PRELOADER_FINISHED') "Wrapper OrganizeLogs expected PRELOADER_FINISHED, got '$($organizeResult.healthState)'."
 Assert-True (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs') -PathType Container) 'Wrapper OrganizeLogs must create FoALoader\logs.'
 Assert-True (-not (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader.bootstrap.log') -PathType Leaf)) 'Wrapper OrganizeLogs must move root FoALoader.bootstrap.log.'
 Assert-True (-not (Test-Path -LiteralPath (Join-Path $organizeRoot 'doorstop_1.log') -PathType Leaf)) 'Wrapper OrganizeLogs must move root doorstop_*.log.'
+Assert-True (-not (Test-Path -LiteralPath (Join-Path $organizeRoot 'doorstop_extra.log') -PathType Leaf)) 'Wrapper OrganizeLogs must move root Doorstop backlog logs.'
 Assert-True (-not (Test-Path -LiteralPath (Join-Path $organizeRoot 'output_log.txt') -PathType Leaf)) 'Wrapper OrganizeLogs must move root output_log.txt.'
+Assert-True (-not (Test-Path -LiteralPath (Join-Path $organizeRoot 'output_log_2.txt') -PathType Leaf)) 'Wrapper OrganizeLogs must move rotated root output_log*.txt.'
 Assert-True (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs\bootstrap\FoALoader.bootstrap.log') -PathType Leaf) 'Wrapper OrganizeLogs must move bootstrap logs into FoALoader\logs\bootstrap.'
 Assert-True (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs\doorstop\doorstop_1.log') -PathType Leaf) 'Wrapper OrganizeLogs must move Doorstop logs into FoALoader\logs\doorstop.'
+Assert-True (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs\doorstop\doorstop_extra.log') -PathType Leaf) 'Wrapper OrganizeLogs must move extra Doorstop backlog logs into FoALoader\logs\doorstop.'
 Assert-True (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs\doorstop\output_log.txt') -PathType Leaf) 'Wrapper OrganizeLogs must move output_log.txt into FoALoader\logs\doorstop.'
+Assert-True (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs\doorstop\output_log_2.txt') -PathType Leaf) 'Wrapper OrganizeLogs must move rotated output_log*.txt into FoALoader\logs\doorstop.'
 Assert-True (@($organizeResult.actions | Where-Object { $_.action -eq 'organized-log' -and $_.category -eq 'installer' }).Count -eq 1) 'Wrapper OrganizeLogs must report installer log organization.'
 Assert-True (@($organizeResult.actions | Where-Object { $_.action -eq 'organized-log' -and $_.category -eq 'bootstrap' }).Count -eq 1) 'Wrapper OrganizeLogs must report bootstrap log organization.'
-Assert-True (@($organizeResult.actions | Where-Object { $_.action -eq 'organized-log' -and $_.category -eq 'doorstop' }).Count -eq 2) 'Wrapper OrganizeLogs must report Doorstop log organization.'
+Assert-True (@($organizeResult.actions | Where-Object { $_.action -eq 'organized-log' -and $_.category -eq 'doorstop' }).Count -eq 4) 'Wrapper OrganizeLogs must report Doorstop log organization.'
 
 $cleanRoot = Reset-CaseDeployment 'wrapper-clean-diagnostics'
 $userPluginDuringClean = Join-Path $cleanRoot 'BepInEx\plugins\User.Plugin.dll'
@@ -563,6 +569,8 @@ Set-Content -LiteralPath $userPluginDuringClean -Value 'user-plugin'
 Set-Content -LiteralPath $userConfigDuringClean -Value 'user-config'
 Set-Content -LiteralPath (Join-Path $cleanRoot 'FoALoader.bootstrap.log') -Value 'legacy bootstrap log'
 Set-Content -LiteralPath (Join-Path $cleanRoot 'doorstop_100.log') -Value 'legacy doorstop log'
+Set-Content -LiteralPath (Join-Path $cleanRoot 'doorstop_extra.log') -Value 'extra legacy doorstop log'
+Set-Content -LiteralPath (Join-Path $cleanRoot 'output_log_2.txt') -Value 'rotated legacy output log'
 New-Item -ItemType Directory -Path (Join-Path $cleanRoot 'FoALoader\logs\doorstop') -Force | Out-Null
 for ($i = 1; $i -le 5; $i++) {
     $doorstopLog = Join-Path $cleanRoot "FoALoader\logs\doorstop\doorstop_$i.log"
@@ -584,6 +592,8 @@ Assert-True ($cleanResult.status -eq 'PASS') "Wrapper CleanDiagnostics expected 
 Assert-True (Test-Path -LiteralPath (Join-Path $cleanRoot 'FoALoader\archives\diagnostics') -PathType Container) 'Wrapper CleanDiagnostics must create FoALoader\archives\diagnostics.'
 Assert-True (-not (Test-Path -LiteralPath (Join-Path $cleanRoot 'FoALoader.bootstrap.log') -PathType Leaf)) 'Wrapper CleanDiagnostics must archive legacy root bootstrap logs.'
 Assert-True (-not (Test-Path -LiteralPath (Join-Path $cleanRoot 'doorstop_100.log') -PathType Leaf)) 'Wrapper CleanDiagnostics must archive legacy root Doorstop logs.'
+Assert-True (-not (Test-Path -LiteralPath (Join-Path $cleanRoot 'doorstop_extra.log') -PathType Leaf)) 'Wrapper CleanDiagnostics must archive extra root Doorstop backlog logs.'
+Assert-True (-not (Test-Path -LiteralPath (Join-Path $cleanRoot 'output_log_2.txt') -PathType Leaf)) 'Wrapper CleanDiagnostics must archive rotated root output_log*.txt files.'
 Assert-True (-not (Test-Path -LiteralPath (Join-Path $cleanRoot 'FoALoader\reports\plugin-inventory\FoALoaderPluginInventory_20260824-000001.json') -PathType Leaf)) 'Wrapper CleanDiagnostics must archive stale timestamped report files.'
 Assert-True (Test-Path -LiteralPath (Join-Path $cleanRoot 'FoALoader\reports\plugin-inventory\FoALoaderPluginInventory_latest.json') -PathType Leaf) 'Wrapper CleanDiagnostics must preserve latest report aliases.'
 Assert-True (-not (Test-Path -LiteralPath $oldBundle -PathType Leaf)) 'Wrapper CleanDiagnostics must archive old support bundles.'

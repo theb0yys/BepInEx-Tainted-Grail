@@ -269,8 +269,8 @@ function Move-FoALoaderLogs {
         [pscustomobject]@{ Category = 'installer'; Filter = 'FoALoader.installer.log' },
         [pscustomobject]@{ Category = 'bootstrap'; Filter = 'FoALoader.bootstrap.log' },
         [pscustomobject]@{ Category = 'bootstrap'; Filter = 'preloader_*.log' },
-        [pscustomobject]@{ Category = 'doorstop'; Filter = 'doorstop_*.log' },
-        [pscustomobject]@{ Category = 'doorstop'; Filter = 'output_log.txt' }
+        [pscustomobject]@{ Category = 'doorstop'; Filter = 'doorstop*.log' },
+        [pscustomobject]@{ Category = 'doorstop'; Filter = 'output_log*.txt' }
     )
 
     foreach ($set in $knownLogSets) {
@@ -385,8 +385,8 @@ function Invoke-CleanDiagnosticState {
         [pscustomobject]@{ Category = 'legacy-root-logs'; Filter = 'FoALoader.installer.log' },
         [pscustomobject]@{ Category = 'legacy-root-logs'; Filter = 'FoALoader.bootstrap.log' },
         [pscustomobject]@{ Category = 'legacy-root-logs'; Filter = 'preloader_*.log' },
-        [pscustomobject]@{ Category = 'legacy-root-logs'; Filter = 'doorstop_*.log' },
-        [pscustomobject]@{ Category = 'legacy-root-logs'; Filter = 'output_log.txt' }
+        [pscustomobject]@{ Category = 'legacy-root-logs'; Filter = 'doorstop*.log' },
+        [pscustomobject]@{ Category = 'legacy-root-logs'; Filter = 'output_log*.txt' }
     )
 
     foreach ($set in $rootLogSets) {
@@ -399,7 +399,7 @@ function Invoke-CleanDiagnosticState {
     $doorstopLogRoot = Join-Path (Join-Path $Root $FoALogRootRelativePath) 'doorstop'
     if (Test-Path -LiteralPath $doorstopLogRoot -PathType Container) {
         $doorstopSpam = @(
-            Get-ChildItem -LiteralPath $doorstopLogRoot -File -Filter 'doorstop_*.log' -ErrorAction SilentlyContinue
+            Get-ChildItem -LiteralPath $doorstopLogRoot -File -Filter 'doorstop*.log' -ErrorAction SilentlyContinue
             Get-ChildItem -LiteralPath $doorstopLogRoot -File -Filter 'output_log*.txt' -ErrorAction SilentlyContinue
         )
         foreach ($file in $doorstopSpam) {

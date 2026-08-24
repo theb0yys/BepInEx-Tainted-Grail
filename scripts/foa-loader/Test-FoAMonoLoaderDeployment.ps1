@@ -158,8 +158,8 @@ $outputLogFiles = @(Get-UniqueLogFiles @(
     (Get-LogFiles $root 'FoALoader\logs\doorstop' 'output_log*.txt')
 ))
 $nativeDoorstopLogs = @(Get-UniqueLogFiles @(
-    (Get-LogFiles $root '' 'doorstop_*.log'),
-    (Get-LogFiles $root 'FoALoader\logs\doorstop' 'doorstop_*.log')
+    (Get-LogFiles $root '' 'doorstop*.log'),
+    (Get-LogFiles $root 'FoALoader\logs\doorstop' 'doorstop*.log')
 ))
 $preloaderLogs = @(Get-UniqueLogFiles @(
     (Get-LogFiles $root '' 'preloader_*.log'),

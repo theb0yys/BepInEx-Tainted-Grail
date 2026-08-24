@@ -363,7 +363,7 @@ It does not intentionally include raw plugin DLLs, saves, screenshots, or AppDat
         }
     }
 
-    foreach ($filter in @('FoALoader.installer.log', 'FoALoader.bootstrap.log', 'preloader_*.log', 'doorstop_*.log', 'output_log.txt')) {
+    foreach ($filter in @('FoALoader.installer.log', 'FoALoader.bootstrap.log', 'preloader_*.log', 'doorstop*.log', 'output_log*.txt')) {
         foreach ($file in @(Get-ChildItem -LiteralPath $deployment -Filter $filter -File -ErrorAction SilentlyContinue)) {
             Add-RedactedFile $file.FullName (Join-Path 'legacy-root-logs' $file.Name)
         }

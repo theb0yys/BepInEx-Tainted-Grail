@@ -1204,7 +1204,9 @@ Set-Content -LiteralPath (Join-Path $organizeRoot 'FoALoader.bootstrap.log') -Va
     'severity=INFO code=FOA-BOOT-199 stage=preloader message=finished'
 )
 Set-Content -LiteralPath (Join-Path $organizeRoot 'doorstop_1.log') -Value "Doorstop enabled!`nInvoking method 00000000`nDone"
+Set-Content -LiteralPath (Join-Path $organizeRoot 'doorstop_extra.log') -Value 'Additional Doorstop backlog log.'
 Set-Content -LiteralPath (Join-Path $organizeRoot 'output_log.txt') -Value 'Doorstop output log exists.'
+Set-Content -LiteralPath (Join-Path $organizeRoot 'output_log_2.txt') -Value 'Rotated Doorstop output log exists.'
 $organizeResult = Invoke-ContractCommand 'contract-organize-logs' $contract.installerWrapper.command $contract.installerWrapper.organizeLogsArguments $organizeRoot $wrapperLog
 Assert-Gate ($organizeResult.exitCode -eq 0) "Installer OrganizeLogs exited with code $($organizeResult.exitCode)." $organizeResult.uiOutputPath
 Assert-Gate ($organizeResult.parsed.status -eq 'PASS') "Installer OrganizeLogs expected PASS, got '$($organizeResult.parsed.status)'." $organizeResult.uiOutputPath
@@ -1212,13 +1214,17 @@ Assert-Gate ($successStates -contains $organizeResult.parsed.healthState) "Insta
 Assert-Gate (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs') -PathType Container) 'Installer OrganizeLogs did not create FoALoader\logs.' 'FoALoader\logs'
 Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader.bootstrap.log') -PathType Leaf)) 'Installer OrganizeLogs did not move root FoALoader.bootstrap.log.' 'FoALoader.bootstrap.log'
 Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $organizeRoot 'doorstop_1.log') -PathType Leaf)) 'Installer OrganizeLogs did not move root doorstop_*.log.' 'doorstop_1.log'
+Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $organizeRoot 'doorstop_extra.log') -PathType Leaf)) 'Installer OrganizeLogs did not move extra root Doorstop backlog logs.' 'doorstop_extra.log'
 Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $organizeRoot 'output_log.txt') -PathType Leaf)) 'Installer OrganizeLogs did not move root output_log.txt.' 'output_log.txt'
+Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $organizeRoot 'output_log_2.txt') -PathType Leaf)) 'Installer OrganizeLogs did not move rotated root output_log*.txt.' 'output_log_2.txt'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs\bootstrap\FoALoader.bootstrap.log') -PathType Leaf) 'Installer OrganizeLogs did not move bootstrap diagnostics into FoALoader\logs\bootstrap.' 'FoALoader\logs\bootstrap\FoALoader.bootstrap.log'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs\doorstop\doorstop_1.log') -PathType Leaf) 'Installer OrganizeLogs did not move Doorstop diagnostics into FoALoader\logs\doorstop.' 'FoALoader\logs\doorstop\doorstop_1.log'
+Assert-Gate (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs\doorstop\doorstop_extra.log') -PathType Leaf) 'Installer OrganizeLogs did not move extra Doorstop backlog logs into FoALoader\logs\doorstop.' 'FoALoader\logs\doorstop\doorstop_extra.log'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs\doorstop\output_log.txt') -PathType Leaf) 'Installer OrganizeLogs did not move output_log.txt into FoALoader\logs\doorstop.' 'FoALoader\logs\doorstop\output_log.txt'
+Assert-Gate (Test-Path -LiteralPath (Join-Path $organizeRoot 'FoALoader\logs\doorstop\output_log_2.txt') -PathType Leaf) 'Installer OrganizeLogs did not move rotated output_log*.txt into FoALoader\logs\doorstop.' 'FoALoader\logs\doorstop\output_log_2.txt'
 Assert-Gate (@($organizeResult.parsed.actions | Where-Object { $_.action -eq 'organized-log' -and $_.category -eq 'installer' }).Count -eq 1) 'Installer OrganizeLogs did not report installer log organization.' $organizeResult.uiOutputPath
 Assert-Gate (@($organizeResult.parsed.actions | Where-Object { $_.action -eq 'organized-log' -and $_.category -eq 'bootstrap' }).Count -eq 1) 'Installer OrganizeLogs did not report bootstrap log organization.' $organizeResult.uiOutputPath
-Assert-Gate (@($organizeResult.parsed.actions | Where-Object { $_.action -eq 'organized-log' -and $_.category -eq 'doorstop' }).Count -eq 2) 'Installer OrganizeLogs did not report Doorstop log organization.' $organizeResult.uiOutputPath
+Assert-Gate (@($organizeResult.parsed.actions | Where-Object { $_.action -eq 'organized-log' -and $_.category -eq 'doorstop' }).Count -eq 4) 'Installer OrganizeLogs did not report Doorstop log organization.' $organizeResult.uiOutputPath
 Assert-Gate (Test-Path -LiteralPath $organizeResult.installerLogPath -PathType Leaf) 'Installer OrganizeLogs did not write the organized installer log.' $organizeResult.installerLogPath
 $caseResults.Add($organizeResult)
 
@@ -1230,6 +1236,8 @@ Set-Content -LiteralPath $cleanUserPlugin -Value 'user-plugin'
 Set-Content -LiteralPath $cleanUserConfig -Value 'user-config'
 Set-Content -LiteralPath (Join-Path $cleanDiagnosticsRoot 'FoALoader.bootstrap.log') -Value 'legacy bootstrap log'
 Set-Content -LiteralPath (Join-Path $cleanDiagnosticsRoot 'doorstop_100.log') -Value 'legacy doorstop log'
+Set-Content -LiteralPath (Join-Path $cleanDiagnosticsRoot 'doorstop_extra.log') -Value 'extra legacy doorstop log'
+Set-Content -LiteralPath (Join-Path $cleanDiagnosticsRoot 'output_log_2.txt') -Value 'rotated legacy output log'
 New-Item -ItemType Directory -Path (Join-Path $cleanDiagnosticsRoot 'FoALoader\logs\doorstop') -Force | Out-Null
 for ($i = 1; $i -le 5; $i++) {
     $doorstopLog = Join-Path $cleanDiagnosticsRoot "FoALoader\logs\doorstop\doorstop_$i.log"
@@ -1252,6 +1260,8 @@ Assert-Gate ($cleanDiagnosticsResult.parsed.status -eq 'PASS') "Installer CleanD
 Assert-Gate (Test-Path -LiteralPath (Join-Path $cleanDiagnosticsRoot 'FoALoader\archives\diagnostics') -PathType Container) 'Installer CleanDiagnostics did not create FoALoader\archives\diagnostics.' $cleanDiagnosticsResult.uiOutputPath
 Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $cleanDiagnosticsRoot 'FoALoader.bootstrap.log') -PathType Leaf)) 'Installer CleanDiagnostics did not archive legacy root bootstrap logs.' $cleanDiagnosticsResult.uiOutputPath
 Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $cleanDiagnosticsRoot 'doorstop_100.log') -PathType Leaf)) 'Installer CleanDiagnostics did not archive legacy root Doorstop logs.' $cleanDiagnosticsResult.uiOutputPath
+Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $cleanDiagnosticsRoot 'doorstop_extra.log') -PathType Leaf)) 'Installer CleanDiagnostics did not archive extra root Doorstop backlog logs.' $cleanDiagnosticsResult.uiOutputPath
+Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $cleanDiagnosticsRoot 'output_log_2.txt') -PathType Leaf)) 'Installer CleanDiagnostics did not archive rotated root output_log*.txt files.' $cleanDiagnosticsResult.uiOutputPath
 Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $cleanDiagnosticsRoot 'FoALoader\reports\plugin-inventory\FoALoaderPluginInventory_20260824-000001.json') -PathType Leaf)) 'Installer CleanDiagnostics did not archive stale timestamped report files.' $cleanDiagnosticsResult.uiOutputPath
 Assert-Gate (Test-Path -LiteralPath (Join-Path $cleanDiagnosticsRoot 'FoALoader\reports\plugin-inventory\FoALoaderPluginInventory_latest.json') -PathType Leaf) 'Installer CleanDiagnostics must preserve latest report aliases.' $cleanDiagnosticsResult.uiOutputPath
 Assert-Gate (-not (Test-Path -LiteralPath $oldCleanBundle -PathType Leaf)) 'Installer CleanDiagnostics did not archive old support bundles.' $cleanDiagnosticsResult.uiOutputPath

@@ -79,7 +79,7 @@ function Get-RuntimeEvidenceFiles {
         }
     }
 
-    foreach ($filter in @('doorstop_*.log', 'preloader_*.log')) {
+    foreach ($filter in @('doorstop*.log', 'preloader_*.log')) {
         foreach ($file in @(Get-ChildItem -LiteralPath $root -Filter $filter -File -ErrorAction SilentlyContinue)) {
             $evidence.Add((Get-RelativeDeploymentPath $file.FullName))
         }

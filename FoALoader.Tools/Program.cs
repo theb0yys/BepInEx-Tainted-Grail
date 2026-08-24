@@ -318,6 +318,7 @@ internal sealed class MainForm : Form
     private readonly Icon? _windowIcon;
     private StartupRepairResult? _startupRepairResult;
     private string? _lastSupportBundlePath;
+    private ReportViewerForm? _reportViewer;
     private Control? _initialFocus;
 
     public MainForm()
@@ -357,6 +358,7 @@ internal sealed class MainForm : Form
     {
         if (disposing)
         {
+            _reportViewer?.Dispose();
             _windowIcon?.Dispose();
             _assets.Dispose();
         }
@@ -732,7 +734,7 @@ internal sealed class MainForm : Form
         button.MinimumSize = new Size(118, 34);
         button.Margin = new Padding(0, 4, 0, 0);
 
-        var card = new HealthDashboardCard(title, button, () => SelectReportPage(reportTab))
+        var card = new HealthDashboardCard(title, button, () => OpenReportPage(reportTab))
         {
             Dock = DockStyle.Fill,
             Margin = new Padding(column == 0 ? 0 : 6, 0, column == 3 ? 0 : 6, 0)
@@ -764,6 +766,7 @@ internal sealed class MainForm : Form
         outputPanel.Controls.Add(viewerGrid);
 
         var refreshWidth = ReportToolbarButtonWidth("Refresh Reports");
+        var openPageWidth = ReportToolbarButtonWidth("Open Report Page");
         var copyWidth = ReportToolbarButtonWidth("Copy Bundle Path");
         var toolbar = new TableLayoutPanel
         {
@@ -773,7 +776,7 @@ internal sealed class MainForm : Form
             BackColor = Color.Transparent
         };
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, refreshWidth + copyWidth + 18));
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, refreshWidth + openPageWidth + copyWidth + 30));
         viewerGrid.Controls.Add(toolbar, 0, 0);
 
         var title = new Label
@@ -790,12 +793,13 @@ internal sealed class MainForm : Form
         var actions = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 2,
+            ColumnCount = 3,
             RowCount = 1,
             BackColor = Color.Transparent,
             Padding = new Padding(0, 10, 0, 12)
         };
         actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, refreshWidth));
+        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, openPageWidth));
         actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, copyWidth));
         actions.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         toolbar.Controls.Add(actions, 1, 0);
@@ -809,10 +813,15 @@ internal sealed class MainForm : Form
         refreshButton.Margin = new Padding(0, 0, 12, 0);
         actions.Controls.Add(refreshButton, 0, 0);
 
+        var openPageButton = ActionButton("Open Report Page", OpenReportPageAsync, compact: true);
+        openPageButton.MinimumSize = new Size(openPageWidth - 12, 42);
+        openPageButton.Margin = new Padding(0, 0, 12, 0);
+        actions.Controls.Add(openPageButton, 1, 0);
+
         var copyButton = ActionButton("Copy Bundle Path", CopySupportBundlePath, compact: true);
         copyButton.MinimumSize = new Size(copyWidth - 6, 42);
         copyButton.Margin = new Padding(0);
-        actions.Controls.Add(copyButton, 1, 0);
+        actions.Controls.Add(copyButton, 2, 0);
 
         _reportTabs.Dock = DockStyle.Fill;
         AddReportPage("Command Output", _output);
@@ -853,7 +862,7 @@ internal sealed class MainForm : Form
         textBox.ReadOnly = true;
         textBox.WordWrap = false;
         textBox.DetectUrls = false;
-        textBox.ScrollBars = RichTextBoxScrollBars.Vertical;
+        textBox.ScrollBars = RichTextBoxScrollBars.Both;
         textBox.BorderStyle = BorderStyle.None;
         textBox.BackColor = Theme.PanelInner;
         textBox.ForeColor = Theme.Text;
@@ -1223,7 +1232,7 @@ internal sealed class MainForm : Form
             fullRoot,
             "Doorstop",
             "doorstop",
-            "doorstop_*.log",
+            "doorstop*.log",
             startedAtUtc,
             "Doorstop started",
             "Proxy loaded",
@@ -1251,7 +1260,7 @@ internal sealed class MainForm : Form
         if (runningAfterWait && moduleEvidence.ModulePath is null && !moduleEvidence.AccessFailed)
             findings.Add(new Finding("Warning", "NAT-002", "process-module", GetRelativeDisplayPath(fullRoot, exePath), "FoA is running, but winhttp.dll was not visible in the loaded module list."));
         if (!doorstopEvidence.Current)
-            findings.Add(new Finding("Warning", "NAT-003", "doorstop-log", doorstopEvidence.Path ?? "doorstop_*.log", "No current Doorstop log was observed for this launch window."));
+            findings.Add(new Finding("Warning", "NAT-003", "doorstop-log", doorstopEvidence.Path ?? "doorstop*.log", "No current Doorstop log was observed for this launch window."));
         if (!bootstrapEvidence.Current)
             findings.Add(new Finding("Warning", "MON-002", "bootstrap-log", bootstrapEvidence.Path ?? "FoALoader.bootstrap.log", "No current FoA bootstrap log was observed for this launch window."));
         if (!bepinexEvidence.Current)
@@ -1708,6 +1717,65 @@ internal sealed class MainForm : Form
     private void SelectReportPage(string title)
     {
         _reportTabs.SelectPageByTitle(title);
+        if (_reportViewer is not null && !_reportViewer.IsDisposed)
+        {
+            _reportViewer.UpdateReports(CreateReportSnapshots());
+            _reportViewer.SelectPage(title);
+        }
+    }
+
+    private Task OpenReportPageAsync()
+    {
+        OpenReportPage();
+        return Task.CompletedTask;
+    }
+
+    private void OpenReportPage(string? selectedTitle = null)
+    {
+        RefreshReportViewer();
+        var snapshots = CreateReportSnapshots();
+        if (_reportViewer is null || _reportViewer.IsDisposed)
+        {
+            _reportViewer = new ReportViewerForm(
+                _assets.Panel,
+                _assets.Button,
+                _assets.ButtonHover,
+                _windowIcon,
+                snapshots,
+                () =>
+                {
+                    RefreshReportViewer();
+                    return CreateReportSnapshots();
+                },
+                CopySupportBundlePath);
+            _reportViewer.FormClosed += (_, _) => _reportViewer = null;
+            _reportViewer.Show(this);
+        }
+        else
+        {
+            _reportViewer.UpdateReports(snapshots);
+            if (_reportViewer.WindowState == FormWindowState.Minimized)
+                _reportViewer.WindowState = FormWindowState.Normal;
+            _reportViewer.Activate();
+        }
+
+        if (!string.IsNullOrWhiteSpace(selectedTitle))
+            _reportViewer?.SelectPage(selectedTitle);
+    }
+
+    private IReadOnlyList<ReportSnapshot> CreateReportSnapshots()
+    {
+        return new[]
+        {
+            new ReportSnapshot("Command Output", _output.Text),
+            new ReportSnapshot("Diagnostics Summary", _diagnosticsSummary.Text),
+            new ReportSnapshot("Plugin Inventory", _pluginInventory.Text),
+            new ReportSnapshot("Plugin Compatibility", _pluginCompatibility.Text),
+            new ReportSnapshot("Log Diagnostics", _logDiagnostics.Text),
+            new ReportSnapshot("Package Health", _packageHealth.Text),
+            new ReportSnapshot("Signing Readiness", _signingReadiness.Text),
+            new ReportSnapshot("Loader Check", _loaderCheck.Text)
+        };
     }
 
     private void UpdateHealthDashboard(string root, ToolJson? parsed)
@@ -1803,8 +1871,8 @@ internal sealed class MainForm : Form
                 var name = Path.GetFileName(path);
                 return !string.IsNullOrWhiteSpace(name) &&
                        (name.StartsWith("FoALoader.", StringComparison.OrdinalIgnoreCase) ||
-                       name.StartsWith("doorstop_", StringComparison.OrdinalIgnoreCase) ||
-                       name.Equals("output_log.txt", StringComparison.OrdinalIgnoreCase));
+                       (name.StartsWith("doorstop", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".log", StringComparison.OrdinalIgnoreCase)) ||
+                       (name.StartsWith("output_log", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)));
             });
 
         if (legacyLogCount > 0)
@@ -2751,6 +2819,8 @@ internal sealed record LayoutMetrics(
     int BrowseButtonWidth,
     int CommandRailWidth);
 
+internal sealed record ReportSnapshot(string Title, string Text);
+
 internal sealed record Finding(string Severity, string Code, string Stage, string Path, string Message);
 
 internal sealed record PluginRisk(string Path, int Score, IReadOnlyList<string> Reasons);
@@ -2909,6 +2979,197 @@ internal static class ToolProcess
         var errorTask = process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync().ConfigureAwait(false);
         return (process.ExitCode, await outputTask.ConfigureAwait(false), await errorTask.ConfigureAwait(false));
+    }
+}
+
+internal sealed class ReportViewerForm : Form
+{
+    private readonly Image? _panel;
+    private readonly Image? _button;
+    private readonly Image? _buttonHover;
+    private readonly Icon? _ownedIcon;
+    private readonly Func<IReadOnlyList<ReportSnapshot>> _refreshReports;
+    private readonly Func<Task> _copyBundlePath;
+    private readonly ReportTabControl _tabs = new();
+    private readonly Dictionary<string, RichTextBox> _reportBoxes = new(StringComparer.OrdinalIgnoreCase);
+
+    public ReportViewerForm(
+        Image? panel,
+        Image? button,
+        Image? buttonHover,
+        Icon? icon,
+        IReadOnlyList<ReportSnapshot> reports,
+        Func<IReadOnlyList<ReportSnapshot>> refreshReports,
+        Func<Task> copyBundlePath)
+    {
+        _panel = panel;
+        _button = button;
+        _buttonHover = buttonHover;
+        _refreshReports = refreshReports;
+        _copyBundlePath = copyBundlePath;
+        _ownedIcon = icon is null ? null : (Icon)icon.Clone();
+
+        if (_ownedIcon is not null)
+            Icon = _ownedIcon;
+
+        Text = "FoA Mono Loader Reports";
+        StartPosition = FormStartPosition.CenterParent;
+        MinimumSize = new Size(1120, 720);
+        Size = GetInitialSize();
+        BackColor = Theme.Window;
+        ForeColor = Theme.Text;
+        Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
+        DoubleBuffered = true;
+
+        BuildLayout();
+        UpdateReports(reports);
+    }
+
+    public void UpdateReports(IReadOnlyList<ReportSnapshot> reports)
+    {
+        SuspendLayout();
+        try
+        {
+            foreach (var report in reports)
+            {
+                if (!_reportBoxes.TryGetValue(report.Title, out var box))
+                {
+                    box = CreateReportBox();
+                    _reportBoxes[report.Title] = box;
+                    _tabs.AddPage(report.Title, box);
+                }
+
+                box.Text = report.Text;
+            }
+        }
+        finally
+        {
+            ResumeLayout(true);
+        }
+    }
+
+    public void SelectPage(string title)
+    {
+        _tabs.SelectPageByTitle(title);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            _ownedIcon?.Dispose();
+
+        base.Dispose(disposing);
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        if (ClientSize.Width <= 0 || ClientSize.Height <= 0)
+            return;
+
+        using var brush = new LinearGradientBrush(ClientRectangle, Theme.Window, Theme.WindowBottom, 90f);
+        e.Graphics.FillRectangle(brush, ClientRectangle);
+    }
+
+    private void BuildLayout()
+    {
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Padding = new Padding(16),
+            BackColor = Color.Transparent
+        };
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 82));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        Controls.Add(root);
+
+        var toolbarPanel = new FantasyPanel(_panel)
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 0, 0, 12),
+            Padding = new Padding(18, 12, 18, 12)
+        };
+        root.Controls.Add(toolbarPanel, 0, 0);
+
+        var toolbar = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 1,
+            BackColor = Color.Transparent
+        };
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 210));
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 230));
+        toolbarPanel.Controls.Add(toolbar);
+
+        var title = new Label
+        {
+            Text = "Reports",
+            Dock = DockStyle.Fill,
+            ForeColor = Theme.Gold,
+            Font = new Font("Segoe UI Semibold", 16f, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+        toolbar.Controls.Add(title, 0, 0);
+
+        var refreshButton = CreateButton("Refresh Reports");
+        refreshButton.Margin = new Padding(0, 4, 12, 4);
+        refreshButton.Click += (_, _) => UpdateReports(_refreshReports());
+        toolbar.Controls.Add(refreshButton, 1, 0);
+
+        var copyButton = CreateButton("Copy Bundle Path");
+        copyButton.Margin = new Padding(0, 4, 0, 4);
+        copyButton.Click += async (_, _) => await _copyBundlePath().ConfigureAwait(true);
+        toolbar.Controls.Add(copyButton, 2, 0);
+
+        var body = new FantasyPanel(_panel)
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(12),
+            Margin = Padding.Empty
+        };
+        root.Controls.Add(body, 0, 1);
+
+        _tabs.Dock = DockStyle.Fill;
+        body.Controls.Add(_tabs);
+    }
+
+    private FantasyButton CreateButton(string text)
+    {
+        return new FantasyButton(_button, _buttonHover)
+        {
+            Text = text,
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold),
+            MinimumSize = new Size(160, 40)
+        };
+    }
+
+    private static RichTextBox CreateReportBox()
+    {
+        return new RichTextBox
+        {
+            Dock = DockStyle.Fill,
+            Multiline = true,
+            ReadOnly = true,
+            WordWrap = false,
+            DetectUrls = false,
+            ScrollBars = RichTextBoxScrollBars.Both,
+            BorderStyle = BorderStyle.None,
+            BackColor = Theme.PanelInner,
+            ForeColor = Theme.Text,
+            Font = new Font("Consolas", 10.25f, FontStyle.Regular)
+        };
+    }
+
+    private static Size GetInitialSize()
+    {
+        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1440, 900);
+        var width = Math.Min(area.Width - 80, Math.Max(1280, (int)Math.Round(area.Width * 0.82)));
+        var height = Math.Min(area.Height - 80, Math.Max(840, (int)Math.Round(area.Height * 0.84)));
+        return new Size(Math.Max(1120, width), Math.Max(720, height));
     }
 }
 
@@ -3252,13 +3513,13 @@ internal sealed class ReportTabControl : UserControl
             Margin = Padding.Empty,
             Padding = Padding.Empty
         };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, TabHeight + 6));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, TabHeight + SystemInformation.HorizontalScrollBarHeight + 8));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         _tabStrip.Dock = DockStyle.Fill;
         _tabStrip.FlowDirection = FlowDirection.LeftToRight;
         _tabStrip.WrapContents = false;
-        _tabStrip.AutoScroll = false;
+        _tabStrip.AutoScroll = true;
         _tabStrip.BackColor = Color.Transparent;
         _tabStrip.Margin = Padding.Empty;
         _tabStrip.Padding = new Padding(0, 0, 0, 2);
