@@ -483,10 +483,10 @@ internal sealed class MainForm : Form
         actions.Controls.Add(copyButton, 1, 0);
 
         _reportTabs.Dock = DockStyle.Fill;
-        _reportTabs.Controls.Add(CreateReportPage("Command Output", _output));
-        _reportTabs.Controls.Add(CreateReportPage("Diagnostics Summary", _diagnosticsSummary));
-        _reportTabs.Controls.Add(CreateReportPage("Plugin Inventory", _pluginInventory));
-        _reportTabs.Controls.Add(CreateReportPage("Package Health", _packageHealth));
+        AddReportPage("Command Output", _output);
+        AddReportPage("Diagnostics Summary", _diagnosticsSummary);
+        AddReportPage("Plugin Inventory", _pluginInventory);
+        AddReportPage("Package Health", _packageHealth);
         viewerGrid.Controls.Add(_reportTabs, 0, 1);
 
         return outputPanel;
@@ -504,17 +504,10 @@ internal sealed class MainForm : Form
         return Math.Max(82, TextHeight("Refresh Reports", font) + 48);
     }
 
-    private static TabPage CreateReportPage(string title, RichTextBox textBox)
+    private void AddReportPage(string title, RichTextBox textBox)
     {
-        var page = new TabPage(title)
-        {
-            BackColor = Theme.PanelInner,
-            ForeColor = Theme.Text,
-            Padding = new Padding(8)
-        };
         ConfigureReportBox(textBox);
-        page.Controls.Add(textBox);
-        return page;
+        _reportTabs.AddPage(title, textBox);
     }
 
     private static void ConfigureReportBox(RichTextBox textBox)
@@ -1529,47 +1522,155 @@ internal sealed class FindingsListView : ListView
     }
 }
 
-internal sealed class ReportTabControl : TabControl
+internal sealed class ReportTabControl : UserControl
 {
+    private const int TabWidth = 240;
+    private const int TabHeight = 44;
+    private const int TabGap = 4;
+
+    private readonly FlowLayoutPanel _tabStrip = new();
+    private readonly Panel _pageHost = new();
+    private readonly List<ReportPageEntry> _pages = new();
+
     public ReportTabControl()
     {
         Dock = DockStyle.Fill;
-        DrawMode = TabDrawMode.OwnerDrawFixed;
         Font = new Font("Segoe UI Semibold", 9f, FontStyle.Bold);
-        ItemSize = new Size(240, 34);
-        Padding = new Point(16, 4);
-        SizeMode = TabSizeMode.Fixed;
         BackColor = Theme.PanelInner;
         DoubleBuffered = true;
+
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, TabHeight + 6));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        _tabStrip.Dock = DockStyle.Fill;
+        _tabStrip.FlowDirection = FlowDirection.LeftToRight;
+        _tabStrip.WrapContents = false;
+        _tabStrip.AutoScroll = false;
+        _tabStrip.BackColor = Color.Transparent;
+        _tabStrip.Margin = Padding.Empty;
+        _tabStrip.Padding = new Padding(0, 0, 0, 2);
+
+        _pageHost.Dock = DockStyle.Fill;
+        _pageHost.BackColor = Theme.PanelInner;
+        _pageHost.Margin = Padding.Empty;
+        _pageHost.Padding = new Padding(8);
+
+        layout.Controls.Add(_tabStrip, 0, 0);
+        layout.Controls.Add(_pageHost, 0, 1);
+        Controls.Add(layout);
     }
 
-    protected override void OnControlAdded(ControlEventArgs e)
+    public void AddPage(string title, Control content)
     {
-        base.OnControlAdded(e);
-        if (e.Control is TabPage page)
+        content.Dock = DockStyle.Fill;
+
+        var index = _pages.Count;
+        var tab = new ReportTabButton(title)
         {
-            page.BackColor = Theme.PanelInner;
-            page.ForeColor = Theme.Text;
+            Size = new Size(TabWidth, TabHeight),
+            Margin = new Padding(0, 0, TabGap, 0),
+            Font = Font
+        };
+        tab.Click += (_, _) => SelectPage(index);
+
+        _pages.Add(new ReportPageEntry(content, tab));
+        _tabStrip.Controls.Add(tab);
+
+        if (_pages.Count == 1)
+            SelectPage(0);
+    }
+
+    private void SelectPage(int index)
+    {
+        if (index < 0 || index >= _pages.Count)
+            return;
+
+        _pageHost.Controls.Clear();
+        _pageHost.Controls.Add(_pages[index].Content);
+
+        for (var i = 0; i < _pages.Count; i++)
+            _pages[i].Tab.IsSelected = i == index;
+    }
+}
+
+internal sealed class ReportPageEntry
+{
+    public ReportPageEntry(Control content, ReportTabButton tab)
+    {
+        Content = content;
+        Tab = tab;
+    }
+
+    public Control Content { get; }
+    public ReportTabButton Tab { get; }
+}
+
+internal sealed class ReportTabButton : Control
+{
+    private bool _hovered;
+    private bool _isSelected;
+
+    public ReportTabButton(string text)
+    {
+        Text = text;
+        Cursor = Cursors.Hand;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+    }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected == value)
+                return;
+
+            _isSelected = value;
+            Invalidate();
         }
     }
 
-    protected override void OnDrawItem(DrawItemEventArgs e)
+    protected override void OnMouseEnter(EventArgs e)
     {
-        var selected = e.Index == SelectedIndex;
-        var bounds = GetTabRect(e.Index);
+        base.OnMouseEnter(e);
+        _hovered = true;
+        Invalidate();
+    }
 
-        using var background = new SolidBrush(selected ? Theme.PanelInner : Theme.Header);
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        _hovered = false;
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
+
+        using var background = new SolidBrush(IsSelected ? Theme.PanelInner : (_hovered ? Theme.Button : Theme.Header));
         e.Graphics.FillRectangle(background, bounds);
 
-        using var border = new Pen(selected ? Theme.Gold : Theme.HeaderBorder);
-        e.Graphics.DrawRectangle(border, Rectangle.Inflate(bounds, -1, -1));
+        using var border = new Pen(IsSelected ? Theme.Gold : Theme.HeaderBorder);
+        e.Graphics.DrawRectangle(border, bounds);
 
+        var textBounds = Rectangle.Inflate(bounds, -10, -2);
         TextRenderer.DrawText(
             e.Graphics,
-            TabPages[e.Index].Text,
+            Text,
             Font,
-            Rectangle.Inflate(bounds, -8, -2),
-            selected ? Theme.Gold : Theme.MutedText,
+            textBounds,
+            IsSelected ? Theme.Gold : Theme.MutedText,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
 }

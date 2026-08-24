@@ -92,11 +92,11 @@ The gate requires a release zip that preserves deployable plugin/patcher paths, 
 
 ## Phase 6 Stable Release
 
-FoA Mono Loader `1.7.1` is the UI/script-layout polish release for the FoA Windows x64 Unity Mono runtime. The package keeps the same BepInEx v5 plugin API and does not include gameplay mods.
+FoA Mono Loader `1.7.2` is the report-tab clipping fix release for the FoA Windows x64 Unity Mono runtime. The package keeps the same BepInEx v5 plugin API and does not include gameplay mods.
 
 Stable release criteria:
 
-- Product version is `1.7.1` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
+- Product version is `1.7.2` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
 - Source commit in `FoALoader.manifest.json` and `.attestation.json` matches the committed source used for packaging.
 - Windows proxy is official UnityDoorstop `4.5.0` verbose build and emits `doorstop_*.log`.
 - Doorstop config has `redirect_output_log = true`, `ignore_disable_switch = true`, and `dll_search_path_override = BepInEx\core`.
@@ -107,7 +107,7 @@ Stable release criteria:
 - The installer contract exposes `OrganizeLogs`; release tests prove legacy root-level loader logs move into `FoALoader\logs`.
 - The installer contract exposes transactional deploy/repair and safe uninstall; release tests prove ownership state, last-transaction evidence, and preservation of user plugin files during uninstall.
 - `Open Logs`, `Open Reports`, and `Open Bundles` in the desktop tool open `FoALoader\logs`, `FoALoader\reports`, and `FoALoader\support-bundles`, creating those folders when needed.
-- The desktop tool's report viewer has tabs for command output, latest diagnostics summary, plugin inventory, and package health.
+- The desktop tool's report viewer has custom-drawn tab boxes for command output, latest diagnostics summary, plugin inventory, and package health, avoiding native tab-strip clipping under high-DPI scaling.
 - `Refresh Reports` and `Copy Bundle Path` use measured toolbar button widths, reserved toolbar height, and wider report tabs so labels are readable under high-DPI scaling.
 - `Copy Bundle Path` copies the latest support bundle zip path when diagnostics or support-bundle evidence exists.
 - The installer contract exposes full diagnostics, plugin inventory, and support bundle commands; release tests prove JSON/CSV/text report files are generated and the support bundle contains redacted JSON/log/report evidence with no raw DLL files.
