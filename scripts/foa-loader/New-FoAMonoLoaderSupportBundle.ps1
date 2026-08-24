@@ -9,6 +9,8 @@ param(
 
     [string] $PluginInventoryScriptPath,
 
+    [string] $LogDiagnosticsScriptPath,
+
     [string] $ValidatorPath,
 
     [int] $MaxTextFileBytes = 2097152,
@@ -297,6 +299,22 @@ It does not intentionally include raw plugin DLLs, saves, screenshots, or AppDat
         }
     } else {
         $findings.Add((New-Finding 'SUP-001' 'support-bundle' 'Warning' 'Plugin inventory script was not found.' 'Test-FoAMonoLoaderPlugins.ps1'))
+    }
+
+    $logDiagnosticsScript = Resolve-ToolScript $LogDiagnosticsScriptPath 'Test-FoAMonoLoaderLogDiagnostics.ps1'
+    if ($null -ne $logDiagnosticsScript) {
+        try {
+            $logDiagnosticsJson = & $logDiagnosticsScript -DeploymentRoot $deployment -WriteReport -AsJson -NoThrow
+            Write-RedactedText 'reports/log-diagnostics.json' (($logDiagnosticsJson | Out-String).Trim())
+            $logDiagnosticsResult = $logDiagnosticsJson | ConvertFrom-Json
+            foreach ($finding in @($logDiagnosticsResult.findings)) {
+                $findings.Add($finding)
+            }
+        } catch {
+            $findings.Add((New-Finding 'SUP-001' 'support-bundle' 'Warning' "Log diagnostics report failed: $($_.Exception.Message)" $logDiagnosticsScript))
+        }
+    } else {
+        $findings.Add((New-Finding 'SUP-001' 'support-bundle' 'Warning' 'Log diagnostics script was not found.' 'Test-FoAMonoLoaderLogDiagnostics.ps1'))
     }
 
     $validator = Resolve-ToolScript $ValidatorPath 'Verify-FoAMonoLoaderPackage.ps1'

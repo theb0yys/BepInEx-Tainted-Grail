@@ -1,7 +1,7 @@
 {
   "schemaVersion": "foa-loader-vortex-contract-v1",
   "package": "FoA Mono Loader",
-  "version": "1.8.5",
+  "version": "1.8.6",
   "targetGame": "Tainted Grail: The Fall of Avalon",
   "targetRuntime": "Windows x64 Unity Mono",
   "manifest": "FoALoader.manifest.json",
@@ -156,6 +156,18 @@
       "-AsJson",
       "-NoThrow"
     ],
+    "logDiagnosticsArguments": [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "FoALoader\\scripts\\Test-FoAMonoLoaderLogDiagnostics.ps1",
+      "-DeploymentRoot",
+      "{gameRoot}",
+      "-WriteReport",
+      "-AsJson",
+      "-NoThrow"
+    ],
     "supportBundleArguments": [
       "-NoProfile",
       "-ExecutionPolicy",
@@ -173,6 +185,7 @@
     "logRoot": "FoALoader\\logs",
     "reportRoot": "FoALoader\\reports",
     "pluginInventoryReportRoot": "FoALoader\\reports\\plugin-inventory",
+    "logDiagnosticsReportRoot": "FoALoader\\reports\\log-diagnostics",
     "diagnosticsReportRoot": "FoALoader\\reports\\diagnostics",
     "diagnosticsSummary": "FoALoader\\reports\\diagnostics\\FoALoaderDiagnostics_latest.txt",
     "supportBundleRoot": "FoALoader\\support-bundles",
@@ -199,6 +212,7 @@
       "OrganizeLogs",
       "FullDiagnostics",
       "PluginInventory",
+      "LogDiagnostics",
       "SupportBundle",
       "VerifyPackage",
       "OpenLogs",
@@ -246,6 +260,8 @@
     "diagnostics-summary-text",
     "plugin-inventory",
     "plugin-inventory-report-files",
+    "log-diagnostic-rules",
+    "log-diagnostics-report-files",
     "report-folder-shortcuts",
     "in-app-report-viewer",
     "top-level-health-dashboard",

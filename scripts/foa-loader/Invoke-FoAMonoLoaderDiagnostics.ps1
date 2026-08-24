@@ -9,6 +9,8 @@ param(
 
     [string] $PluginInventoryScriptPath,
 
+    [string] $LogDiagnosticsScriptPath,
+
     [string] $ValidatorPath,
 
     [string] $SupportBundleScriptPath,
@@ -148,6 +150,9 @@ function Invoke-Component {
             $state = $parsed.pluginState
         }
         if ([string]::IsNullOrWhiteSpace($state)) {
+            $state = $parsed.logDiagnosticsState
+        }
+        if ([string]::IsNullOrWhiteSpace($state)) {
             $state = $parsed.bundleState
         }
         if ([string]::IsNullOrWhiteSpace($state)) {
@@ -255,6 +260,8 @@ function Write-DiagnosticsSummary {
     $lines.Add("- Latest diagnostics summary: $(Format-SummaryValue $Result.latestSummaryTextPath)")
     $lines.Add("- Plugin inventory JSON: $(Format-SummaryValue $Result.pluginJsonReportPath)")
     $lines.Add("- Plugin inventory CSV: $(Format-SummaryValue $Result.pluginCsvReportPath)")
+    $lines.Add("- Log diagnostics JSON: $(Format-SummaryValue $Result.logDiagnosticsJsonReportPath)")
+    $lines.Add("- Log diagnostics summary: $(Format-SummaryValue $Result.logDiagnosticsTextReportPath)")
     $lines.Add("- Support bundle: $(Format-SummaryValue $Result.supportBundlePath)")
 
     Set-Content -LiteralPath $SummaryPath -Value $lines.ToArray() -Encoding UTF8
@@ -297,6 +304,13 @@ if (-not (Test-Path -LiteralPath $deployment -PathType Container)) {
         NoThrow = $true
     }))
 
+    $components.Add((Invoke-Component 'Log Diagnostics' 'Test-FoAMonoLoaderLogDiagnostics.ps1' $LogDiagnosticsScriptPath @{
+        DeploymentRoot = $deployment
+        WriteReport = $true
+        AsJson = $true
+        NoThrow = $true
+    }))
+
     $preSupportStatus = Get-ComponentStatus -Components $components.ToArray()
     $preSupportState = if ($preSupportStatus -eq 'FAIL') { 'DIAGNOSTICS_FAILED' } elseif ($preSupportStatus -eq 'WARN') { 'DIAGNOSTICS_WARNING' } else { 'DIAGNOSTICS_READY' }
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -318,6 +332,8 @@ if (-not (Test-Path -LiteralPath $deployment -PathType Container)) {
         supportBundlePath = $null
         pluginJsonReportPath = $components | Where-Object { $_.name -eq 'Plugin Inventory' } | Select-Object -ExpandProperty parsed -ErrorAction SilentlyContinue | Select-Object -ExpandProperty jsonReportPath -ErrorAction SilentlyContinue
         pluginCsvReportPath = $components | Where-Object { $_.name -eq 'Plugin Inventory' } | Select-Object -ExpandProperty parsed -ErrorAction SilentlyContinue | Select-Object -ExpandProperty csvReportPath -ErrorAction SilentlyContinue
+        logDiagnosticsJsonReportPath = $components | Where-Object { $_.name -eq 'Log Diagnostics' } | Select-Object -ExpandProperty parsed -ErrorAction SilentlyContinue | Select-Object -ExpandProperty jsonReportPath -ErrorAction SilentlyContinue
+        logDiagnosticsTextReportPath = $components | Where-Object { $_.name -eq 'Log Diagnostics' } | Select-Object -ExpandProperty parsed -ErrorAction SilentlyContinue | Select-Object -ExpandProperty textReportPath -ErrorAction SilentlyContinue
         checkedAtUtc = [DateTime]::UtcNow.ToString('o')
         components = $components.ToArray()
         findings = $findings.ToArray()
@@ -331,6 +347,7 @@ if (-not (Test-Path -LiteralPath $deployment -PathType Container)) {
     $components.Add((Invoke-Component 'Support Bundle' 'New-FoAMonoLoaderSupportBundle.ps1' $SupportBundleScriptPath @{
         DeploymentRoot = $deployment
         PackageRoot = $package
+        LogDiagnosticsScriptPath = $LogDiagnosticsScriptPath
         AsJson = $true
         NoThrow = $true
     }))
@@ -351,6 +368,7 @@ if ([string]::IsNullOrWhiteSpace($reportPath) -and (Test-Path -LiteralPath $depl
 }
 
 $pluginComponent = $components | Where-Object { $_.name -eq 'Plugin Inventory' } | Select-Object -First 1
+$logDiagnosticsComponent = $components | Where-Object { $_.name -eq 'Log Diagnostics' } | Select-Object -First 1
 $supportComponent = $components | Where-Object { $_.name -eq 'Support Bundle' } | Select-Object -First 1
 
 $result = [pscustomobject]@{
@@ -366,6 +384,8 @@ $result = [pscustomobject]@{
     supportBundlePath = if ($null -ne $supportComponent -and $null -ne $supportComponent.parsed) { $supportComponent.parsed.bundlePath } else { $null }
     pluginJsonReportPath = if ($null -ne $pluginComponent -and $null -ne $pluginComponent.parsed) { $pluginComponent.parsed.jsonReportPath } else { $null }
     pluginCsvReportPath = if ($null -ne $pluginComponent -and $null -ne $pluginComponent.parsed) { $pluginComponent.parsed.csvReportPath } else { $null }
+    logDiagnosticsJsonReportPath = if ($null -ne $logDiagnosticsComponent -and $null -ne $logDiagnosticsComponent.parsed) { $logDiagnosticsComponent.parsed.jsonReportPath } else { $null }
+    logDiagnosticsTextReportPath = if ($null -ne $logDiagnosticsComponent -and $null -ne $logDiagnosticsComponent.parsed) { $logDiagnosticsComponent.parsed.textReportPath } else { $null }
     checkedAtUtc = [DateTime]::UtcNow.ToString('o')
     components = $components.ToArray()
     findings = $findings.ToArray()

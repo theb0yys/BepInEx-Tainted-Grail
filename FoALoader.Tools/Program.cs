@@ -293,7 +293,7 @@ internal static class CrashLogger
 
 internal sealed class MainForm : Form
 {
-    private const int ActionButtonCount = 15;
+    private const int ActionButtonCount = 16;
     private const int ToolbarButtonHorizontalPadding = 96;
     private static readonly string ToolScriptRootRelativePath = Path.Combine("FoALoader", "scripts");
 
@@ -307,6 +307,7 @@ internal sealed class MainForm : Form
     private readonly RichTextBox _diagnosticsSummary = new();
     private readonly RichTextBox _pluginInventory = new();
     private readonly RichTextBox _pluginCompatibility = new();
+    private readonly RichTextBox _logDiagnostics = new();
     private readonly RichTextBox _packageHealth = new();
     private readonly RichTextBox _signingReadiness = new();
     private readonly RichTextBox _loaderCheck = new();
@@ -435,6 +436,7 @@ internal sealed class MainForm : Form
             "Unblock",
             "Verify Package",
             "Plugin Inventory",
+            "Log Diagnostics",
             "Support Bundle",
             "Clean Diagnostics",
             "Organize Logs",
@@ -641,13 +643,14 @@ internal sealed class MainForm : Form
         actionGrid.Controls.Add(ActionButton("Unblock", () => RunInstallerModeAsync("Unblock")), 0, 5);
         actionGrid.Controls.Add(ActionButton("Verify Package", RunPackageVerifyAsync), 0, 6);
         actionGrid.Controls.Add(ActionButton("Plugin Inventory", RunPluginInventoryAsync), 0, 7);
-        actionGrid.Controls.Add(ActionButton("Support Bundle", RunSupportBundleAsync), 0, 8);
-        actionGrid.Controls.Add(ActionButton("Clean Diagnostics", () => RunInstallerModeAsync("CleanDiagnostics")), 0, 9);
-        actionGrid.Controls.Add(ActionButton("Organize Logs", () => RunInstallerModeAsync("OrganizeLogs")), 0, 10);
-        actionGrid.Controls.Add(ActionButton("Signing Status", RunSigningReadinessAsync), 0, 11);
-        actionGrid.Controls.Add(ActionButton("Open Reports", OpenReportFolder), 0, 12);
-        actionGrid.Controls.Add(ActionButton("Open Bundles", OpenSupportBundleFolder), 0, 13);
-        actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 14);
+        actionGrid.Controls.Add(ActionButton("Log Diagnostics", RunLogDiagnosticsAsync), 0, 8);
+        actionGrid.Controls.Add(ActionButton("Support Bundle", RunSupportBundleAsync), 0, 9);
+        actionGrid.Controls.Add(ActionButton("Clean Diagnostics", () => RunInstallerModeAsync("CleanDiagnostics")), 0, 10);
+        actionGrid.Controls.Add(ActionButton("Organize Logs", () => RunInstallerModeAsync("OrganizeLogs")), 0, 11);
+        actionGrid.Controls.Add(ActionButton("Signing Status", RunSigningReadinessAsync), 0, 12);
+        actionGrid.Controls.Add(ActionButton("Open Reports", OpenReportFolder), 0, 13);
+        actionGrid.Controls.Add(ActionButton("Open Bundles", OpenSupportBundleFolder), 0, 14);
+        actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 15);
 
         var status = new FantasyPanel(_assets.Panel)
         {
@@ -718,7 +721,7 @@ internal sealed class MainForm : Form
         AddHealthCard(dashboard, 0, "Loader", "Full Diagnostics", RunFullDiagnosticsAsync, "Diagnostics Summary");
         AddHealthCard(dashboard, 1, "Package", "Verify Package", RunPackageVerifyAsync, "Package Health");
         AddHealthCard(dashboard, 2, "Plugins", "Inventory", RunPluginInventoryAsync, "Plugin Inventory");
-        AddHealthCard(dashboard, 3, "Logs", "Organize", () => RunInstallerModeAsync("OrganizeLogs"), "Diagnostics Summary");
+        AddHealthCard(dashboard, 3, "Logs", "Log Check", RunLogDiagnosticsAsync, "Log Diagnostics");
 
         return dashboard;
     }
@@ -816,6 +819,7 @@ internal sealed class MainForm : Form
         AddReportPage("Diagnostics Summary", _diagnosticsSummary);
         AddReportPage("Plugin Inventory", _pluginInventory);
         AddReportPage("Plugin Compatibility", _pluginCompatibility);
+        AddReportPage("Log Diagnostics", _logDiagnostics);
         AddReportPage("Package Health", _packageHealth);
         AddReportPage("Signing Readiness", _signingReadiness);
         AddReportPage("Loader Check", _loaderCheck);
@@ -1014,6 +1018,27 @@ internal sealed class MainForm : Form
         var script = ResolveToolScript(packageRoot, "Test-FoAMonoLoaderPlugins.ps1");
 
         return RunToolAsync("Plugin Inventory", "powershell.exe", new[]
+        {
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            script,
+            "-DeploymentRoot",
+            deploymentRoot,
+            "-WriteReport",
+            "-AsJson",
+            "-NoThrow"
+        });
+    }
+
+    private Task RunLogDiagnosticsAsync()
+    {
+        var deploymentRoot = _deploymentRoot.Text.Trim();
+        var packageRoot = _packageRoot.Text.Trim();
+        var script = ResolveToolScript(packageRoot, "Test-FoAMonoLoaderLogDiagnostics.ps1");
+
+        return RunToolAsync("Log Diagnostics", "powershell.exe", new[]
         {
             "-NoProfile",
             "-ExecutionPolicy",
@@ -1558,7 +1583,7 @@ internal sealed class MainForm : Form
             var result = await ToolProcess.RunAsync(fileName, arguments, _appRoot).ConfigureAwait(true);
             var parsed = ToolJson.TryParse(result.Output);
             var status = parsed?.Status ?? (result.ExitCode == 0 ? "PASS" : "FAIL");
-            var health = parsed?.HealthState ?? parsed?.DiagnosticsState ?? parsed?.PluginState ?? parsed?.BundleState ?? parsed?.ReleaseState ?? parsed?.Mode ?? action;
+            var health = parsed?.HealthState ?? parsed?.DiagnosticsState ?? parsed?.PluginState ?? parsed?.LogDiagnosticsState ?? parsed?.BundleState ?? parsed?.ReleaseState ?? parsed?.Mode ?? action;
             var summary = parsed?.Summary ?? $"Exit code {result.ExitCode}";
             var output = string.IsNullOrWhiteSpace(result.Error)
                 ? result.Output
@@ -1630,6 +1655,7 @@ internal sealed class MainForm : Form
             _diagnosticsSummary.Text = message;
             _pluginInventory.Text = message;
             _pluginCompatibility.Text = message;
+            _logDiagnostics.Text = message;
             _packageHealth.Text = message;
             _signingReadiness.Text = BuildSigningReadinessReport(_packageRoot.Text.Trim(), root);
             _loaderCheck.Text = "No loader check has run in this session.";
@@ -1642,6 +1668,7 @@ internal sealed class MainForm : Form
             "No latest diagnostics summary found. Run Full Diagnostics first.");
         _pluginInventory.Text = BuildPluginInventoryReport(root);
         _pluginCompatibility.Text = BuildPluginCompatibilityReport(root);
+        _logDiagnostics.Text = BuildLogDiagnosticsReport(root);
         _packageHealth.Text = BuildPackageHealthReport(root);
         _signingReadiness.Text = BuildSigningReadinessReport(_packageRoot.Text.Trim(), root);
         if (string.IsNullOrWhiteSpace(_loaderCheck.Text))
@@ -1699,12 +1726,13 @@ internal sealed class MainForm : Form
 
         var diagnostics = ReadJsonObject(Path.Combine(root, "FoALoader", "reports", "diagnostics", "FoALoaderDiagnostics_latest.json"));
         var pluginInventory = ReadJsonObject(Path.Combine(root, "FoALoader", "reports", "plugin-inventory", "FoALoaderPluginInventory_latest.json"));
+        var logDiagnostics = ReadJsonObject(Path.Combine(root, "FoALoader", "reports", "log-diagnostics", "FoALoaderLogDiagnostics_latest.json"));
         var manifest = ReadJsonObject(Path.Combine(root, "FoALoader.manifest.json"));
 
         UpdateLoaderCard(diagnostics, parsed);
         UpdatePackageCard(root, manifest, diagnostics);
         UpdatePluginsCard(pluginInventory, parsed);
-        UpdateLogsCard(root);
+        UpdateLogsCard(root, logDiagnostics);
     }
 
     private void UpdateLoaderCard(JsonObject? diagnostics, ToolJson? parsed)
@@ -1766,7 +1794,7 @@ internal sealed class MainForm : Form
         SetHealthCard("Plugins", "WARN", "Run Plugin Inventory.");
     }
 
-    private void UpdateLogsCard(string root)
+    private void UpdateLogsCard(string root, JsonObject? logDiagnostics)
     {
         var logRoot = Path.Combine(root, "FoALoader", "logs");
         var legacyLogCount = Directory.GetFiles(root, "*.log", SearchOption.TopDirectoryOnly)
@@ -1782,6 +1810,13 @@ internal sealed class MainForm : Form
         if (legacyLogCount > 0)
         {
             SetHealthCard("Logs", "WARN", $"{legacyLogCount} root log file(s) need organizing.");
+            return;
+        }
+
+        if (logDiagnostics is not null)
+        {
+            var state = ReadJsonRawString(logDiagnostics, "logDiagnosticsState") ?? "LOG_DIAGNOSTICS_READY";
+            SetHealthCard("Logs", StatusFromReport(logDiagnostics, state), FormatCardDetail(state, CountReportFindings(logDiagnostics)));
             return;
         }
 
@@ -1928,6 +1963,53 @@ internal sealed class MainForm : Form
         {
             return $"Could not read {path}{Environment.NewLine}{ex.Message}";
         }
+    }
+
+    private static string BuildLogDiagnosticsReport(string root)
+    {
+        var textPath = Path.Combine(root, "FoALoader", "reports", "log-diagnostics", "FoALoaderLogDiagnostics_latest.txt");
+        if (File.Exists(textPath))
+            return ReadTextFileOrMessage(textPath, "Could not read latest log diagnostics summary.");
+
+        var reportPath = Path.Combine(root, "FoALoader", "reports", "log-diagnostics", "FoALoaderLogDiagnostics_latest.json");
+        var report = ReadJsonObject(reportPath);
+        if (report is null)
+            return "No latest log diagnostics report found. Run Log Diagnostics or Full Diagnostics first.";
+
+        var builder = new StringBuilder();
+        builder.AppendLine("FoA Mono Loader Log Diagnostics");
+        builder.AppendLine();
+        builder.AppendLine($"Status: {ReadJsonString(report, "status")}");
+        builder.AppendLine($"State: {ReadJsonString(report, "logDiagnosticsState")}");
+        builder.AppendLine($"Checked UTC: {ReadJsonString(report, "checkedAtUtc")}");
+        builder.AppendLine($"Log path: {ReadJsonString(report, "logPath")}");
+        builder.AppendLine($"Log present: {ReadJsonString(report, "logPresent")}");
+        builder.AppendLine($"Inspected lines: {ReadJsonString(report, "inspectedLineCount")}");
+
+        if (report["checkpoints"] is JsonObject checkpoints)
+        {
+            builder.AppendLine();
+            builder.AppendLine("Checkpoints:");
+            builder.AppendLine($"- Preloader seen: {ReadJsonString(checkpoints, "preloaderSeen")}");
+            builder.AppendLine($"- Chainloader seen: {ReadJsonString(checkpoints, "chainloaderSeen")}");
+            builder.AppendLine($"- Plugin count: {ReadJsonString(checkpoints, "pluginCount")}");
+        }
+
+        builder.AppendLine();
+        builder.AppendLine("Rule matches:");
+        var matches = report["ruleMatches"] as JsonArray;
+        if (matches is null || matches.Count == 0)
+        {
+            builder.AppendLine("- None");
+        }
+        else
+        {
+            foreach (var match in matches.OfType<JsonObject>())
+                builder.AppendLine($"- [{ReadJsonString(match, "severity")}] {ReadJsonString(match, "code")} {ReadJsonString(match, "stage")} count={ReadJsonString(match, "count")} - {ReadJsonString(match, "message")}");
+        }
+
+        AppendFindings(builder, report);
+        return builder.ToString();
     }
 
     private static string BuildPluginInventoryReport(string root)
@@ -2437,6 +2519,7 @@ internal static class StartupSelfRepair
         "New-FoAMonoLoaderSupportBundle.ps1",
         "Test-FoALoaderSigningReadiness.ps1",
         "Test-FoAMonoLoaderDeployment.ps1",
+        "Test-FoAMonoLoaderLogDiagnostics.ps1",
         "Test-FoAMonoLoaderPlugins.ps1",
         "Verify-FoAMonoLoaderPackage.ps1"
     };
@@ -2568,6 +2651,13 @@ internal static class StartupSelfRepair
             return true;
         }
 
+        if (relativePath.StartsWith("log-diagnostics", StringComparison.OrdinalIgnoreCase) &&
+            !HasAnyProperty(obj, "status", "logDiagnosticsState", "logPresent", "checkpoints", "ruleMatches", "findings"))
+        {
+            reason = "Log diagnostics report is missing expected report fields.";
+            return true;
+        }
+
         return false;
     }
 
@@ -2676,6 +2766,7 @@ internal sealed record ToolJson(
     string? HealthState,
     string? DiagnosticsState,
     string? PluginState,
+    string? LogDiagnosticsState,
     string? BundleState,
     string? ReleaseState,
     string? Mode,
@@ -2723,6 +2814,7 @@ internal sealed record ToolJson(
         var healthState = ReadNullableString(obj, "healthState");
         var diagnosticsState = ReadNullableString(obj, "diagnosticsState");
         var pluginState = ReadNullableString(obj, "pluginState");
+        var logDiagnosticsState = ReadNullableString(obj, "logDiagnosticsState");
         var bundleState = ReadNullableString(obj, "bundleState");
         var releaseState = ReadNullableString(obj, "releaseState");
         var mode = ReadNullableString(obj, "mode");
@@ -2730,17 +2822,17 @@ internal sealed record ToolJson(
         var supportBundlePath = ReadNullableString(obj, "supportBundlePath");
         var reportPath = ReadNullableString(obj, "reportPath");
         var latestReportPath = ReadNullableString(obj, "latestReportPath");
-        var summaryTextPath = ReadNullableString(obj, "summaryTextPath");
-        var latestSummaryTextPath = ReadNullableString(obj, "latestSummaryTextPath");
-        var jsonReportPath = ReadNullableString(obj, "jsonReportPath") ?? ReadNullableString(obj, "pluginJsonReportPath");
+        var summaryTextPath = ReadNullableString(obj, "summaryTextPath") ?? ReadNullableString(obj, "textReportPath");
+        var latestSummaryTextPath = ReadNullableString(obj, "latestSummaryTextPath") ?? ReadNullableString(obj, "latestTextReportPath");
+        var jsonReportPath = ReadNullableString(obj, "jsonReportPath") ?? ReadNullableString(obj, "pluginJsonReportPath") ?? ReadNullableString(obj, "logDiagnosticsJsonReportPath");
         var csvReportPath = ReadNullableString(obj, "csvReportPath") ?? ReadNullableString(obj, "pluginCsvReportPath");
         var actionCount = obj["actions"] is JsonArray actions ? actions.Count : 0;
-        var summary = BuildSummary(status, healthState, diagnosticsState, pluginState, bundleState, releaseState, bundlePath ?? supportBundlePath, reportPath ?? latestReportPath, summaryTextPath ?? latestSummaryTextPath, jsonReportPath, csvReportPath, findings.Count, actionCount);
+        var summary = BuildSummary(status, healthState, diagnosticsState, pluginState, logDiagnosticsState, bundleState, releaseState, bundlePath ?? supportBundlePath, reportPath ?? latestReportPath, summaryTextPath ?? latestSummaryTextPath, jsonReportPath, csvReportPath, findings.Count, actionCount);
 
-        return new ToolJson(status, healthState, diagnosticsState, pluginState, bundleState, releaseState, mode, bundlePath, supportBundlePath, reportPath, latestReportPath, summaryTextPath, latestSummaryTextPath, jsonReportPath, csvReportPath, summary, findings);
+        return new ToolJson(status, healthState, diagnosticsState, pluginState, logDiagnosticsState, bundleState, releaseState, mode, bundlePath, supportBundlePath, reportPath, latestReportPath, summaryTextPath, latestSummaryTextPath, jsonReportPath, csvReportPath, summary, findings);
     }
 
-    private static string BuildSummary(string? status, string? healthState, string? diagnosticsState, string? pluginState, string? bundleState, string? releaseState, string? bundlePath, string? reportPath, string? summaryTextPath, string? jsonReportPath, string? csvReportPath, int findingCount, int actionCount)
+    private static string BuildSummary(string? status, string? healthState, string? diagnosticsState, string? pluginState, string? logDiagnosticsState, string? bundleState, string? releaseState, string? bundlePath, string? reportPath, string? summaryTextPath, string? jsonReportPath, string? csvReportPath, int findingCount, int actionCount)
     {
         var builder = new StringBuilder();
         builder.Append(status ?? "UNKNOWN");
@@ -2750,6 +2842,8 @@ internal sealed record ToolJson(
             builder.Append(" / ").Append(diagnosticsState);
         if (!string.IsNullOrWhiteSpace(pluginState))
             builder.Append(" / ").Append(pluginState);
+        if (!string.IsNullOrWhiteSpace(logDiagnosticsState))
+            builder.Append(" / ").Append(logDiagnosticsState);
         if (!string.IsNullOrWhiteSpace(bundleState))
             builder.Append(" / ").Append(bundleState);
         if (!string.IsNullOrWhiteSpace(releaseState))
@@ -2762,9 +2856,9 @@ internal sealed record ToolJson(
         if (!string.IsNullOrWhiteSpace(summaryTextPath))
             builder.Append(" Summary: ").Append(summaryTextPath);
         if (!string.IsNullOrWhiteSpace(jsonReportPath))
-            builder.Append(" Plugin JSON: ").Append(jsonReportPath);
+            builder.Append(" JSON: ").Append(jsonReportPath);
         if (!string.IsNullOrWhiteSpace(csvReportPath))
-            builder.Append(" Plugin CSV: ").Append(csvReportPath);
+            builder.Append(" CSV: ").Append(csvReportPath);
         if (!string.IsNullOrWhiteSpace(bundlePath))
             builder.Append(" Bundle: ").Append(bundlePath);
         builder.Append('.');
