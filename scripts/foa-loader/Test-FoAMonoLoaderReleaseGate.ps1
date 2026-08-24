@@ -5,6 +5,7 @@ param(
     [string] $ArtifactPath,
     [string] $WorkRoot,
     [switch] $SkipDesktopToolStartupSmoke,
+    [switch] $SkipDesktopToolScreenshotRegression,
     [switch] $AsJson,
     [switch] $NoThrow
 )
@@ -463,6 +464,242 @@ function Invoke-DesktopToolStartupSmoke {
     }
 }
 
+function Measure-UiBitmapSamples {
+    param(
+        [System.Drawing.Bitmap] $Bitmap
+    )
+
+    $sampleCount = 0
+    $darkSampleCount = 0
+    $whiteSampleCount = 0
+    $goldSampleCount = 0
+    $colors = New-Object 'System.Collections.Generic.HashSet[string]'
+    $stepX = [Math]::Max(1, [int] [Math]::Floor($Bitmap.Width / 120))
+    $stepY = [Math]::Max(1, [int] [Math]::Floor($Bitmap.Height / 80))
+
+    for ($x = 0; $x -lt $Bitmap.Width; $x += $stepX) {
+        for ($y = 0; $y -lt $Bitmap.Height; $y += $stepY) {
+            $color = $Bitmap.GetPixel($x, $y)
+            $sampleCount++
+            $null = $colors.Add(('{0:X2}{1:X2}{2:X2}' -f $color.R, $color.G, $color.B))
+            if ($color.R -lt 70 -and $color.G -lt 65 -and $color.B -lt 70) {
+                $darkSampleCount++
+            }
+            if ($color.R -gt 240 -and $color.G -gt 240 -and $color.B -gt 240) {
+                $whiteSampleCount++
+            }
+            if ($color.R -gt 150 -and $color.G -gt 95 -and $color.G -lt 210 -and $color.B -lt 125 -and $color.R -gt $color.B) {
+                $goldSampleCount++
+            }
+        }
+    }
+
+    [pscustomobject]@{
+        sampleCount = $sampleCount
+        uniqueSampleColors = $colors.Count
+        darkSampleRatio = if ($sampleCount -gt 0) { [Math]::Round($darkSampleCount / [double] $sampleCount, 4) } else { 0 }
+        whiteSampleRatio = if ($sampleCount -gt 0) { [Math]::Round($whiteSampleCount / [double] $sampleCount, 4) } else { 0 }
+        goldSampleCount = $goldSampleCount
+    }
+}
+
+function Invoke-DesktopToolScreenshotRegression {
+    param(
+        [string] $CaseName,
+        [string] $Executable
+    )
+
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    if (-not ('FoaUiWindowCapture' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class FoaUiWindowCapture
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
+}
+'@
+    }
+
+    $exePath = Join-Path $PackageRoot $Executable
+    $startedAt = [DateTime]::UtcNow
+    $processId = $null
+    $windowHandleFound = $false
+    $closedByGate = $false
+    $errorText = ''
+    $width = 0
+    $height = 0
+    $sampleCount = 0
+    $darkSampleCount = 0
+    $whiteSampleCount = 0
+    $goldSampleCount = 0
+    $uniqueSampleColors = 0
+    $safeName = Get-SafeEvidenceName $CaseName
+    $screenshotPath = Join-Path $evidenceRoot "$safeName.png"
+    $layoutScreenshotPath = Join-Path $evidenceRoot "$safeName.full-layout.png"
+    $layoutExitCode = $null
+    $layoutWidth = 0
+    $layoutHeight = 0
+    $layoutSampleCount = 0
+    $layoutUniqueSampleColors = 0
+    $layoutDarkSampleRatio = 0
+    $layoutWhiteSampleRatio = 0
+    $layoutGoldSampleCount = 0
+
+    try {
+        $process = Start-Process -FilePath $exePath -WorkingDirectory $PackageRoot -WindowStyle Normal -PassThru -ErrorAction Stop
+        $processId = $process.Id
+
+        for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 250
+            $process.Refresh()
+            if ($process.HasExited) {
+                break
+            }
+            if ($process.MainWindowHandle -ne [IntPtr]::Zero) {
+                $windowHandleFound = $true
+                break
+            }
+        }
+
+        if ($windowHandleFound) {
+            [FoaUiWindowCapture]::ShowWindow($process.MainWindowHandle, 5) | Out-Null
+            [FoaUiWindowCapture]::SetForegroundWindow($process.MainWindowHandle) | Out-Null
+            Start-Sleep -Milliseconds 800
+            $rect = New-Object FoaUiWindowCapture+RECT
+            if ([FoaUiWindowCapture]::GetWindowRect($process.MainWindowHandle, [ref] $rect)) {
+                $width = [Math]::Max(0, $rect.Right - $rect.Left)
+                $height = [Math]::Max(0, $rect.Bottom - $rect.Top)
+
+                if ($width -gt 0 -and $height -gt 0) {
+                    $bitmap = New-Object System.Drawing.Bitmap $width, $height
+                    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+                    try {
+                        $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
+                        $bitmap.Save($screenshotPath, [System.Drawing.Imaging.ImageFormat]::Png)
+
+                        $liveSamples = Measure-UiBitmapSamples $bitmap
+                        $sampleCount = $liveSamples.sampleCount
+                        $uniqueSampleColors = $liveSamples.uniqueSampleColors
+                        $darkSampleCount = [int] [Math]::Round($liveSamples.darkSampleRatio * $liveSamples.sampleCount)
+                        $whiteSampleCount = [int] [Math]::Round($liveSamples.whiteSampleRatio * $liveSamples.sampleCount)
+                        $goldSampleCount = $liveSamples.goldSampleCount
+                    } finally {
+                        $graphics.Dispose()
+                        $bitmap.Dispose()
+                    }
+                }
+            }
+        }
+
+        $layoutCaptureTempPath = Join-Path ([System.IO.Path]::GetTempPath()) ("foa-loader-{0}.full-layout.png" -f ([Guid]::NewGuid().ToString('N')))
+        $layoutProcess = Start-Process -FilePath $exePath -WorkingDirectory $PackageRoot -ArgumentList @('--capture-ui-screenshot', $layoutCaptureTempPath) -Wait -PassThru -ErrorAction Stop
+        $layoutExitCode = $layoutProcess.ExitCode
+        if (Test-Path -LiteralPath $layoutCaptureTempPath -PathType Leaf) {
+            Copy-Item -LiteralPath $layoutCaptureTempPath -Destination $layoutScreenshotPath -Force
+            Remove-Item -LiteralPath $layoutCaptureTempPath -Force -ErrorAction SilentlyContinue
+        }
+        if (Test-Path -LiteralPath $layoutScreenshotPath -PathType Leaf) {
+            $layoutBitmap = [System.Drawing.Bitmap]::FromFile($layoutScreenshotPath)
+            try {
+                $layoutWidth = $layoutBitmap.Width
+                $layoutHeight = $layoutBitmap.Height
+                $layoutSamples = Measure-UiBitmapSamples $layoutBitmap
+                $layoutSampleCount = $layoutSamples.sampleCount
+                $layoutUniqueSampleColors = $layoutSamples.uniqueSampleColors
+                $layoutDarkSampleRatio = $layoutSamples.darkSampleRatio
+                $layoutWhiteSampleRatio = $layoutSamples.whiteSampleRatio
+                $layoutGoldSampleCount = $layoutSamples.goldSampleCount
+            } finally {
+                $layoutBitmap.Dispose()
+            }
+        }
+    } catch {
+        $errorText = $_.Exception.ToString()
+    } finally {
+        if ($null -ne $process) {
+            try {
+                $process.Refresh()
+                if (-not $process.HasExited) {
+                    $closed = $process.CloseMainWindow()
+                    Start-Sleep -Milliseconds 500
+                    $process.Refresh()
+                    if (-not $process.HasExited) {
+                        Stop-Process -Id $process.Id -Force
+                        $closedByGate = $true
+                    } else {
+                        $closedByGate = $closed
+                    }
+                }
+            } catch {
+                if ([string]::IsNullOrWhiteSpace($errorText)) {
+                    $errorText = $_.Exception.ToString()
+                }
+            }
+        }
+    }
+
+    $darkSampleRatio = if ($sampleCount -gt 0) { [Math]::Round($darkSampleCount / [double] $sampleCount, 4) } else { 0 }
+    $whiteSampleRatio = if ($sampleCount -gt 0) { [Math]::Round($whiteSampleCount / [double] $sampleCount, 4) } else { 0 }
+    $evidence = [pscustomobject]@{
+        case = $CaseName
+        executable = $exePath
+        startedAtUtc = $startedAt.ToString('o')
+        processId = $processId
+        windowHandleFound = $windowHandleFound
+        width = $width
+        height = $height
+        screenshotPath = $screenshotPath
+        layoutScreenshotPath = $layoutScreenshotPath
+        layoutExitCode = $layoutExitCode
+        layoutWidth = $layoutWidth
+        layoutHeight = $layoutHeight
+        layoutSampleCount = $layoutSampleCount
+        layoutUniqueSampleColors = $layoutUniqueSampleColors
+        layoutDarkSampleRatio = $layoutDarkSampleRatio
+        layoutWhiteSampleRatio = $layoutWhiteSampleRatio
+        layoutGoldSampleCount = $layoutGoldSampleCount
+        sampleCount = $sampleCount
+        uniqueSampleColors = $uniqueSampleColors
+        darkSampleRatio = $darkSampleRatio
+        whiteSampleRatio = $whiteSampleRatio
+        goldSampleCount = $goldSampleCount
+        closedByGate = $closedByGate
+        error = $errorText
+    }
+    $evidencePath = Write-EvidenceText $CaseName 'screenshot-regression.json' ($evidence | ConvertTo-Json -Depth 6)
+
+    [pscustomobject]@{
+        case = $CaseName
+        command = $exePath
+        arguments = @()
+        workingDirectory = $PackageRoot
+        exitCode = 'closed-by-release-gate'
+        uiOutputPath = $evidencePath
+        screenshotPath = $screenshotPath
+        layoutScreenshotPath = $layoutScreenshotPath
+        parsed = $evidence
+    }
+}
+
 $manifest = Read-PackageManifest
 Assert-Gate (@($manifest.directories).Count -gt 0) 'Manifest does not attest required package directories.' 'FoALoader.manifest.json'
 Assert-ArchiveContainsDeploymentDirectories $ArtifactPath
@@ -477,6 +714,8 @@ Assert-ReleaseProvenance $manifest $contract $ArtifactPath
 Assert-Gate (@($contract.requiredSignals) -contains 'diagnostics-summary-text') 'Packaged contract must require diagnostics summary text output.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'report-folder-shortcuts') 'Packaged contract must require report/support folder shortcuts.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'in-app-report-viewer') 'Packaged contract must require in-app report viewer support.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'top-level-health-dashboard') 'Packaged contract must require top-level health dashboard support.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'ui-screenshot-regression') 'Packaged contract must require UI screenshot regression evidence.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'copy-support-bundle-path') 'Packaged contract must require copy support bundle path support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'transactional-deploy-repair') 'Packaged contract must require transactional deploy/repair support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'installed-state-ownership') 'Packaged contract must require installed-state ownership support.' 'FoALoader.vortex.contract.json'
@@ -513,6 +752,7 @@ Assert-Gate (@($contract.desktopTool.modes) -contains 'OpenReports') 'Packaged d
 Assert-Gate (@($contract.desktopTool.modes) -contains 'OpenSupportBundles') 'Packaged desktop tool modes must include OpenSupportBundles.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'RefreshReports') 'Packaged desktop tool modes must include RefreshReports.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'CopySupportBundlePath') 'Packaged desktop tool modes must include CopySupportBundlePath.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.desktopTool.modes) -contains 'HealthDashboard') 'Packaged desktop tool modes must include HealthDashboard.' 'FoALoader.vortex.contract.json'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.exe') -PathType Leaf) 'Packaged desktop repair/validation executable is missing.' 'FoALoader.Tools.exe'
 Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.assets'))) 'Packaged desktop tool must not leave raw FoALoader.Tools.assets files beside the executable.' 'FoALoader.Tools.assets'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader\scripts\Invoke-FoAMonoLoaderInstaller.ps1') -PathType Leaf) 'Packaged helper scripts must live under FoALoader\scripts.' 'FoALoader\scripts'
@@ -523,6 +763,24 @@ if (-not $SkipDesktopToolStartupSmoke) {
     Assert-Gate ($desktopStartupResult.parsed.stillRunningAfterDelay -eq $true) "Packaged desktop tool exited during startup smoke. Exit code: $($desktopStartupResult.parsed.exitCode)." $desktopStartupResult.uiOutputPath
     Assert-Gate ([string]::IsNullOrWhiteSpace($desktopStartupResult.parsed.error)) "Packaged desktop tool startup smoke failed: $($desktopStartupResult.parsed.error)" $desktopStartupResult.uiOutputPath
     $caseResults.Add($desktopStartupResult)
+}
+
+if (-not $SkipDesktopToolScreenshotRegression) {
+    $desktopScreenshotResult = Invoke-DesktopToolScreenshotRegression 'desktop-tool-screenshot-regression' $contract.desktopTool.executable
+    Assert-Gate ($desktopScreenshotResult.parsed.windowHandleFound -eq $true) 'Packaged desktop tool did not expose a window handle for screenshot regression.' $desktopScreenshotResult.uiOutputPath
+    Assert-Gate ([string]::IsNullOrWhiteSpace($desktopScreenshotResult.parsed.error)) "Packaged desktop screenshot regression failed: $($desktopScreenshotResult.parsed.error)" $desktopScreenshotResult.uiOutputPath
+    Assert-Gate (Test-Path -LiteralPath $desktopScreenshotResult.screenshotPath -PathType Leaf) 'Packaged desktop screenshot regression did not write a PNG screenshot.' $desktopScreenshotResult.uiOutputPath
+    Assert-Gate ($desktopScreenshotResult.parsed.layoutExitCode -eq 0) "Packaged desktop full-layout screenshot exited with code '$($desktopScreenshotResult.parsed.layoutExitCode)'." $desktopScreenshotResult.uiOutputPath
+    Assert-Gate (Test-Path -LiteralPath $desktopScreenshotResult.layoutScreenshotPath -PathType Leaf) 'Packaged desktop screenshot regression did not write a full-layout PNG screenshot.' $desktopScreenshotResult.uiOutputPath
+    Assert-Gate ($desktopScreenshotResult.parsed.layoutWidth -ge 1500) "Packaged desktop full-layout screenshot width '$($desktopScreenshotResult.parsed.layoutWidth)' is below the regression width." $desktopScreenshotResult.uiOutputPath
+    Assert-Gate ($desktopScreenshotResult.parsed.layoutHeight -ge 1600) "Packaged desktop full-layout screenshot height '$($desktopScreenshotResult.parsed.layoutHeight)' is below the regression height." $desktopScreenshotResult.uiOutputPath
+    Assert-Gate ($desktopScreenshotResult.parsed.width -ge 1160) "Packaged desktop screenshot width '$($desktopScreenshotResult.parsed.width)' is below the minimum layout width." $desktopScreenshotResult.uiOutputPath
+    Assert-Gate ($desktopScreenshotResult.parsed.height -ge 560) "Packaged desktop screenshot height '$($desktopScreenshotResult.parsed.height)' is below the responsive minimum layout height." $desktopScreenshotResult.uiOutputPath
+    Assert-Gate ($desktopScreenshotResult.parsed.layoutUniqueSampleColors -ge 20) "Packaged desktop full-layout screenshot has too few sampled colors: $($desktopScreenshotResult.parsed.layoutUniqueSampleColors)." $desktopScreenshotResult.uiOutputPath
+    Assert-Gate ([double] $desktopScreenshotResult.parsed.layoutDarkSampleRatio -gt 0.35) "Packaged desktop full-layout screenshot does not contain enough dark themed UI pixels. Ratio: $($desktopScreenshotResult.parsed.layoutDarkSampleRatio)." $desktopScreenshotResult.uiOutputPath
+    Assert-Gate ([double] $desktopScreenshotResult.parsed.layoutWhiteSampleRatio -lt 0.20) "Packaged desktop full-layout screenshot contains too much blank white area. Ratio: $($desktopScreenshotResult.parsed.layoutWhiteSampleRatio)." $desktopScreenshotResult.uiOutputPath
+    Assert-Gate ($desktopScreenshotResult.parsed.layoutGoldSampleCount -gt 0) 'Packaged desktop full-layout screenshot did not sample any gold UI text/border pixels.' $desktopScreenshotResult.uiOutputPath
+    $caseResults.Add($desktopScreenshotResult)
 }
 
 $successStates = @($contract.healthCheck.successStates)

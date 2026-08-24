@@ -229,11 +229,17 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         if ($manifest.components.supportBundleReportCollection -ne $true) {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest supportBundleReportCollection=true.' 'FoALoader.manifest.json'))
         }
-        if ($manifest.components.desktopReportViewer -ne 'latest diagnostics summary, plugin inventory, package health') {
-            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest desktopReportViewer is '$($manifest.components.desktopReportViewer)', expected latest diagnostics summary, plugin inventory, package health." 'FoALoader.manifest.json'))
+        if ($manifest.components.desktopReportViewer -ne 'health dashboard, latest diagnostics summary, plugin inventory, package health') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest desktopReportViewer is '$($manifest.components.desktopReportViewer)', expected health dashboard, latest diagnostics summary, plugin inventory, package health." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.desktopHealthDashboard -ne 'loader, package, plugins, logs') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest desktopHealthDashboard is '$($manifest.components.desktopHealthDashboard)', expected loader, package, plugins, logs." 'FoALoader.manifest.json'))
         }
         if ($manifest.components.desktopCopySupportBundlePath -ne $true) {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest desktopCopySupportBundlePath=true.' 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.desktopScreenshotRegressionGate -ne $true) {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest desktopScreenshotRegressionGate=true.' 'FoALoader.manifest.json'))
         }
         if ($manifest.components.toolScriptRoot -ne 'FoALoader\scripts') {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest toolScriptRoot is '$($manifest.components.toolScriptRoot)', expected FoALoader\scripts." 'FoALoader.manifest.json'))

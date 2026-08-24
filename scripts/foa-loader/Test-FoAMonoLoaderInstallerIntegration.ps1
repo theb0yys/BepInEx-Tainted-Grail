@@ -257,6 +257,8 @@ Assert-True (@($contract.requiredSignals) -contains 'plugin-inventory') 'Vortex 
 Assert-True (@($contract.requiredSignals) -contains 'plugin-inventory-report-files') 'Vortex contract must require plugin inventory report files.'
 Assert-True (@($contract.requiredSignals) -contains 'report-folder-shortcuts') 'Vortex contract must require report/support folder shortcuts.'
 Assert-True (@($contract.requiredSignals) -contains 'in-app-report-viewer') 'Vortex contract must require in-app report viewer support.'
+Assert-True (@($contract.requiredSignals) -contains 'top-level-health-dashboard') 'Vortex contract must require top-level health dashboard support.'
+Assert-True (@($contract.requiredSignals) -contains 'ui-screenshot-regression') 'Vortex contract must require UI screenshot regression evidence.'
 Assert-True (@($contract.requiredSignals) -contains 'copy-support-bundle-path') 'Vortex contract must require copy support bundle path support.'
 Assert-True (@($contract.requiredSignals) -contains 'support-bundle-redaction') 'Vortex contract must require support bundle redaction.'
 Assert-True (@($contract.requiredSignals) -contains 'transactional-deploy-repair') 'Vortex contract must require transactional deploy/repair.'
@@ -292,6 +294,7 @@ Assert-True (@($contract.desktopTool.modes) -contains 'OpenReports') 'Vortex con
 Assert-True (@($contract.desktopTool.modes) -contains 'OpenSupportBundles') 'Vortex contract desktop tool modes must include OpenSupportBundles.'
 Assert-True (@($contract.desktopTool.modes) -contains 'RefreshReports') 'Vortex contract desktop tool modes must include RefreshReports.'
 Assert-True (@($contract.desktopTool.modes) -contains 'CopySupportBundlePath') 'Vortex contract desktop tool modes must include CopySupportBundlePath.'
+Assert-True (@($contract.desktopTool.modes) -contains 'HealthDashboard') 'Vortex contract desktop tool modes must include HealthDashboard.'
 Assert-True ($contract.desktopTool.uiAssets.storage -eq 'embedded-resource') 'Vortex contract must state that desktop UI assets are embedded resources.'
 
 $baseline = Invoke-DeploymentHealth $PackageRoot

@@ -80,7 +80,7 @@ With `-WriteReport`, plugin inventory writes timestamped JSON and CSV files plus
 
 `FoALoader\scripts\Invoke-FoAMonoLoaderDiagnostics.ps1` runs deployment health, package verification, plugin inventory with report output, and support-bundle creation. It writes `FoALoaderDiagnostics_<timestamp>.json`, `FoALoaderDiagnostics_latest.json`, `FoALoaderDiagnostics_<timestamp>.txt`, and `FoALoaderDiagnostics_latest.txt` under `FoALoader\reports\diagnostics`, then returns `diagnosticsState`, report paths, summary paths, plugin report paths, support-bundle path, component summaries, and findings. The text summary is for users who just need status, component state, findings, and artifact paths without reading JSON.
 
-The desktop report viewer reads `FoALoaderDiagnostics_latest.txt`, `FoALoaderDiagnostics_latest.json`, and `FoALoaderPluginInventory_latest.json` from the selected deployment root. `Package Health` combines manifest identity, component versions, latest diagnostics component status, findings, and the latest support bundle path. `Copy Bundle Path` uses the most recent command output, latest diagnostics JSON, or newest `FoALoaderSupport_*.zip` under `FoALoader\support-bundles`.
+The desktop report viewer reads `FoALoaderDiagnostics_latest.txt`, `FoALoaderDiagnostics_latest.json`, and `FoALoaderPluginInventory_latest.json` from the selected deployment root. The top-level health dashboard summarizes `Loader`, `Package`, `Plugins`, and `Logs` as `PASS`, `WARN`, or `FAIL`, with guided buttons for diagnostics, package verification, plugin inventory, and log organization. `Package Health` combines manifest identity, component versions, latest diagnostics component status, findings, and the latest support bundle path. `Copy Bundle Path` uses the most recent command output, latest diagnostics JSON, or newest `FoALoaderSupport_*.zip` under `FoALoader\support-bundles`.
 
 `FoALoader\scripts\New-FoAMonoLoaderSupportBundle.ps1` creates `FoALoader\support-bundles\FoALoaderSupport_<timestamp>.zip`. It includes redacted text evidence only: deployment health JSON, plugin inventory JSON, package verification JSON, manifest/config files, organized logs, collected FoALoader report JSON/CSV/TXT files, legacy root logs, `BepInEx\LogOutput.log`, and file-hash rows. It redacts the deployment root, package root, Windows user profile, and username. It does not intentionally include raw plugin DLLs, saves, screenshots, or AppData.
 
@@ -92,15 +92,16 @@ The gate requires a release zip that preserves deployable plugin/patcher paths, 
 
 ## Phase 6 Stable Release
 
-FoA Mono Loader `1.7.3` is the report-tab full-label fix release for the FoA Windows x64 Unity Mono runtime. The package keeps the same BepInEx v5 plugin API and does not include gameplay mods.
+FoA Mono Loader `1.8.0` is the health dashboard and UI screenshot-regression release for the FoA Windows x64 Unity Mono runtime. The package keeps the same BepInEx v5 plugin API and does not include gameplay mods.
 
 Stable release criteria:
 
-- Product version is `1.7.3` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
+- Product version is `1.8.0` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
 - Source commit in `FoALoader.manifest.json` and `.attestation.json` matches the committed source used for packaging.
 - Windows proxy is official UnityDoorstop `4.5.0` verbose build and emits `doorstop_*.log`.
 - Doorstop config has `redirect_output_log = true`, `ignore_disable_switch = true`, and `dll_search_path_override = BepInEx\core`.
 - `FoALoader.Tools.exe` is present in the package, targets the installed Microsoft Windows Desktop runtime through `net8.0-windows`, and embeds all UI/logo images.
+- The desktop tool opens with a top-level health dashboard for `Loader`, `Package`, `Plugins`, and `Logs`; each card links to report details and exposes a guided action.
 - No `FoALoader.Tools.assets` directory is present in the package root.
 - All helper PowerShell scripts are under `FoALoader\scripts`; package validation fails if they are dumped into the root.
 - The installer contract exposes `Unblock`; release tests prove `Zone.Identifier` streams are removed.
@@ -111,7 +112,7 @@ Stable release criteria:
 - `Refresh Reports` and `Copy Bundle Path` use measured toolbar button widths, reserved toolbar height, and full-label report tabs so labels are readable under high-DPI scaling.
 - `Copy Bundle Path` copies the latest support bundle zip path when diagnostics or support-bundle evidence exists.
 - The installer contract exposes full diagnostics, plugin inventory, and support bundle commands; release tests prove JSON/CSV/text report files are generated and the support bundle contains redacted JSON/log/report evidence with no raw DLL files.
-- Package validation, failure injection, installer integration, desktop-tool startup smoke, and release gate all pass against the exact staged artifact.
+- Package validation, failure injection, installer integration, desktop-tool startup smoke, desktop UI screenshot regression, and release gate all pass against the exact staged artifact.
 - A live FoA Mono launch must report `CHAINLOADER_LOG_PRESENT` before claiming plugin-load readiness. If BepInEx reports `0 plugins to load`, the loader is working and the deployment contains no plugin DLLs.
 
 ## Failure Stage Codes

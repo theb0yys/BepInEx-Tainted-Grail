@@ -13,10 +13,63 @@ namespace FoALoader.Tools;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        if (args.Length == 2 && string.Equals(args[0], "--capture-ui-screenshot", StringComparison.OrdinalIgnoreCase))
+            return UiRegressionCapture.Capture(args[1]);
+
         Application.Run(new MainForm());
+        return 0;
+    }
+}
+
+internal static class UiRegressionCapture
+{
+    public static int Capture(string outputPath)
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(Path.GetFullPath(outputPath));
+            if (!string.IsNullOrWhiteSpace(directory))
+                Directory.CreateDirectory(directory);
+
+            using var form = new MainForm
+            {
+                StartPosition = FormStartPosition.Manual,
+                Location = new Point(-32000, -32000),
+                Size = new Size(1920, 1800)
+            };
+            form.Show();
+            Application.DoEvents();
+            form.PerformLayout();
+
+            using var bitmap = new Bitmap(form.Width, form.Height);
+            form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, form.Size));
+            using var stream = new MemoryStream();
+            bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+            File.WriteAllBytes(outputPath, stream.ToArray());
+            form.Close();
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            TryDeleteBrokenCapture(outputPath);
+            Console.Error.WriteLine(ex);
+            return 1;
+        }
+    }
+
+    private static void TryDeleteBrokenCapture(string outputPath)
+    {
+        try
+        {
+            if (File.Exists(outputPath) && new FileInfo(outputPath).Length == 0)
+                File.Delete(outputPath);
+        }
+        catch
+        {
+        }
     }
 }
 
@@ -36,6 +89,7 @@ internal sealed class MainForm : Form
     private readonly RichTextBox _diagnosticsSummary = new();
     private readonly RichTextBox _pluginInventory = new();
     private readonly RichTextBox _packageHealth = new();
+    private readonly Dictionary<string, HealthDashboardCard> _healthCards = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<FantasyButton> _actionButtons = new();
     private readonly UiAssets _assets;
     private readonly string _appRoot;
@@ -167,6 +221,7 @@ internal sealed class MainForm : Form
         var mainPanelHeight = Math.Max(540, (actionRowHeight * ActionButtonCount) + 42);
         var stateRowHeight = Math.Max(48, TextHeight("PASS / PACKAGE_HEALTHY", stateFont) + 18);
         var summaryRowHeight = Math.Max(40, TextHeight("No check has run in this session.", summaryFont) + 14);
+        var dashboardRowHeight = Math.Max(142, TextHeight("Plugin Inventory", pathLabelFont) + TextHeight("Run Plugin Inventory.", summaryFont) + TextHeight("Inventory", compactButtonFont) + 76);
         var pathLabelWidth = Math.Max(220, Math.Max(TextWidth("Game root", pathLabelFont), TextWidth("Package", pathLabelFont)) + 44);
         var browseButtonWidth = Math.Max(184, TextWidth("Browse", compactButtonFont) + 64);
         var commandRailWidth = Math.Max(380, maxActionTextWidth + 112);
@@ -179,6 +234,7 @@ internal sealed class MainForm : Form
             actionRowHeight,
             stateRowHeight,
             summaryRowHeight,
+            dashboardRowHeight,
             pathLabelWidth,
             browseButtonWidth,
             commandRailWidth);
@@ -375,11 +431,12 @@ internal sealed class MainForm : Form
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 3,
+            RowCount = 4,
             BackColor = Color.Transparent
         };
         statusGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.StateRowHeight));
         statusGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.SummaryRowHeight));
+        statusGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.DashboardRowHeight));
         statusGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         status.Controls.Add(statusGrid);
 
@@ -399,6 +456,8 @@ internal sealed class MainForm : Form
         _summary.AutoEllipsis = true;
         statusGrid.Controls.Add(_summary, 0, 1);
 
+        statusGrid.Controls.Add(BuildHealthDashboard(), 0, 2);
+
         _findings.Dock = DockStyle.Fill;
         _findings.Columns.Add("Severity", 92);
         _findings.Columns.Add("Code", 88);
@@ -406,9 +465,49 @@ internal sealed class MainForm : Form
         _findings.Columns.Add("Path", 230);
         _findings.Columns.Add("Message", 440);
         _findings.Resize += (_, _) => ResizeFindingsColumns();
-        statusGrid.Controls.Add(_findings, 0, 2);
+        statusGrid.Controls.Add(_findings, 0, 3);
 
         return main;
+    }
+
+    private Control BuildHealthDashboard()
+    {
+        var dashboard = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 4,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 4, 0, 12),
+            Padding = Padding.Empty
+        };
+
+        for (var i = 0; i < 4; i++)
+            dashboard.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
+
+        AddHealthCard(dashboard, 0, "Loader", "Full Diagnostics", RunFullDiagnosticsAsync, "Diagnostics Summary");
+        AddHealthCard(dashboard, 1, "Package", "Verify Package", RunPackageVerifyAsync, "Package Health");
+        AddHealthCard(dashboard, 2, "Plugins", "Inventory", RunPluginInventoryAsync, "Plugin Inventory");
+        AddHealthCard(dashboard, 3, "Logs", "Organize", () => RunInstallerModeAsync("OrganizeLogs"), "Diagnostics Summary");
+
+        return dashboard;
+    }
+
+    private void AddHealthCard(TableLayoutPanel dashboard, int column, string title, string actionText, Func<Task> action, string reportTab)
+    {
+        var button = ActionButton(actionText, action, compact: true);
+        button.MinimumSize = new Size(118, 34);
+        button.Margin = new Padding(0, 4, 0, 0);
+
+        var card = new HealthDashboardCard(title, button, () => SelectReportPage(reportTab))
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(column == 0 ? 0 : 6, 0, column == 3 ? 0 : 6, 0)
+        };
+        card.SetState("WARN", "Not checked yet.");
+
+        _healthCards[title] = card;
+        dashboard.Controls.Add(card, column, 0);
     }
 
     private Control BuildOutputPanel()
@@ -911,6 +1010,7 @@ internal sealed class MainForm : Form
             _diagnosticsSummary.Text = message;
             _pluginInventory.Text = message;
             _packageHealth.Text = message;
+            UpdateHealthDashboard(root, parsed);
             return;
         }
 
@@ -919,6 +1019,215 @@ internal sealed class MainForm : Form
             "No latest diagnostics summary found. Run Full Diagnostics first.");
         _pluginInventory.Text = BuildPluginInventoryReport(root);
         _packageHealth.Text = BuildPackageHealthReport(root);
+        UpdateHealthDashboard(root, parsed);
+    }
+
+    private void SelectReportPage(string title)
+    {
+        _reportTabs.SelectPageByTitle(title);
+    }
+
+    private void UpdateHealthDashboard(string root, ToolJson? parsed)
+    {
+        if (_healthCards.Count == 0)
+            return;
+
+        if (!Directory.Exists(root))
+        {
+            SetHealthCard("Loader", "FAIL", "Game root not found.");
+            SetHealthCard("Package", "FAIL", "Game root not found.");
+            SetHealthCard("Plugins", "FAIL", "Game root not found.");
+            SetHealthCard("Logs", "FAIL", "Game root not found.");
+            return;
+        }
+
+        var diagnostics = ReadJsonObject(Path.Combine(root, "FoALoader", "reports", "diagnostics", "FoALoaderDiagnostics_latest.json"));
+        var pluginInventory = ReadJsonObject(Path.Combine(root, "FoALoader", "reports", "plugin-inventory", "FoALoaderPluginInventory_latest.json"));
+        var manifest = ReadJsonObject(Path.Combine(root, "FoALoader.manifest.json"));
+
+        UpdateLoaderCard(diagnostics, parsed);
+        UpdatePackageCard(root, manifest, diagnostics);
+        UpdatePluginsCard(pluginInventory, parsed);
+        UpdateLogsCard(root);
+    }
+
+    private void UpdateLoaderCard(JsonObject? diagnostics, ToolJson? parsed)
+    {
+        if (diagnostics is not null)
+        {
+            var state = ReadJsonRawString(diagnostics, "diagnosticsState") ?? ReadJsonRawString(diagnostics, "healthState") ?? "DIAGNOSTICS_READY";
+            SetHealthCard("Loader", StatusFromReport(diagnostics, state), FormatCardDetail(state, CountReportFindings(diagnostics)));
+            return;
+        }
+
+        var parsedState = parsed?.DiagnosticsState ?? parsed?.HealthState;
+        if (!string.IsNullOrWhiteSpace(parsedState) && parsed is not null)
+        {
+            SetHealthCard("Loader", StatusFromState(parsed.Status, parsedState!, parsed.Findings), FormatCardDetail(parsedState!, parsed.Findings.Count));
+            return;
+        }
+
+        SetHealthCard("Loader", "WARN", "Run Full Diagnostics.");
+    }
+
+    private void UpdatePackageCard(string root, JsonObject? manifest, JsonObject? diagnostics)
+    {
+        if (manifest is null)
+        {
+            SetHealthCard("Package", "FAIL", "Manifest missing. Repair or Deploy.");
+            return;
+        }
+
+        var packageComponent = FindDiagnosticsComponent(diagnostics, "Package Verification");
+        if (packageComponent is not null)
+        {
+            var state = ReadJsonRawString(packageComponent, "state") ?? "PACKAGE_CHECKED";
+            SetHealthCard("Package", StatusFromReport(packageComponent, state), FormatCardDetail(state, CountReportFindings(diagnostics)));
+            return;
+        }
+
+        var version = ReadJsonRawString(manifest, "version") ?? "unknown version";
+        var manifestPath = Path.Combine(root, "FoALoader.manifest.json");
+        SetHealthCard("Package", File.Exists(manifestPath) ? "PASS" : "FAIL", $"Manifest present: {version}.");
+    }
+
+    private void UpdatePluginsCard(JsonObject? pluginInventory, ToolJson? parsed)
+    {
+        if (pluginInventory is not null)
+        {
+            var state = ReadJsonRawString(pluginInventory, "pluginState") ?? "PLUGIN_INVENTORY_READY";
+            var count = ReadJsonRawString(pluginInventory, "pluginCount") ?? "0";
+            SetHealthCard("Plugins", StatusFromReport(pluginInventory, state), $"{state}; {count} plugins.");
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(parsed?.PluginState))
+        {
+            SetHealthCard("Plugins", StatusFromState(parsed.Status, parsed.PluginState, parsed.Findings), FormatCardDetail(parsed.PluginState, parsed.Findings.Count));
+            return;
+        }
+
+        SetHealthCard("Plugins", "WARN", "Run Plugin Inventory.");
+    }
+
+    private void UpdateLogsCard(string root)
+    {
+        var logRoot = Path.Combine(root, "FoALoader", "logs");
+        var legacyLogCount = Directory.GetFiles(root, "*.log", SearchOption.TopDirectoryOnly)
+            .Count(path =>
+            {
+                var name = Path.GetFileName(path);
+                return !string.IsNullOrWhiteSpace(name) &&
+                       (name.StartsWith("FoALoader.", StringComparison.OrdinalIgnoreCase) ||
+                       name.StartsWith("doorstop_", StringComparison.OrdinalIgnoreCase) ||
+                       name.Equals("output_log.txt", StringComparison.OrdinalIgnoreCase));
+            });
+
+        if (legacyLogCount > 0)
+        {
+            SetHealthCard("Logs", "WARN", $"{legacyLogCount} root log file(s) need organizing.");
+            return;
+        }
+
+        if (Directory.Exists(logRoot))
+        {
+            SetHealthCard("Logs", "PASS", "Organized log root is ready.");
+            return;
+        }
+
+        SetHealthCard("Logs", "WARN", "No organized logs yet.");
+    }
+
+    private void SetHealthCard(string title, string status, string detail)
+    {
+        if (_healthCards.TryGetValue(title, out var card))
+            card.SetState(status, detail);
+    }
+
+    private static JsonObject? FindDiagnosticsComponent(JsonObject? diagnostics, string name)
+    {
+        if (diagnostics?["components"] is not JsonArray components)
+            return null;
+
+        return components
+            .OfType<JsonObject>()
+            .FirstOrDefault(component => string.Equals(ReadJsonRawString(component, "name"), name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string StatusFromReport(JsonObject report, string? state)
+    {
+        var findings = ReadFindings(report);
+        return StatusFromState(ReadJsonRawString(report, "status"), state, findings);
+    }
+
+    private static string StatusFromState(string? status, string? state, IReadOnlyList<Finding> findings)
+    {
+        if (findings.Any(finding => string.Equals(finding.Severity, "Error", StringComparison.OrdinalIgnoreCase)))
+            return "FAIL";
+
+        if (string.Equals(status, "FAIL", StringComparison.OrdinalIgnoreCase) ||
+            ContainsAny(state, "ERROR", "INVALID", "MISSING", "BLOCKED", "FAILED"))
+        {
+            return "FAIL";
+        }
+
+        if (findings.Any(finding => string.Equals(finding.Severity, "Warning", StringComparison.OrdinalIgnoreCase)) ||
+            string.Equals(status, "WARN", StringComparison.OrdinalIgnoreCase) ||
+            ContainsAny(state, "WARN", "WARNING", "PARTIAL", "NOT_RUN"))
+        {
+            return "WARN";
+        }
+
+        return "PASS";
+    }
+
+    private static bool ContainsAny(string? value, params string[] needles)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+
+        return needles.Any(needle => value.Contains(needle, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string FormatCardDetail(string state, int findingCount)
+    {
+        return $"{state}; {findingCount} finding{(findingCount == 1 ? string.Empty : "s")}.";
+    }
+
+    private static int CountReportFindings(JsonObject? report)
+    {
+        return report is null ? 0 : ReadFindings(report).Count;
+    }
+
+    private static IReadOnlyList<Finding> ReadFindings(JsonObject report)
+    {
+        var findings = new List<Finding>();
+        if (report["findings"] is JsonObject singleFinding)
+        {
+            findings.Add(ReadFindingObject(singleFinding));
+        }
+        else if (report["findings"] is JsonArray array)
+        {
+            foreach (var item in array.OfType<JsonObject>())
+                findings.Add(ReadFindingObject(item));
+        }
+
+        return findings;
+    }
+
+    private static Finding ReadFindingObject(JsonObject item)
+    {
+        return new Finding(
+            ReadJsonRawString(item, "severity") ?? string.Empty,
+            ReadJsonRawString(item, "code") ?? string.Empty,
+            ReadJsonRawString(item, "stage") ?? string.Empty,
+            ReadJsonRawString(item, "path") ?? string.Empty,
+            ReadJsonRawString(item, "message") ?? string.Empty);
+    }
+
+    private static string? ReadJsonRawString(JsonObject obj, string name)
+    {
+        return obj[name]?.GetValue<string>();
     }
 
     private void RememberSupportBundle(ToolJson parsed)
@@ -1175,6 +1484,7 @@ internal sealed record LayoutMetrics(
     int ActionRowHeight,
     int StateRowHeight,
     int SummaryRowHeight,
+    int DashboardRowHeight,
     int PathLabelWidth,
     int BrowseButtonWidth,
     int CommandRailWidth);
@@ -1328,6 +1638,113 @@ internal static class ToolProcess
     }
 }
 
+internal sealed class HealthDashboardCard : Panel
+{
+    private readonly Label _status = new();
+    private readonly Label _detail = new();
+    private string _state = "WARN";
+
+    public HealthDashboardCard(string title, FantasyButton actionButton, Action clickThrough)
+    {
+        DoubleBuffered = true;
+        BackColor = Color.Transparent;
+        Padding = new Padding(8, 8, 8, 8);
+        Cursor = Cursors.Hand;
+
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+        Controls.Add(layout);
+
+        var header = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 118));
+        layout.Controls.Add(header, 0, 0);
+
+        var titleLabel = new Label
+        {
+            Text = title,
+            Dock = DockStyle.Fill,
+            ForeColor = Theme.Text,
+            Font = new Font("Segoe UI Semibold", 8.4f, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = true
+        };
+        header.Controls.Add(titleLabel, 0, 0);
+
+        _status.Dock = DockStyle.Fill;
+        _status.ForeColor = Theme.Warn;
+        _status.Font = new Font("Segoe UI Semibold", 7.0f, FontStyle.Bold);
+        _status.TextAlign = ContentAlignment.MiddleRight;
+        _status.AutoEllipsis = false;
+        header.Controls.Add(_status, 1, 0);
+
+        _detail.Dock = DockStyle.Fill;
+        _detail.ForeColor = Theme.MutedText;
+        _detail.Font = new Font("Segoe UI", 8.0f, FontStyle.Regular);
+        _detail.TextAlign = ContentAlignment.TopLeft;
+        _detail.AutoEllipsis = true;
+        layout.Controls.Add(_detail, 0, 1);
+
+        actionButton.Dock = DockStyle.Fill;
+        layout.Controls.Add(actionButton, 0, 2);
+
+        Click += (_, _) => clickThrough();
+        titleLabel.Click += (_, _) => clickThrough();
+        _status.Click += (_, _) => clickThrough();
+        _detail.Click += (_, _) => clickThrough();
+    }
+
+    public void SetState(string state, string detail)
+    {
+        _state = string.IsNullOrWhiteSpace(state) ? "WARN" : state.ToUpperInvariant();
+        _status.Text = _state;
+        _status.ForeColor = StateColor(_state);
+        _detail.Text = detail;
+        Invalidate();
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        var bounds = ClientRectangle;
+        if (bounds.Width <= 0 || bounds.Height <= 0)
+            return;
+
+        using var background = new LinearGradientBrush(bounds, Theme.Header, Theme.PanelInner, 90f);
+        e.Graphics.FillRectangle(background, bounds);
+
+        using var border = new Pen(StateColor(_state), 1f);
+        e.Graphics.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
+    }
+
+    private static Color StateColor(string state)
+    {
+        return state switch
+        {
+            "PASS" => Theme.Pass,
+            "FAIL" => Theme.Fail,
+            _ => Theme.Warn
+        };
+    }
+}
+
 internal sealed class FantasyPanel : Panel
 {
     private readonly Image? _background;
@@ -1365,7 +1782,19 @@ internal sealed class FantasyPanel : Panel
     private static GraphicsPath RoundedRect(Rectangle bounds, int radius)
     {
         var path = new GraphicsPath();
+        if (bounds.Width <= 1 || bounds.Height <= 1)
+        {
+            path.AddRectangle(bounds);
+            return path;
+        }
+
         radius = Math.Min(radius, Math.Min(bounds.Width, bounds.Height) / 2);
+        if (radius <= 0)
+        {
+            path.AddRectangle(bounds);
+            return path;
+        }
+
         var d = radius * 2;
         var rect = new Rectangle(bounds.X, bounds.Y, d, d);
         path.AddArc(rect, 180, 90);
@@ -1583,11 +2012,18 @@ internal sealed class ReportTabControl : UserControl
         };
         tab.Click += (_, _) => SelectPage(index);
 
-        _pages.Add(new ReportPageEntry(content, tab));
+        _pages.Add(new ReportPageEntry(title, content, tab));
         _tabStrip.Controls.Add(tab);
 
         if (_pages.Count == 1)
             SelectPage(0);
+    }
+
+    public void SelectPageByTitle(string title)
+    {
+        var index = _pages.FindIndex(page => string.Equals(page.Title, title, StringComparison.OrdinalIgnoreCase));
+        if (index >= 0)
+            SelectPage(index);
     }
 
     private static int MeasureTabWidth(string title, Font font)
@@ -1611,12 +2047,14 @@ internal sealed class ReportTabControl : UserControl
 
 internal sealed class ReportPageEntry
 {
-    public ReportPageEntry(Control content, ReportTabButton tab)
+    public ReportPageEntry(string title, Control content, ReportTabButton tab)
     {
+        Title = title;
         Content = content;
         Tab = tab;
     }
 
+    public string Title { get; }
     public Control Content { get; }
     public ReportTabButton Tab { get; }
 }

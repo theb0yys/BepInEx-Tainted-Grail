@@ -1,7 +1,7 @@
 {
   "schemaVersion": "foa-loader-vortex-contract-v1",
   "package": "FoA Mono Loader",
-  "version": "1.7.3",
+  "version": "1.8.0",
   "targetGame": "Tainted Grail: The Fall of Avalon",
   "targetRuntime": "Windows x64 Unity Mono",
   "manifest": "FoALoader.manifest.json",
@@ -182,7 +182,8 @@
       "OpenReports",
       "OpenSupportBundles",
       "RefreshReports",
-      "CopySupportBundlePath"
+      "CopySupportBundlePath",
+      "HealthDashboard"
     ],
     "uiAssets": {
       "storage": "embedded-resource",
@@ -207,6 +208,8 @@
     "plugin-inventory-report-files",
     "report-folder-shortcuts",
     "in-app-report-viewer",
+    "top-level-health-dashboard",
+    "ui-screenshot-regression",
     "copy-support-bundle-path",
     "support-bundle-redaction"
   ],
