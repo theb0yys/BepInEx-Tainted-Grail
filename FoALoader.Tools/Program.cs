@@ -28,6 +28,8 @@ internal static class Program
                 return UiRegressionCapture.Capture(args[1]);
             if (args.Length == 2 && string.Equals(args[0], "--paint-tiny-regression", StringComparison.OrdinalIgnoreCase))
                 return UiRegressionCapture.PaintTinyRegression(args[1]);
+            if (args.Length == 2 && string.Equals(args[0], "--report-page-navigation-regression", StringComparison.OrdinalIgnoreCase))
+                return UiRegressionCapture.ReportPageNavigationRegression(args[1]);
             if (args.Length == 3 && string.Equals(args[0], "--startup-self-repair", StringComparison.OrdinalIgnoreCase))
                 return UiRegressionCapture.RunStartupSelfRepair(args[1], args[2]);
 
@@ -137,6 +139,131 @@ internal static class UiRegressionCapture
             Console.Error.WriteLine(ex);
             return 1;
         }
+    }
+
+    public static int ReportPageNavigationRegression(string outputPath)
+    {
+        try
+        {
+            var fullOutputPath = PrepareOutputPath(outputPath);
+            var outputDirectory = Path.GetDirectoryName(fullOutputPath);
+            if (string.IsNullOrWhiteSpace(outputDirectory))
+                outputDirectory = Directory.GetCurrentDirectory();
+            Directory.CreateDirectory(outputDirectory);
+
+            var screenshotRoot = Path.Combine(
+                Path.GetTempPath(),
+                "FoALoader",
+                "report-page-navigation",
+                Path.GetFileName(fullOutputPath) + ".pages");
+            Directory.CreateDirectory(screenshotRoot);
+
+            var reports = MainForm.ReportPageTitles
+                .Select(title => new ReportSnapshot(title, BuildRegressionReportText(title)))
+                .ToArray();
+
+            using var assets = UiAssets.Load();
+            using var icon = IconTools.TryCreateIcon(assets.Logo);
+            using var viewer = new ReportViewerForm(
+                assets.Panel,
+                assets.Button,
+                assets.ButtonHover,
+                icon,
+                reports,
+                () => reports,
+                () => Task.CompletedTask)
+            {
+                StartPosition = FormStartPosition.Manual,
+                Location = new Point(-32000, -32000),
+                Size = new Size(1440, 980)
+            };
+
+            viewer.Show();
+            Application.DoEvents();
+            viewer.PerformLayout();
+
+            var pageResults = new List<object>();
+            for (var index = 0; index < MainForm.ReportPageTitles.Length; index++)
+            {
+                var title = MainForm.ReportPageTitles[index];
+                viewer.SelectPage(title);
+                Application.DoEvents();
+                viewer.PerformLayout();
+
+                var screenshotPath = Path.Combine(screenshotRoot, $"{index + 1:00}-{ToSafeFileName(title)}.png");
+                using (var bitmap = new Bitmap(viewer.Width, viewer.Height))
+                {
+                    viewer.DrawToBitmap(bitmap, new Rectangle(Point.Empty, viewer.Size));
+                    using var stream = new MemoryStream();
+                    bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+                    File.WriteAllBytes(screenshotPath, stream.ToArray());
+                }
+
+                var text = viewer.GetReportText(title) ?? string.Empty;
+                var selectedTitle = viewer.SelectedTitle;
+                var screenshot = new FileInfo(screenshotPath);
+                pageResults.Add(new
+                {
+                    launcherButton = title,
+                    selectedTitle,
+                    titleMatched = string.Equals(title, selectedTitle, StringComparison.OrdinalIgnoreCase),
+                    reportTextMatched = text.Contains(title, StringComparison.OrdinalIgnoreCase),
+                    screenshotPath,
+                    screenshotExists = screenshot.Exists,
+                    screenshotBytes = screenshot.Exists ? screenshot.Length : 0,
+                    width = viewer.Width,
+                    height = viewer.Height
+                });
+            }
+
+            var payload = new
+            {
+                status = pageResults.All(result =>
+                {
+                    var json = JsonSerializer.SerializeToNode(result)?.AsObject();
+                    return json?["titleMatched"]?.GetValue<bool>() == true &&
+                        json?["reportTextMatched"]?.GetValue<bool>() == true &&
+                        json?["screenshotExists"]?.GetValue<bool>() == true &&
+                        json?["screenshotBytes"]?.GetValue<long>() > 4096;
+                }) ? "PASS" : "FAIL",
+                checkedAtUtc = DateTime.UtcNow.ToString("o"),
+                expectedPages = MainForm.ReportPageTitles,
+                screenshotRoot,
+                pageCount = pageResults.Count,
+                pages = pageResults
+            };
+
+            File.WriteAllText(fullOutputPath, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+            viewer.Close();
+            return string.Equals(payload.status, "PASS", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
+        }
+        catch (Exception ex)
+        {
+            TryDeleteBrokenCapture(outputPath);
+            Console.Error.WriteLine(ex);
+            return 1;
+        }
+    }
+
+    private static string BuildRegressionReportText(string title)
+    {
+        return string.Join(
+            Environment.NewLine,
+            "FoA Mono Loader Report Page Regression",
+            $"Page: {title}",
+            $"Regression marker: {ToSafeFileName(title).ToUpperInvariant()}",
+            string.Empty,
+            "This page is intentionally populated so the screenshot gate proves the selected report page is readable.");
+    }
+
+    private static string ToSafeFileName(string value)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var builder = new StringBuilder(value.Length);
+        foreach (var character in value)
+            builder.Append(invalid.Contains(character) || char.IsWhiteSpace(character) ? '-' : character);
+
+        return builder.ToString().Trim('-');
     }
 
     private static string PrepareOutputPath(string outputPath)
@@ -295,7 +422,7 @@ internal sealed class MainForm : Form
 {
     private const int ActionButtonCount = 18;
     private static readonly string ToolScriptRootRelativePath = Path.Combine("FoALoader", "scripts");
-    private static readonly string[] ReportPageTitles =
+    internal static readonly string[] ReportPageTitles =
     {
         "Command Output",
         "Diagnostics Summary",
@@ -3817,6 +3944,13 @@ internal sealed class ReportViewerForm : Form
         _tabs.SelectPageByTitle(title);
     }
 
+    public string? SelectedTitle => _tabs.SelectedTitle;
+
+    public string? GetReportText(string title)
+    {
+        return _reportBoxes.TryGetValue(title, out var box) ? box.Text : null;
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -4261,6 +4395,8 @@ internal sealed class ReportTabControl : UserControl
     private readonly Panel _pageHost = new();
     private readonly List<ReportPageEntry> _pages = new();
 
+    public string? SelectedTitle { get; private set; }
+
     public ReportTabControl()
     {
         Dock = DockStyle.Fill;
@@ -4338,6 +4474,7 @@ internal sealed class ReportTabControl : UserControl
 
         _pageHost.Controls.Clear();
         _pageHost.Controls.Add(_pages[index].Content);
+        SelectedTitle = _pages[index].Title;
 
         for (var i = 0; i < _pages.Count; i++)
             _pages[i].Tab.IsSelected = i == index;

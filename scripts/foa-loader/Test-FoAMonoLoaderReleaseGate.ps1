@@ -586,6 +586,71 @@ function Invoke-DesktopToolTinyPaintRegression {
     }
 }
 
+function Invoke-ReportPageNavigationRegression {
+    param(
+        [string] $CaseName,
+        [string] $Executable,
+        [string] $Mode
+    )
+
+    $exePath = Join-Path $PackageRoot $Executable
+    $outputTempPath = Join-Path ([System.IO.Path]::GetTempPath()) ("foa-loader-{0}.report-pages.json" -f ([Guid]::NewGuid().ToString('N')))
+    $outputPath = Join-Path $evidenceRoot "$CaseName.json"
+    $startedAt = [DateTime]::UtcNow
+    $exitCode = $null
+    $errorText = ''
+    $outputExists = $false
+    $parsed = $null
+    $copiedScreenshotRoot = Join-Path $evidenceRoot "$CaseName.pages"
+
+    try {
+        $process = Start-Process -FilePath $exePath -WorkingDirectory $PackageRoot -ArgumentList @($Mode, $outputTempPath) -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop
+        $exitCode = $process.ExitCode
+        if (Test-Path -LiteralPath $outputTempPath -PathType Leaf) {
+            Copy-Item -LiteralPath $outputTempPath -Destination $outputPath -Force
+            Remove-Item -LiteralPath $outputTempPath -Force -ErrorAction SilentlyContinue
+            $outputExists = $true
+            $parsed = Get-Content -LiteralPath $outputPath -Raw | ConvertFrom-Json
+            if ($parsed -and (Test-Path -LiteralPath $parsed.screenshotRoot -PathType Container)) {
+                if (Test-Path -LiteralPath $copiedScreenshotRoot) {
+                    Remove-Item -LiteralPath $copiedScreenshotRoot -Recurse -Force
+                }
+                Copy-Item -LiteralPath $parsed.screenshotRoot -Destination $copiedScreenshotRoot -Recurse -Force
+            }
+        }
+    } catch {
+        $errorText = $_.Exception.ToString()
+    }
+
+    $evidence = [pscustomobject]@{
+        case = $CaseName
+        executable = $exePath
+        mode = $Mode
+        startedAtUtc = $startedAt.ToString('o')
+        exitCode = $exitCode
+        outputPath = $outputPath
+        outputExists = $outputExists
+        parsedStatus = if ($parsed) { $parsed.status } else { $null }
+        pageCount = if ($parsed) { $parsed.pageCount } else { 0 }
+        screenshotRoot = if ($parsed) { $parsed.screenshotRoot } else { $null }
+        copiedScreenshotRoot = $copiedScreenshotRoot
+        error = $errorText
+    }
+    $evidencePath = Write-EvidenceText $CaseName 'report-page-navigation-regression.json' ($evidence | ConvertTo-Json -Depth 8)
+
+    [pscustomobject]@{
+        case = $CaseName
+        command = $exePath
+        arguments = @($Mode, $outputTempPath)
+        workingDirectory = $PackageRoot
+        exitCode = $exitCode
+        uiOutputPath = $evidencePath
+        parsed = $evidence
+        toolOutputPath = $outputPath
+        toolParsed = $parsed
+    }
+}
+
 function Invoke-StartupSelfRepairRegression {
     param(
         [string] $CaseName,
@@ -951,6 +1016,7 @@ $manifest = Read-PackageManifest
 Assert-Gate (@($manifest.directories).Count -gt 0) 'Manifest does not attest required package directories.' 'FoALoader.manifest.json'
 Assert-Gate ($manifest.components.desktopEmbeddedReportStrip -eq $false) 'Packaged manifest must disable the embedded report strip.' 'FoALoader.manifest.json'
 Assert-Gate ($manifest.components.desktopReportPageLauncher -eq $true) 'Packaged manifest must attest the report page launcher.' 'FoALoader.manifest.json'
+Assert-Gate ($manifest.components.desktopReportPageNavigationRegressionGate -eq $true) 'Packaged manifest must attest the report-page navigation screenshot regression gate.' 'FoALoader.manifest.json'
 Assert-ArchiveContainsDeploymentDirectories $ArtifactPath
 $contractPath = Join-Path $PackageRoot 'FoALoader.vortex.contract.json'
 if (-not (Test-Path -LiteralPath $contractPath -PathType Leaf)) {
@@ -972,6 +1038,7 @@ Assert-Gate (@($contract.requiredSignals) -contains 'report-folder-shortcuts') '
 Assert-Gate (@($contract.requiredSignals) -contains 'in-app-report-viewer') 'Packaged contract must require in-app report viewer support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'top-level-health-dashboard') 'Packaged contract must require top-level health dashboard support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'ui-screenshot-regression') 'Packaged contract must require UI screenshot regression evidence.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'report-page-navigation-screenshot-regression') 'Packaged contract must require report-page navigation screenshot regression evidence.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'copy-support-bundle-path') 'Packaged contract must require copy support bundle path support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'scanner-friendly-desktop-packaging') 'Packaged contract must require scanner-friendly desktop packaging.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'desktop-tiny-paint-regression') 'Packaged contract must require desktop tiny paint regression.' 'FoALoader.vortex.contract.json'
@@ -1035,6 +1102,7 @@ Assert-Gate ($contract.desktopTool.runtime -eq 'Microsoft.WindowsDesktop.App 8')
 Assert-Gate ($contract.desktopTool.packaging -eq 'framework-dependent-multi-file') 'Packaged desktop tool must use scanner-friendly framework-dependent multi-file packaging.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.signingState -eq 'unsigned-dev-build') 'Packaged desktop tool must declare unsigned development signing state.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.tinyPaintRegression -eq '--paint-tiny-regression') 'Packaged desktop tool must expose the tiny paint regression mode.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.desktopTool.reportPageNavigationRegression -eq '--report-page-navigation-regression') 'Packaged desktop tool must expose the report-page navigation regression mode.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.startupSelfRepair -eq '--startup-self-repair') 'Packaged desktop tool must expose startup self-repair mode.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.crashLog -eq 'FoALoader\logs\tools\FoALoader.Tools.crash.log') 'Packaged desktop tool must expose crash log path.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.desktopTool.reportQuarantineRoot -eq 'FoALoader\reports\quarantine') 'Packaged desktop tool must expose report quarantine root.' 'FoALoader.vortex.contract.json'
@@ -1090,6 +1158,28 @@ Assert-Gate ($tinyPaintResult.exitCode -eq 0) "Packaged desktop tiny paint regre
 Assert-Gate ([string]::IsNullOrWhiteSpace($tinyPaintResult.parsed.error)) "Packaged desktop tiny paint regression failed: $($tinyPaintResult.parsed.error)" $tinyPaintResult.uiOutputPath
 Assert-Gate ($tinyPaintResult.parsed.outputExists -eq $true) 'Packaged desktop tiny paint regression did not write output evidence.' $tinyPaintResult.uiOutputPath
 $caseResults.Add($tinyPaintResult)
+
+if (-not $SkipDesktopToolScreenshotRegression) {
+    $reportPageNavigationResult = Invoke-ReportPageNavigationRegression 'desktop-tool-report-page-navigation-regression' $contract.desktopTool.executable $contract.desktopTool.reportPageNavigationRegression
+    Assert-Gate ($reportPageNavigationResult.exitCode -eq 0) "Packaged desktop report-page navigation regression exited with code '$($reportPageNavigationResult.exitCode)'." $reportPageNavigationResult.uiOutputPath
+    Assert-Gate ([string]::IsNullOrWhiteSpace($reportPageNavigationResult.parsed.error)) "Packaged desktop report-page navigation regression failed: $($reportPageNavigationResult.parsed.error)" $reportPageNavigationResult.uiOutputPath
+    Assert-Gate ($reportPageNavigationResult.parsed.outputExists -eq $true) 'Packaged desktop report-page navigation regression did not write output evidence.' $reportPageNavigationResult.uiOutputPath
+    Assert-Gate ($reportPageNavigationResult.toolParsed.status -eq 'PASS') "Packaged desktop report-page navigation regression expected PASS, got '$($reportPageNavigationResult.toolParsed.status)'." $reportPageNavigationResult.toolOutputPath
+    Assert-Gate ($reportPageNavigationResult.toolParsed.pageCount -ge 10) "Packaged desktop report-page navigation regression only checked '$($reportPageNavigationResult.toolParsed.pageCount)' pages." $reportPageNavigationResult.toolOutputPath
+    Assert-Gate (Test-Path -LiteralPath $reportPageNavigationResult.parsed.copiedScreenshotRoot -PathType Container) 'Report-page navigation screenshots were not copied into release-gate evidence.' $reportPageNavigationResult.uiOutputPath
+
+    foreach ($page in @($reportPageNavigationResult.toolParsed.pages)) {
+        Assert-Gate ($page.titleMatched -eq $true) "Report-page button '$($page.launcherButton)' did not land on its matching selected title '$($page.selectedTitle)'." $reportPageNavigationResult.toolOutputPath
+        Assert-Gate ($page.reportTextMatched -eq $true) "Report page '$($page.launcherButton)' did not expose matching readable report text." $reportPageNavigationResult.toolOutputPath
+        Assert-Gate ($page.screenshotExists -eq $true) "Report page '$($page.launcherButton)' did not write screenshot evidence." $reportPageNavigationResult.toolOutputPath
+        Assert-Gate (Test-Path -LiteralPath $page.screenshotPath -PathType Leaf) "Report page '$($page.launcherButton)' screenshot file is missing." $reportPageNavigationResult.toolOutputPath
+        Assert-Gate ([int64] $page.screenshotBytes -gt 4096) "Report page '$($page.launcherButton)' screenshot is too small to prove readable rendering." $reportPageNavigationResult.toolOutputPath
+        Assert-Gate ([int] $page.width -ge 1120) "Report page '$($page.launcherButton)' width '$($page.width)' is below the full-size report minimum." $reportPageNavigationResult.toolOutputPath
+        Assert-Gate ([int] $page.height -ge 720) "Report page '$($page.launcherButton)' height '$($page.height)' is below the full-size report minimum." $reportPageNavigationResult.toolOutputPath
+    }
+
+    $caseResults.Add($reportPageNavigationResult)
+}
 
 $startupSelfRepairResult = Invoke-StartupSelfRepairRegression 'desktop-tool-startup-self-repair-regression' $contract.desktopTool.executable $contract.desktopTool.startupSelfRepair
 Assert-Gate ($startupSelfRepairResult.exitCode -eq 0) "Packaged desktop startup self-repair regression exited with code '$($startupSelfRepairResult.exitCode)'." $startupSelfRepairResult.uiOutputPath
