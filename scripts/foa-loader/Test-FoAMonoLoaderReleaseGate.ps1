@@ -6,6 +6,8 @@ param(
     [string] $WorkRoot,
     [switch] $SkipDesktopToolStartupSmoke,
     [switch] $SkipDesktopToolScreenshotRegression,
+    [switch] $SkipNexusReputationLock,
+    [switch] $AllowNexusReputationReset,
     [switch] $AsJson,
     [switch] $NoThrow
 )
@@ -786,6 +788,73 @@ function Invoke-SigningReadiness {
     }
 }
 
+function Invoke-NexusReputationLock {
+    param([string] $CaseName)
+
+    $scriptPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoALoaderNexusReputationLock.ps1'
+    Assert-Gate (Test-Path -LiteralPath $scriptPath -PathType Leaf) 'Nexus reputation lock script is missing.' $scriptPath
+    if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
+        return [pscustomobject]@{
+            case = $CaseName
+            command = $scriptPath
+            arguments = @()
+            workingDirectory = $RepositoryRoot
+            exitCode = 1
+            uiOutputPath = ''
+            parsed = $null
+        }
+    }
+
+    $args = New-Object System.Collections.Generic.List[string]
+    foreach ($argument in @(
+        '-NoProfile',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        $scriptPath,
+        '-RepositoryRoot',
+        $RepositoryRoot,
+        '-PackageRoot',
+        $PackageRoot,
+        '-ArtifactPath',
+        $ArtifactPath,
+        '-AsJson',
+        '-NoThrow'
+    )) {
+        $args.Add($argument)
+    }
+    if ($AllowNexusReputationReset) {
+        $args.Add('-AllowReputationReset')
+    }
+
+    $rawObjects = & powershell @args 2>&1
+    $exitCode = $LASTEXITCODE
+    if ($null -eq $exitCode) {
+        $exitCode = 0
+    }
+
+    $rawText = ($rawObjects | Out-String).Trim()
+    $uiOutputPath = Write-EvidenceText $CaseName 'nexus-reputation-lock.json' $rawText
+    $parsed = $null
+    if (-not [string]::IsNullOrWhiteSpace($rawText)) {
+        try {
+            $parsed = $rawText | ConvertFrom-Json
+        } catch {
+            Add-Finding 'NEXUS-000' 'reputation-lock' 'Error' "Nexus reputation lock output was not parseable JSON: $($_.Exception.Message)" $uiOutputPath
+        }
+    }
+
+    [pscustomobject]@{
+        case = $CaseName
+        command = 'powershell'
+        arguments = @($args)
+        workingDirectory = $RepositoryRoot
+        exitCode = $exitCode
+        uiOutputPath = $uiOutputPath
+        parsed = $parsed
+    }
+}
+
 function Measure-UiBitmapSamples {
     param(
         [System.Drawing.Bitmap] $Bitmap
@@ -1027,6 +1096,15 @@ $contract = Get-Content -LiteralPath $contractPath -Raw | ConvertFrom-Json
 
 Assert-Gate ($contract.schemaVersion -eq 'foa-loader-vortex-contract-v1') 'Packaged Vortex/installer contract schema is wrong.' 'FoALoader.vortex.contract.json'
 Assert-ReleaseProvenance $manifest $contract $ArtifactPath
+if (-not $SkipNexusReputationLock) {
+    $nexusReputationResult = Invoke-NexusReputationLock 'nexus-reputation-lock'
+    $caseResults.Add($nexusReputationResult)
+    Assert-Gate ($nexusReputationResult.exitCode -eq 0) "Nexus reputation lock exited with code '$($nexusReputationResult.exitCode)'." $nexusReputationResult.uiOutputPath
+    Assert-Gate ($null -ne $nexusReputationResult.parsed) 'Nexus reputation lock did not emit parseable JSON.' $nexusReputationResult.uiOutputPath
+    if ($null -ne $nexusReputationResult.parsed) {
+        Assert-Gate ($nexusReputationResult.parsed.status -ne 'FAIL') "Nexus reputation lock blocked this upload candidate: $($nexusReputationResult.parsed.summary)" $nexusReputationResult.uiOutputPath
+    }
+}
 Assert-Gate (@($contract.requiredSignals) -contains 'diagnostics-summary-text') 'Packaged contract must require diagnostics summary text output.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'duplicate-plugin-resolver') 'Packaged contract must require duplicate plugin resolver support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'duplicate-resolver-report-files') 'Packaged contract must require duplicate resolver report files.' 'FoALoader.vortex.contract.json'

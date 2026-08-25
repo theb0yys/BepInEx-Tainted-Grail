@@ -347,6 +347,9 @@ $releaseGate = Get-Content -LiteralPath $releaseGatePath -Raw
 $null = [scriptblock]::Create($releaseGate)
 Assert-True ($releaseGate -match 'FoALoader\.vortex\.contract\.json') 'Release gate must consume the packaged Vortex/installer contract.'
 Assert-True ($releaseGate -match 'Assert-ReleaseProvenance') 'Release gate must verify stable artifact provenance.'
+Assert-True ($releaseGate -match 'Test-FoALoaderNexusReputationLock\.ps1') 'Release gate must enforce the Nexus reputation lock before upload-facing release approval.'
+Assert-True ($releaseGate -match 'AllowNexusReputationReset') 'Release gate must require an explicit override before a new Nexus/scanner reputation hash is accepted.'
+Assert-True ($releaseGate -match 'SkipNexusReputationLock') 'Release gate must expose a non-upload local-validation opt-out for the Nexus reputation lock.'
 Assert-True ($releaseGate -match '\.attestation\.json') 'Release gate must verify package attestation.'
 Assert-True ($releaseGate -match '\.sha256') 'Release gate must verify package SHA-256 sidecar.'
 Assert-True ($releaseGate -match 'installerWrapper') 'Release gate must exercise installer wrapper contract commands.'
@@ -359,6 +362,23 @@ Assert-True ($releaseGate -match 'SkipDesktopToolScreenshotRegression') 'Release
 Assert-True ($releaseGate -match '--capture-ui-screenshot') 'Release gate must capture the rendered packaged UI through the desktop tool regression path.'
 Assert-True ($releaseGate -match '--capture-ui-screenshot') 'Release gate must capture a full-size packaged layout screenshot through the desktop tool.'
 Assert-True ($releaseGate -match '--paint-tiny-regression') 'Release gate must run the tiny paint regression that catches rounded-panel startup crashes.'
+
+$nexusReputationLockScriptPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoALoaderNexusReputationLock.ps1'
+Assert-True (Test-Path -LiteralPath $nexusReputationLockScriptPath -PathType Leaf) 'FoA Nexus reputation lock script must exist.'
+$nexusReputationLockScript = Get-Content -LiteralPath $nexusReputationLockScriptPath -Raw
+$null = [scriptblock]::Create($nexusReputationLockScript)
+Assert-True ($nexusReputationLockScript -match 'REPUTATION_RESET_REQUIRED') 'FoA Nexus reputation lock must report reputation reset requirements.'
+Assert-True ($nexusReputationLockScript -match 'AllowReputationReset') 'FoA Nexus reputation lock must require explicit reputation reset approval.'
+
+$nexusReputationLockPath = Join-Path $RepositoryRoot 'scripts\foa-loader\FoALoader.nexus-reputation-lock.json'
+Assert-True (Test-Path -LiteralPath $nexusReputationLockPath -PathType Leaf) 'FoA Nexus reputation lock JSON must exist.'
+$nexusReputationLock = Get-Content -LiteralPath $nexusReputationLockPath -Raw | ConvertFrom-Json
+Assert-True ($nexusReputationLock.schemaVersion -eq 'foa-loader-nexus-reputation-lock-v1') 'FoA Nexus reputation lock schema must be current.'
+Assert-True ($nexusReputationLock.version -eq '1.13.0') 'FoA Nexus reputation lock must pin the accepted v1.13.0 upload.'
+Assert-True ($nexusReputationLock.acceptedArtifactSha256 -match '^sha256:[0-9a-f]{64}$') 'FoA Nexus reputation lock must pin the accepted upload archive hash.'
+Assert-True (@($nexusReputationLock.sensitiveFiles | Where-Object { $_.path -eq 'FoALoader.Tools.exe' }).Count -eq 1) 'FoA Nexus reputation lock must pin FoALoader.Tools.exe.'
+Assert-True (@($nexusReputationLock.sensitiveFiles | Where-Object { $_.path -eq 'FoALoader.Tools.dll' }).Count -eq 1) 'FoA Nexus reputation lock must pin FoALoader.Tools.dll.'
+Assert-True (@($nexusReputationLock.sensitiveFiles | Where-Object { $_.path -eq 'winhttp.dll' }).Count -eq 1) 'FoA Nexus reputation lock must pin winhttp.dll.'
 Assert-True ($releaseGate -match '--report-page-navigation-regression') 'Release gate must run the report-page navigation screenshot regression.'
 Assert-True ($releaseGate -match 'desktop-tool-report-page-navigation-regression') 'Release gate must write report-page navigation regression evidence.'
 Assert-True ($releaseGate -match 'Test-FoALoaderSigningReadiness\.ps1') 'Release gate must run signing readiness against the packaged release.'
