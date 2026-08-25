@@ -949,6 +949,8 @@ public static class FoaUiWindowCapture
 
 $manifest = Read-PackageManifest
 Assert-Gate (@($manifest.directories).Count -gt 0) 'Manifest does not attest required package directories.' 'FoALoader.manifest.json'
+Assert-Gate ($manifest.components.desktopEmbeddedReportStrip -eq $false) 'Packaged manifest must disable the embedded report strip.' 'FoALoader.manifest.json'
+Assert-Gate ($manifest.components.desktopReportPageLauncher -eq $true) 'Packaged manifest must attest the report page launcher.' 'FoALoader.manifest.json'
 Assert-ArchiveContainsDeploymentDirectories $ArtifactPath
 $contractPath = Join-Path $PackageRoot 'FoALoader.vortex.contract.json'
 if (-not (Test-Path -LiteralPath $contractPath -PathType Leaf)) {
@@ -1053,6 +1055,7 @@ Assert-Gate (@($contract.desktopTool.modes) -contains 'OpenLogs') 'Packaged desk
 Assert-Gate (@($contract.desktopTool.modes) -contains 'OpenReports') 'Packaged desktop tool modes must include OpenReports.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'OpenSupportBundles') 'Packaged desktop tool modes must include OpenSupportBundles.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'RefreshReports') 'Packaged desktop tool modes must include RefreshReports.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.desktopTool.modes) -contains 'ReportPageLauncher') 'Packaged desktop tool modes must include ReportPageLauncher.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'CopySupportBundlePath') 'Packaged desktop tool modes must include CopySupportBundlePath.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'HealthDashboard') 'Packaged desktop tool modes must include HealthDashboard.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'RunGameLoaderCheck') 'Packaged desktop tool modes must include RunGameLoaderCheck.' 'FoALoader.vortex.contract.json'

@@ -294,15 +294,26 @@ internal static class CrashLogger
 internal sealed class MainForm : Form
 {
     private const int ActionButtonCount = 18;
-    private const int ToolbarButtonHorizontalPadding = 96;
     private static readonly string ToolScriptRootRelativePath = Path.Combine("FoALoader", "scripts");
+    private static readonly string[] ReportPageTitles =
+    {
+        "Command Output",
+        "Diagnostics Summary",
+        "Plugin Inventory",
+        "Plugin Compatibility",
+        "Duplicate Resolver",
+        "Quarantine Manager",
+        "Log Diagnostics",
+        "Package Health",
+        "Signing Readiness",
+        "Loader Check"
+    };
 
     private readonly TextBox _deploymentRoot = new();
     private readonly TextBox _packageRoot = new();
     private readonly Label _state = new();
     private readonly Label _summary = new();
     private readonly FindingsListView _findings = new();
-    private readonly ReportTabControl _reportTabs = new();
     private readonly RichTextBox _output = new();
     private readonly RichTextBox _diagnosticsSummary = new();
     private readonly RichTextBox _pluginInventory = new();
@@ -399,20 +410,18 @@ internal sealed class MainForm : Form
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 4,
+            RowCount = 3,
             Padding = new Padding(16, 12, 16, 16),
             BackColor = Color.Transparent
         };
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.HeaderHeight));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.PathPanelHeight));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.MainPanelHeight));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Controls.Add(root);
 
         root.Controls.Add(BuildHeader(), 0, 0);
         root.Controls.Add(BuildPathPanel(metrics), 0, 1);
         root.Controls.Add(BuildMainPanel(metrics), 0, 2);
-        root.Controls.Add(BuildOutputPanel(), 0, 3);
     }
 
     private static LayoutMetrics MeasureLayout()
@@ -453,10 +462,10 @@ internal sealed class MainForm : Form
         };
         var maxActionTextWidth = actionLabels.Select(label => TextWidth(label, actionButtonFont)).Max();
         var actionRowHeight = Math.Max(50, TextHeight("Full Diagnostics", actionButtonFont) + 26);
-        var mainPanelHeight = Math.Max(540, (actionRowHeight * ActionButtonCount) + 42);
         var stateRowHeight = Math.Max(48, TextHeight("PASS / PACKAGE_HEALTHY", stateFont) + 18);
         var summaryRowHeight = Math.Max(40, TextHeight("No check has run in this session.", summaryFont) + 14);
         var dashboardRowHeight = Math.Max(142, TextHeight("Plugin Inventory", pathLabelFont) + TextHeight("Run Plugin Inventory.", summaryFont) + TextHeight("Inventory", compactButtonFont) + 76);
+        var reportLauncherHeight = Math.Max(126, TextHeight("Report Pages", pathLabelFont) + (TextHeight("Diagnostics Summary", compactButtonFont) * 2) + 92);
         var pathLabelWidth = Math.Max(220, Math.Max(TextWidth("Game root", pathLabelFont), TextWidth("Package", pathLabelFont)) + 44);
         var browseButtonWidth = Math.Max(184, TextWidth("Browse", compactButtonFont) + 64);
         var commandRailWidth = Math.Max(380, maxActionTextWidth + 112);
@@ -465,11 +474,11 @@ internal sealed class MainForm : Form
             headerHeight,
             pathPanelHeight,
             pathRowHeight,
-            mainPanelHeight,
             actionRowHeight,
             stateRowHeight,
             summaryRowHeight,
             dashboardRowHeight,
+            reportLauncherHeight,
             pathLabelWidth,
             browseButtonWidth,
             commandRailWidth);
@@ -672,12 +681,13 @@ internal sealed class MainForm : Form
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 4,
+            RowCount = 5,
             BackColor = Color.Transparent
         };
         statusGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.StateRowHeight));
         statusGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.SummaryRowHeight));
         statusGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.DashboardRowHeight));
+        statusGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, metrics.ReportLauncherHeight));
         statusGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         status.Controls.Add(statusGrid);
 
@@ -698,6 +708,7 @@ internal sealed class MainForm : Form
         statusGrid.Controls.Add(_summary, 0, 1);
 
         statusGrid.Controls.Add(BuildHealthDashboard(), 0, 2);
+        statusGrid.Controls.Add(BuildReportLauncherPanel(), 0, 3);
 
         _findings.Dock = DockStyle.Fill;
         _findings.Columns.Add("Severity", 92);
@@ -706,7 +717,7 @@ internal sealed class MainForm : Form
         _findings.Columns.Add("Path", 230);
         _findings.Columns.Add("Message", 440);
         _findings.Resize += (_, _) => ResizeFindingsColumns();
-        statusGrid.Controls.Add(_findings, 0, 3);
+        statusGrid.Controls.Add(_findings, 0, 4);
 
         return main;
     }
@@ -751,130 +762,87 @@ internal sealed class MainForm : Form
         dashboard.Controls.Add(card, column, 0);
     }
 
-    private Control BuildOutputPanel()
+    private Control BuildReportLauncherPanel()
     {
-        var outputPanel = new FantasyPanel(_assets.Panel)
-        {
-            Dock = DockStyle.Fill,
-            Padding = new Padding(12),
-            Margin = new Padding(0, 12, 0, 0)
-        };
-
-        var viewerGrid = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 2,
-            BackColor = Color.Transparent
-        };
-        viewerGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, ReportToolbarHeight()));
-        viewerGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        outputPanel.Controls.Add(viewerGrid);
-
-        var refreshWidth = ReportToolbarButtonWidth("Refresh Reports");
-        var openPageWidth = ReportToolbarButtonWidth("Open Report Page");
-        var copyWidth = ReportToolbarButtonWidth("Copy Bundle Path");
-        var toolbar = new TableLayoutPanel
+        var panel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 2,
-            RowCount = 1,
-            BackColor = Color.Transparent
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, 0, 12)
         };
-        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, refreshWidth + openPageWidth + copyWidth + 30));
-        viewerGrid.Controls.Add(toolbar, 0, 0);
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, ReportPageButtonWidth("Copy Bundle Path") + 16));
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         var title = new Label
         {
-            Text = "Reports",
+            Text = "Report Pages",
             Dock = DockStyle.Fill,
             ForeColor = Theme.Gold,
             Font = PathLabelFont(),
-            TextAlign = ContentAlignment.MiddleLeft,
-            AutoEllipsis = false
+            TextAlign = ContentAlignment.MiddleLeft
         };
-        toolbar.Controls.Add(title, 0, 0);
+        panel.Controls.Add(title, 0, 0);
 
-        var actions = new TableLayoutPanel
+        var copyButton = ActionButton("Copy Bundle Path", CopySupportBundlePath, compact: true);
+        copyButton.Margin = new Padding(8, 0, 0, 4);
+        copyButton.MinimumSize = new Size(ReportPageButtonWidth("Copy Bundle Path"), 36);
+        panel.Controls.Add(copyButton, 1, 0);
+        panel.SetRowSpan(copyButton, 2);
+
+        var actions = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 3,
-            RowCount = 1,
             BackColor = Color.Transparent,
-            Padding = new Padding(0, 10, 0, 12)
+            WrapContents = true,
+            AutoScroll = false,
+            Padding = Padding.Empty,
+            Margin = Padding.Empty
         };
-        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, refreshWidth));
-        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, openPageWidth));
-        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, copyWidth));
-        actions.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        toolbar.Controls.Add(actions, 1, 0);
+        panel.Controls.Add(actions, 0, 1);
 
         var refreshButton = ActionButton("Refresh Reports", () =>
         {
             RefreshReportViewer();
+            if (_reportViewer is not null && !_reportViewer.IsDisposed)
+                _reportViewer.UpdateReports(CreateReportSnapshots());
             return Task.CompletedTask;
         }, compact: true);
-        refreshButton.MinimumSize = new Size(refreshWidth - 12, 42);
-        refreshButton.Margin = new Padding(0, 0, 12, 0);
-        actions.Controls.Add(refreshButton, 0, 0);
+        AddReportLauncherButton(actions, refreshButton);
 
         var openPageButton = ActionButton("Open Report Page", OpenReportPageAsync, compact: true);
-        openPageButton.MinimumSize = new Size(openPageWidth - 12, 42);
-        openPageButton.Margin = new Padding(0, 0, 12, 0);
-        actions.Controls.Add(openPageButton, 1, 0);
+        AddReportLauncherButton(actions, openPageButton);
 
-        var copyButton = ActionButton("Copy Bundle Path", CopySupportBundlePath, compact: true);
-        copyButton.MinimumSize = new Size(copyWidth - 6, 42);
-        copyButton.Margin = new Padding(0);
-        actions.Controls.Add(copyButton, 2, 0);
+        foreach (var titleText in ReportPageTitles)
+        {
+            var button = ActionButton(titleText, () =>
+            {
+                OpenReportPage(titleText);
+                return Task.CompletedTask;
+            }, compact: true);
+            AddReportLauncherButton(actions, button);
+        }
 
-        _reportTabs.Dock = DockStyle.Fill;
-        AddReportPage("Command Output", _output);
-        AddReportPage("Diagnostics Summary", _diagnosticsSummary);
-        AddReportPage("Plugin Inventory", _pluginInventory);
-        AddReportPage("Plugin Compatibility", _pluginCompatibility);
-        AddReportPage("Duplicate Resolver", _duplicateResolver);
-        AddReportPage("Quarantine Manager", _quarantineManager);
-        AddReportPage("Log Diagnostics", _logDiagnostics);
-        AddReportPage("Package Health", _packageHealth);
-        AddReportPage("Signing Readiness", _signingReadiness);
-        AddReportPage("Loader Check", _loaderCheck);
-        viewerGrid.Controls.Add(_reportTabs, 0, 1);
-
-        return outputPanel;
+        return panel;
     }
 
-    private static int ReportToolbarButtonWidth(string text)
+    private static int ReportPageButtonWidth(string text)
     {
         using var font = ButtonFont(compact: true);
-        return Math.Max(224, TextWidth(text, font) + ToolbarButtonHorizontalPadding);
+        return Math.Max(164, TextWidth(text, font) + 48);
     }
 
-    private static int ReportToolbarHeight()
+    private static void AddReportLauncherButton(FlowLayoutPanel panel, FantasyButton button)
     {
-        using var font = ButtonFont(compact: true);
-        return Math.Max(82, TextHeight("Refresh Reports", font) + 48);
-    }
-
-    private void AddReportPage(string title, RichTextBox textBox)
-    {
-        ConfigureReportBox(textBox);
-        _reportTabs.AddPage(title, textBox);
-    }
-
-    private static void ConfigureReportBox(RichTextBox textBox)
-    {
-        textBox.Dock = DockStyle.Fill;
-        textBox.Multiline = true;
-        textBox.ReadOnly = true;
-        textBox.WordWrap = false;
-        textBox.DetectUrls = false;
-        textBox.ScrollBars = RichTextBoxScrollBars.Both;
-        textBox.BorderStyle = BorderStyle.None;
-        textBox.BackColor = Theme.PanelInner;
-        textBox.ForeColor = Theme.Text;
-        textBox.Font = new Font("Consolas", 9.25f, FontStyle.Regular);
+        var width = ReportPageButtonWidth(button.Text);
+        button.Dock = DockStyle.None;
+        button.Margin = new Padding(0, 0, 8, 8);
+        button.MinimumSize = new Size(width, 36);
+        button.Size = new Size(width, 36);
+        panel.Controls.Add(button);
     }
 
     private void AddPathRow(TableLayoutPanel grid, int row, string labelText, TextBox textBox, Action browse)
@@ -1939,9 +1907,9 @@ internal sealed class MainForm : Form
 
     private void SelectReportPage(string title)
     {
-        _reportTabs.SelectPageByTitle(title);
         if (_reportViewer is not null && !_reportViewer.IsDisposed)
         {
+            RefreshReportViewer();
             _reportViewer.UpdateReports(CreateReportSnapshots());
             _reportViewer.SelectPage(title);
         }
@@ -3226,11 +3194,11 @@ internal sealed record LayoutMetrics(
     int HeaderHeight,
     int PathPanelHeight,
     int PathRowHeight,
-    int MainPanelHeight,
     int ActionRowHeight,
     int StateRowHeight,
     int SummaryRowHeight,
     int DashboardRowHeight,
+    int ReportLauncherHeight,
     int PathLabelWidth,
     int BrowseButtonWidth,
     int CommandRailWidth);

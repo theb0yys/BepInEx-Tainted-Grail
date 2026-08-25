@@ -430,6 +430,7 @@ Assert-True (@($contract.desktopTool.modes) -contains 'OpenLogs') 'Vortex contra
 Assert-True (@($contract.desktopTool.modes) -contains 'OpenReports') 'Vortex contract desktop tool modes must include OpenReports.'
 Assert-True (@($contract.desktopTool.modes) -contains 'OpenSupportBundles') 'Vortex contract desktop tool modes must include OpenSupportBundles.'
 Assert-True (@($contract.desktopTool.modes) -contains 'RefreshReports') 'Vortex contract desktop tool modes must include RefreshReports.'
+Assert-True (@($contract.desktopTool.modes) -contains 'ReportPageLauncher') 'Vortex contract desktop tool modes must include ReportPageLauncher.'
 Assert-True (@($contract.desktopTool.modes) -contains 'CopySupportBundlePath') 'Vortex contract desktop tool modes must include CopySupportBundlePath.'
 Assert-True (@($contract.desktopTool.modes) -contains 'HealthDashboard') 'Vortex contract desktop tool modes must include HealthDashboard.'
 Assert-True (@($contract.desktopTool.modes) -contains 'RunGameLoaderCheck') 'Vortex contract desktop tool modes must include RunGameLoaderCheck.'

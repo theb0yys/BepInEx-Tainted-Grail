@@ -270,8 +270,14 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         if ($manifest.components.supportBundleReportCollection -ne $true) {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest supportBundleReportCollection=true.' 'FoALoader.manifest.json'))
         }
-        if ($manifest.components.desktopReportViewer -ne 'health dashboard, latest diagnostics summary, plugin inventory, duplicate resolver, quarantine manager, log diagnostics, package health') {
-            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest desktopReportViewer is '$($manifest.components.desktopReportViewer)', expected health dashboard, latest diagnostics summary, plugin inventory, duplicate resolver, quarantine manager, log diagnostics, package health." 'FoALoader.manifest.json'))
+        if ($manifest.components.desktopReportViewer -ne 'health dashboard, full-size report pages, command output, diagnostics summary, plugin inventory, duplicate resolver, quarantine manager, log diagnostics, package health') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest desktopReportViewer is '$($manifest.components.desktopReportViewer)', expected health dashboard, full-size report pages, command output, diagnostics summary, plugin inventory, duplicate resolver, quarantine manager, log diagnostics, package health." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.desktopEmbeddedReportStrip -ne $false) {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest desktopEmbeddedReportStrip=false.' 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.desktopReportPageLauncher -ne $true) {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest desktopReportPageLauncher=true.' 'FoALoader.manifest.json'))
         }
         if ($manifest.components.desktopHealthDashboard -ne 'loader, package, plugins, logs') {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest desktopHealthDashboard is '$($manifest.components.desktopHealthDashboard)', expected loader, package, plugins, logs." 'FoALoader.manifest.json'))
