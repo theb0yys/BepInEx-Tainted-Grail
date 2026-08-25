@@ -33,6 +33,7 @@ $deploymentHealthPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMo
 $diagnosticsPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Invoke-FoAMonoLoaderDiagnostics.ps1'
 $installerWrapperPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Invoke-FoAMonoLoaderInstaller.ps1'
 $pluginInventoryPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderPlugins.ps1'
+$duplicateResolverPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Resolve-FoAMonoLoaderDuplicatePlugins.ps1'
 $logDiagnosticsPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderLogDiagnostics.ps1'
 $supportBundlePath = Join-Path $RepositoryRoot 'scripts\foa-loader\New-FoAMonoLoaderSupportBundle.ps1'
 $contractPath = Join-Path $RepositoryRoot 'scripts\foa-loader\FoALoader.vortex.contract.json'
@@ -48,6 +49,9 @@ if (-not (Test-Path -LiteralPath $installerWrapperPath -PathType Leaf)) {
 }
 if (-not (Test-Path -LiteralPath $pluginInventoryPath -PathType Leaf)) {
     throw "Plugin inventory script is missing: $pluginInventoryPath"
+}
+if (-not (Test-Path -LiteralPath $duplicateResolverPath -PathType Leaf)) {
+    throw "Duplicate plugin resolver script is missing: $duplicateResolverPath"
 }
 if (-not (Test-Path -LiteralPath $logDiagnosticsPath -PathType Leaf)) {
     throw "Log diagnostics script is missing: $logDiagnosticsPath"
@@ -129,6 +133,21 @@ function Invoke-PluginInventory {
     param([string] $DeploymentRoot)
 
     $json = & $pluginInventoryPath -DeploymentRoot $DeploymentRoot -WriteReport -AsJson -NoThrow
+    $json | ConvertFrom-Json
+}
+
+function Invoke-DuplicateResolver {
+    param(
+        [string] $DeploymentRoot,
+        [switch] $Apply
+    )
+
+    if ($Apply) {
+        $json = & $duplicateResolverPath -DeploymentRoot $DeploymentRoot -WriteReport -Apply -AsJson -NoThrow
+    } else {
+        $json = & $duplicateResolverPath -DeploymentRoot $DeploymentRoot -WriteReport -AsJson -NoThrow
+    }
+
     $json | ConvertFrom-Json
 }
 
@@ -318,6 +337,9 @@ Assert-True (@($contract.requiredSignals) -contains 'full-diagnostics') 'Vortex 
 Assert-True (@($contract.requiredSignals) -contains 'diagnostics-summary-text') 'Vortex contract must require diagnostics summary text output.'
 Assert-True (@($contract.requiredSignals) -contains 'plugin-inventory') 'Vortex contract must require plugin inventory.'
 Assert-True (@($contract.requiredSignals) -contains 'plugin-inventory-report-files') 'Vortex contract must require plugin inventory report files.'
+Assert-True (@($contract.requiredSignals) -contains 'duplicate-plugin-resolver') 'Vortex contract must require duplicate plugin resolver support.'
+Assert-True (@($contract.requiredSignals) -contains 'duplicate-resolver-report-files') 'Vortex contract must require duplicate resolver report files.'
+Assert-True (@($contract.requiredSignals) -contains 'duplicate-plugin-quarantine') 'Vortex contract must require duplicate plugin quarantine support.'
 Assert-True (@($contract.requiredSignals) -contains 'log-diagnostic-rules') 'Vortex contract must require deterministic log diagnostic rules.'
 Assert-True (@($contract.requiredSignals) -contains 'log-diagnostics-report-files') 'Vortex contract must require log diagnostics report files.'
 Assert-True (@($contract.requiredSignals) -contains 'report-folder-shortcuts') 'Vortex contract must require report/support folder shortcuts.'
@@ -342,6 +364,10 @@ Assert-True (@($contract.installerWrapper.uninstallArguments) -contains 'Uninsta
 Assert-True (@($contract.installerWrapper.diagnosticsArguments) -contains 'FoALoader\scripts\Invoke-FoAMonoLoaderDiagnostics.ps1') 'Vortex contract must expose full diagnostics mode from FoALoader\scripts.'
 Assert-True (@($contract.installerWrapper.pluginInventoryArguments) -contains 'FoALoader\scripts\Test-FoAMonoLoaderPlugins.ps1') 'Vortex contract must expose plugin inventory mode from FoALoader\scripts.'
 Assert-True (@($contract.installerWrapper.pluginInventoryArguments) -contains '-WriteReport') 'Vortex contract plugin inventory mode must write report files.'
+Assert-True (@($contract.installerWrapper.duplicateResolverArguments) -contains 'FoALoader\scripts\Resolve-FoAMonoLoaderDuplicatePlugins.ps1') 'Vortex contract must expose duplicate resolver preview mode from FoALoader\scripts.'
+Assert-True (@($contract.installerWrapper.duplicateResolverArguments) -contains '-WriteReport') 'Vortex contract duplicate resolver preview mode must write report files.'
+Assert-True (@($contract.installerWrapper.duplicateResolverApplyArguments) -contains 'FoALoader\scripts\Resolve-FoAMonoLoaderDuplicatePlugins.ps1') 'Vortex contract must expose duplicate resolver apply mode from FoALoader\scripts.'
+Assert-True (@($contract.installerWrapper.duplicateResolverApplyArguments) -contains '-Apply') 'Vortex contract duplicate resolver apply mode must require the explicit Apply switch.'
 Assert-True (@($contract.installerWrapper.logDiagnosticsArguments) -contains 'FoALoader\scripts\Test-FoAMonoLoaderLogDiagnostics.ps1') 'Vortex contract must expose log diagnostics mode from FoALoader\scripts.'
 Assert-True (@($contract.installerWrapper.logDiagnosticsArguments) -contains '-WriteReport') 'Vortex contract log diagnostics mode must write report files.'
 Assert-True (@($contract.installerWrapper.supportBundleArguments) -contains 'FoALoader\scripts\New-FoAMonoLoaderSupportBundle.ps1') 'Vortex contract must expose support bundle mode from FoALoader\scripts.'
@@ -349,11 +375,13 @@ Assert-True ($contract.installerWrapper.log -eq $installerLogRelativePath) 'Vort
 Assert-True ($contract.installerWrapper.logRoot -eq 'FoALoader\logs') 'Vortex contract must expose the organized log root.'
 Assert-True ($contract.installerWrapper.reportRoot -eq 'FoALoader\reports') 'Vortex contract must expose the organized report root.'
 Assert-True ($contract.installerWrapper.pluginInventoryReportRoot -eq 'FoALoader\reports\plugin-inventory') 'Vortex contract must expose the plugin inventory report root.'
+Assert-True ($contract.installerWrapper.duplicateResolverReportRoot -eq 'FoALoader\reports\duplicate-resolver') 'Vortex contract must expose the duplicate resolver report root.'
 Assert-True ($contract.installerWrapper.logDiagnosticsReportRoot -eq 'FoALoader\reports\log-diagnostics') 'Vortex contract must expose the log diagnostics report root.'
 Assert-True ($contract.installerWrapper.diagnosticsReportRoot -eq 'FoALoader\reports\diagnostics') 'Vortex contract must expose the diagnostics report root.'
 Assert-True ($contract.installerWrapper.diagnosticsSummary -eq 'FoALoader\reports\diagnostics\FoALoaderDiagnostics_latest.txt') 'Vortex contract must expose the diagnostics text summary path.'
 Assert-True ($contract.installerWrapper.supportBundleRoot -eq 'FoALoader\support-bundles') 'Vortex contract must expose the support bundle root.'
 Assert-True ($contract.installerWrapper.diagnosticArchiveRoot -eq 'FoALoader\archives\diagnostics') 'Vortex contract must expose the diagnostic archive root.'
+Assert-True ($contract.installerWrapper.pluginQuarantineRoot -eq 'FoALoader\quarantine\plugins') 'Vortex contract must expose the duplicate plugin quarantine root.'
 Assert-True ($contract.desktopTool.executable -eq 'FoALoader.Tools.exe') 'Vortex contract must expose the desktop repair/validation executable.'
 Assert-True ($contract.desktopTool.assembly -eq 'FoALoader.Tools.dll') 'Vortex contract must expose the desktop repair/validation assembly.'
 Assert-True ($contract.desktopTool.deps -eq 'FoALoader.Tools.deps.json') 'Vortex contract must expose the desktop repair/validation deps manifest.'
@@ -368,6 +396,7 @@ Assert-True ($contract.desktopTool.reportQuarantineRoot -eq 'FoALoader\reports\q
 Assert-True (@($contract.desktopTool.modes) -contains 'OrganizeLogs') 'Vortex contract desktop tool modes must include OrganizeLogs.'
 Assert-True (@($contract.desktopTool.modes) -contains 'FullDiagnostics') 'Vortex contract desktop tool modes must include FullDiagnostics.'
 Assert-True (@($contract.desktopTool.modes) -contains 'PluginInventory') 'Vortex contract desktop tool modes must include PluginInventory.'
+Assert-True (@($contract.desktopTool.modes) -contains 'ResolveDuplicatePlugins') 'Vortex contract desktop tool modes must include ResolveDuplicatePlugins.'
 Assert-True (@($contract.desktopTool.modes) -contains 'LogDiagnostics') 'Vortex contract desktop tool modes must include LogDiagnostics.'
 Assert-True (@($contract.desktopTool.modes) -contains 'SupportBundle') 'Vortex contract desktop tool modes must include SupportBundle.'
 Assert-True (@($contract.desktopTool.modes) -contains 'OpenLogs') 'Vortex contract desktop tool modes must include OpenLogs.'
@@ -458,6 +487,38 @@ Assert-True (@($pluginDuplicateGuid.findings | Where-Object { $_.code -eq 'PLG-0
 Assert-True ($pluginDuplicateGuid.compatibilitySummary.duplicatePluginId.count -eq 1) 'Plugin compatibility summary must group duplicate BepInPlugin GUIDs.'
 Assert-True (@($pluginDuplicateGuid.plugins | Where-Object { @($_.pluginGuids) -contains $duplicatePluginGuid }).Count -eq 2) 'Plugin inventory must read type-level BepInPlugin GUID metadata from plugin classes.'
 Assert-True ($pluginDuplicateGuid.compatibilitySummary.metadataReadFailure.count -eq 0) 'Plugin inventory duplicate GUID case must not create metadata read failures.'
+
+$duplicateResolverRoot = Reset-CaseDeployment 'plugin-duplicate-resolver-guided-quarantine'
+$resolverDuplicateGuid = 'kane.tgfoa.fixture.duplicate-resolver'
+$resolverOlderPath = New-TestBepInPluginAssembly -DeploymentRoot $duplicateResolverRoot -RelativePath 'BepInEx\plugins\DuplicateResolverA.dll' -PluginGuid $resolverDuplicateGuid -ClassName 'DuplicateResolverA'
+Start-Sleep -Milliseconds 1100
+$resolverNewerPath = New-TestBepInPluginAssembly -DeploymentRoot $duplicateResolverRoot -RelativePath 'BepInEx\plugins\DuplicateResolverB.dll' -PluginGuid $resolverDuplicateGuid -ClassName 'DuplicateResolverB'
+$duplicateResolverPreview = Invoke-DuplicateResolver $duplicateResolverRoot
+Assert-True ($duplicateResolverPreview.status -eq 'WARN') "Duplicate resolver preview expected WARN, got '$($duplicateResolverPreview.status)'."
+Assert-True ($duplicateResolverPreview.duplicateResolverState -eq 'DUPLICATES_FOUND') "Duplicate resolver preview expected DUPLICATES_FOUND, got '$($duplicateResolverPreview.duplicateResolverState)'."
+Assert-True ($duplicateResolverPreview.duplicateGroupCount -eq 1) 'Duplicate resolver preview must report one duplicate GUID group.'
+Assert-True ($duplicateResolverPreview.quarantineCandidateCount -eq 1) 'Duplicate resolver preview must offer one quarantine candidate.'
+Assert-True (@($duplicateResolverPreview.actions | Where-Object { $_.action -eq 'would-quarantine-plugin' -and $_.moved -eq $false }).Count -eq 1) 'Duplicate resolver preview must be a dry-run with no moved files.'
+Assert-True (Test-Path -LiteralPath $resolverOlderPath -PathType Leaf) 'Duplicate resolver preview must not move the older duplicate plugin.'
+Assert-True (Test-Path -LiteralPath $resolverNewerPath -PathType Leaf) 'Duplicate resolver preview must not move the newer duplicate plugin.'
+Assert-True (Test-Path -LiteralPath $duplicateResolverPreview.latestJsonReportPath -PathType Leaf) 'Duplicate resolver preview must maintain a latest JSON report.'
+Assert-True (Test-Path -LiteralPath $duplicateResolverPreview.latestTextReportPath -PathType Leaf) 'Duplicate resolver preview must maintain a latest text report.'
+
+$duplicateResolverApply = Invoke-DuplicateResolver $duplicateResolverRoot -Apply
+Assert-True ($duplicateResolverApply.status -eq 'PASS') "Duplicate resolver apply expected PASS, got '$($duplicateResolverApply.status)'."
+Assert-True ($duplicateResolverApply.duplicateResolverState -eq 'DUPLICATES_QUARANTINED') "Duplicate resolver apply expected DUPLICATES_QUARANTINED, got '$($duplicateResolverApply.duplicateResolverState)'."
+Assert-True ($duplicateResolverApply.quarantineCandidateCount -eq 1) 'Duplicate resolver apply must report one quarantine candidate.'
+Assert-True ($duplicateResolverApply.remainingDuplicateGroupCount -eq 0) 'Duplicate resolver apply must remove the duplicate GUID group.'
+Assert-True (@($duplicateResolverApply.actions | Where-Object { $_.action -eq 'quarantined-plugin' -and $_.moved -eq $true }).Count -eq 1) 'Duplicate resolver apply must move exactly one duplicate plugin.'
+$remainingResolverPlugins = @(Get-ChildItem -LiteralPath (Join-Path $duplicateResolverRoot 'BepInEx\plugins') -Filter 'DuplicateResolver*.dll' -File)
+$quarantinedResolverPlugins = @(Get-ChildItem -LiteralPath (Join-Path $duplicateResolverRoot 'FoALoader\quarantine\plugins') -Filter 'DuplicateResolver*.dll' -Recurse -File -ErrorAction SilentlyContinue)
+Assert-True ($remainingResolverPlugins.Count -eq 1) 'Duplicate resolver apply must leave exactly one duplicate plugin copy in BepInEx\plugins.'
+Assert-True ($quarantinedResolverPlugins.Count -eq 1) 'Duplicate resolver apply must move exactly one duplicate plugin copy into FoALoader\quarantine\plugins.'
+Assert-True (Test-Path -LiteralPath $duplicateResolverApply.latestJsonReportPath -PathType Leaf) 'Duplicate resolver apply must maintain a latest JSON report.'
+Assert-True (Test-Path -LiteralPath $duplicateResolverApply.latestTextReportPath -PathType Leaf) 'Duplicate resolver apply must maintain a latest text report.'
+$duplicateResolverAfterInventory = Invoke-PluginInventory $duplicateResolverRoot
+Assert-True ($duplicateResolverAfterInventory.pluginCount -eq 1) 'Plugin inventory after duplicate resolver must see only one remaining duplicate plugin fixture.'
+Assert-True ($duplicateResolverAfterInventory.compatibilitySummary.duplicatePluginId.count -eq 0) 'Plugin inventory after duplicate resolver must report zero duplicate BepInPlugin GUID groups.'
 
 $logDiagnosticsRoot = Reset-CaseDeployment 'log-diagnostics-runtime-errors'
 New-Item -ItemType Directory -Path (Join-Path $logDiagnosticsRoot 'BepInEx') -Force | Out-Null

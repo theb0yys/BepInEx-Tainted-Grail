@@ -77,6 +77,7 @@ $requiredFiles = @(
     [pscustomobject]@{ Path = 'FoALoader\scripts\Invoke-FoAMonoLoaderDiagnostics.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA full diagnostics script is missing.' },
     [pscustomobject]@{ Path = 'FoALoader\scripts\Invoke-FoAMonoLoaderInstaller.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA installer wrapper is missing.' },
     [pscustomobject]@{ Path = 'FoALoader\scripts\New-FoAMonoLoaderSupportBundle.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA support bundle script is missing.' },
+    [pscustomobject]@{ Path = 'FoALoader\scripts\Resolve-FoAMonoLoaderDuplicatePlugins.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA duplicate plugin resolver script is missing.' },
     [pscustomobject]@{ Path = 'FoALoader\scripts\Test-FoAMonoLoaderDeployment.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA deployment health script is missing.' },
     [pscustomobject]@{ Path = 'FoALoader\scripts\Test-FoAMonoLoaderLogDiagnostics.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA log diagnostics script is missing.' },
     [pscustomobject]@{ Path = 'FoALoader\scripts\Test-FoAMonoLoaderPlugins.ps1'; Code = 'PKG-001'; Stage = 'installer-contract'; Message = 'FoA plugin inventory script is missing.' },
@@ -151,6 +152,7 @@ $looseRootScripts = @(
     'Invoke-FoAMonoLoaderDiagnostics.ps1',
     'Invoke-FoAMonoLoaderInstaller.ps1',
     'New-FoAMonoLoaderSupportBundle.ps1',
+    'Resolve-FoAMonoLoaderDuplicatePlugins.ps1',
     'Test-FoAMonoLoaderDeployment.ps1',
     'Test-FoAMonoLoaderLogDiagnostics.ps1',
     'Test-FoAMonoLoaderPlugins.ps1',
@@ -266,8 +268,8 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         if ($manifest.components.supportBundleReportCollection -ne $true) {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest supportBundleReportCollection=true.' 'FoALoader.manifest.json'))
         }
-        if ($manifest.components.desktopReportViewer -ne 'health dashboard, latest diagnostics summary, plugin inventory, log diagnostics, package health') {
-            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest desktopReportViewer is '$($manifest.components.desktopReportViewer)', expected health dashboard, latest diagnostics summary, plugin inventory, log diagnostics, package health." 'FoALoader.manifest.json'))
+        if ($manifest.components.desktopReportViewer -ne 'health dashboard, latest diagnostics summary, plugin inventory, duplicate resolver, log diagnostics, package health') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest desktopReportViewer is '$($manifest.components.desktopReportViewer)', expected health dashboard, latest diagnostics summary, plugin inventory, duplicate resolver, log diagnostics, package health." 'FoALoader.manifest.json'))
         }
         if ($manifest.components.desktopHealthDashboard -ne 'loader, package, plugins, logs') {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest desktopHealthDashboard is '$($manifest.components.desktopHealthDashboard)', expected loader, package, plugins, logs." 'FoALoader.manifest.json'))
@@ -322,6 +324,15 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         }
         if ($manifest.components.pluginCompatibilitySummary -ne $true) {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest pluginCompatibilitySummary=true.' 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.duplicateResolverReportRoot -ne 'FoALoader\reports\duplicate-resolver') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest duplicateResolverReportRoot is '$($manifest.components.duplicateResolverReportRoot)', expected FoALoader\reports\duplicate-resolver." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.pluginDuplicateResolver -ne 'FoALoader\scripts\Resolve-FoAMonoLoaderDuplicatePlugins.ps1') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest pluginDuplicateResolver is '$($manifest.components.pluginDuplicateResolver)', expected FoALoader\scripts\Resolve-FoAMonoLoaderDuplicatePlugins.ps1." 'FoALoader.manifest.json'))
+        }
+        if ($manifest.components.pluginQuarantineRoot -ne 'FoALoader\quarantine\plugins') {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest pluginQuarantineRoot is '$($manifest.components.pluginQuarantineRoot)', expected FoALoader\quarantine\plugins." 'FoALoader.manifest.json'))
         }
         if ($manifest.components.signingReadinessTab -ne $true) {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest signingReadinessTab=true.' 'FoALoader.manifest.json'))

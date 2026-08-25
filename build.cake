@@ -7,7 +7,7 @@
 const string DOORSTOP_VER = "4.5.0";
 const string DOORSTOP_WIN_FLAVOR = "verbose";
 const string FOA_LOADER_PACKAGE = "FoA Mono Loader";
-const string FOA_LOADER_VERSION = "1.8.9";
+const string FOA_LOADER_VERSION = "1.9.0";
 
 var target = Argument("target", "Build");
 var isBleedingEdge = Argument("bleeding_edge", false);
@@ -109,7 +109,7 @@ void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
                 ["diagnosticsSummaryPath"] = "FoALoader\\reports\\diagnostics\\FoALoaderDiagnostics_latest.txt",
                 ["supportBundleRoot"] = "FoALoader\\support-bundles",
                 ["supportBundleReportCollection"] = true,
-                ["desktopReportViewer"] = "health dashboard, latest diagnostics summary, plugin inventory, log diagnostics, package health",
+                ["desktopReportViewer"] = "health dashboard, latest diagnostics summary, plugin inventory, duplicate resolver, log diagnostics, package health",
                 ["desktopHealthDashboard"] = "loader, package, plugins, logs",
                 ["desktopCopySupportBundlePath"] = true,
                 ["desktopScreenshotRegressionGate"] = true,
@@ -128,6 +128,9 @@ void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
                 ["cleanDiagnosticState"] = "CleanDiagnostics",
                 ["diagnosticArchiveRoot"] = "FoALoader\\archives\\diagnostics",
                 ["pluginCompatibilitySummary"] = true,
+                ["duplicateResolverReportRoot"] = "FoALoader\\reports\\duplicate-resolver",
+                ["pluginDuplicateResolver"] = "FoALoader\\scripts\\Resolve-FoAMonoLoaderDuplicatePlugins.ps1",
+                ["pluginQuarantineRoot"] = "FoALoader\\quarantine\\plugins",
                 ["signingReadinessTab"] = true,
                 ["toolScriptRoot"] = "FoALoader\\scripts",
                 ["pluginInventory"] = "FoALoader\\scripts\\Test-FoAMonoLoaderPlugins.ps1",
@@ -333,6 +336,7 @@ Task("MakeDist")
             CopyFileToDirectory(File("./scripts/foa-loader/Invoke-FoAMonoLoaderDiagnostics.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Invoke-FoAMonoLoaderInstaller.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/New-FoAMonoLoaderSupportBundle.ps1"), foaScriptDir);
+            CopyFileToDirectory(File("./scripts/foa-loader/Resolve-FoAMonoLoaderDuplicatePlugins.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Test-FoAMonoLoaderDeployment.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Test-FoAMonoLoaderLogDiagnostics.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Test-FoAMonoLoaderPlugins.ps1"), foaScriptDir);
@@ -369,7 +373,7 @@ Task("MakeDist")
                 "FoALoader.Tools.dll contains the embedded UI/logo resources; no loose UI asset directory is shipped.\r\n" +
                 "README_FIRST_EXTRACT_ALL.txt explains the required multi-file desktop launch layout.\r\n" +
                 "FoALoader.Tools writes crash details to FoALoader\\logs\\tools\\FoALoader.Tools.crash.log, falls back to the user temp FoALoader\\logs\\tools folder if Windows blocks the adjacent log path, and quarantines malformed report JSON under FoALoader\\reports\\quarantine.\r\n" +
-                "FoALoader\\scripts contains plain-text PowerShell validation, repair, support-bundle, deterministic log-diagnostics, and log-organization tools.\r\n" +
+                "FoALoader\\scripts contains plain-text PowerShell validation, repair, duplicate-plugin resolver, support-bundle, deterministic log-diagnostics, and log-organization tools.\r\n" +
                 "FoALoader\\scripts\\Test-FoALoaderSigningReadiness.ps1 records current unsigned-dev or signed-release state for FoALoader.Tools.*.\r\n" +
                 "File hashes are recorded in FoALoader.manifest.json and the release zip has .sha256 and .attestation.json sidecars.\r\n");
         }

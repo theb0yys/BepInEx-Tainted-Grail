@@ -6,7 +6,7 @@ This package intentionally contains a BepInEx/Doorstop proxy DLL and repair scri
 
 - `FoALoader.Tools.exe` and `FoALoader.Tools.dll` are currently treated as `UnsignedDev`.
 - `winhttp.dll` is the UnityDoorstop proxy DLL required for BepInEx bootstrap.
-- `FoALoader\scripts` contains plain-text PowerShell repair, validation, log organization, plugin inventory, and support bundle tools.
+- `FoALoader\scripts` contains plain-text PowerShell repair, validation, log organization, plugin inventory, duplicate-plugin resolver, and support bundle tools.
 - `FoALoader.manifest.json`, the `.sha256` sidecar, and `.attestation.json` provide file-level and archive-level provenance.
 
 ## Public Signed Release Path

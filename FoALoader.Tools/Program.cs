@@ -293,7 +293,7 @@ internal static class CrashLogger
 
 internal sealed class MainForm : Form
 {
-    private const int ActionButtonCount = 16;
+    private const int ActionButtonCount = 17;
     private const int ToolbarButtonHorizontalPadding = 96;
     private static readonly string ToolScriptRootRelativePath = Path.Combine("FoALoader", "scripts");
 
@@ -307,6 +307,7 @@ internal sealed class MainForm : Form
     private readonly RichTextBox _diagnosticsSummary = new();
     private readonly RichTextBox _pluginInventory = new();
     private readonly RichTextBox _pluginCompatibility = new();
+    private readonly RichTextBox _duplicateResolver = new();
     private readonly RichTextBox _logDiagnostics = new();
     private readonly RichTextBox _packageHealth = new();
     private readonly RichTextBox _signingReadiness = new();
@@ -438,6 +439,7 @@ internal sealed class MainForm : Form
             "Unblock",
             "Verify Package",
             "Plugin Inventory",
+            "Resolve Duplicates",
             "Log Diagnostics",
             "Support Bundle",
             "Clean Diagnostics",
@@ -645,14 +647,15 @@ internal sealed class MainForm : Form
         actionGrid.Controls.Add(ActionButton("Unblock", () => RunInstallerModeAsync("Unblock")), 0, 5);
         actionGrid.Controls.Add(ActionButton("Verify Package", RunPackageVerifyAsync), 0, 6);
         actionGrid.Controls.Add(ActionButton("Plugin Inventory", RunPluginInventoryAsync), 0, 7);
-        actionGrid.Controls.Add(ActionButton("Log Diagnostics", RunLogDiagnosticsAsync), 0, 8);
-        actionGrid.Controls.Add(ActionButton("Support Bundle", RunSupportBundleAsync), 0, 9);
-        actionGrid.Controls.Add(ActionButton("Clean Diagnostics", () => RunInstallerModeAsync("CleanDiagnostics")), 0, 10);
-        actionGrid.Controls.Add(ActionButton("Organize Logs", () => RunInstallerModeAsync("OrganizeLogs")), 0, 11);
-        actionGrid.Controls.Add(ActionButton("Signing Status", RunSigningReadinessAsync), 0, 12);
-        actionGrid.Controls.Add(ActionButton("Open Reports", OpenReportFolder), 0, 13);
-        actionGrid.Controls.Add(ActionButton("Open Bundles", OpenSupportBundleFolder), 0, 14);
-        actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 15);
+        actionGrid.Controls.Add(ActionButton("Resolve Duplicates", RunDuplicateResolverAsync), 0, 8);
+        actionGrid.Controls.Add(ActionButton("Log Diagnostics", RunLogDiagnosticsAsync), 0, 9);
+        actionGrid.Controls.Add(ActionButton("Support Bundle", RunSupportBundleAsync), 0, 10);
+        actionGrid.Controls.Add(ActionButton("Clean Diagnostics", () => RunInstallerModeAsync("CleanDiagnostics")), 0, 11);
+        actionGrid.Controls.Add(ActionButton("Organize Logs", () => RunInstallerModeAsync("OrganizeLogs")), 0, 12);
+        actionGrid.Controls.Add(ActionButton("Signing Status", RunSigningReadinessAsync), 0, 13);
+        actionGrid.Controls.Add(ActionButton("Open Reports", OpenReportFolder), 0, 14);
+        actionGrid.Controls.Add(ActionButton("Open Bundles", OpenSupportBundleFolder), 0, 15);
+        actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 16);
 
         var status = new FantasyPanel(_assets.Panel)
         {
@@ -828,6 +831,7 @@ internal sealed class MainForm : Form
         AddReportPage("Diagnostics Summary", _diagnosticsSummary);
         AddReportPage("Plugin Inventory", _pluginInventory);
         AddReportPage("Plugin Compatibility", _pluginCompatibility);
+        AddReportPage("Duplicate Resolver", _duplicateResolver);
         AddReportPage("Log Diagnostics", _logDiagnostics);
         AddReportPage("Package Health", _packageHealth);
         AddReportPage("Signing Readiness", _signingReadiness);
@@ -1039,6 +1043,131 @@ internal sealed class MainForm : Form
             "-AsJson",
             "-NoThrow"
         });
+    }
+
+    private async Task RunDuplicateResolverAsync()
+    {
+        SetBusy(true);
+        _state.Text = "Resolve Duplicates running";
+        _state.ForeColor = Theme.Gold;
+        _summary.Text = "Checking duplicate plugin GUIDs and assemblies...";
+        _findings.Items.Clear();
+        _output.Clear();
+
+        try
+        {
+            var dryRun = await RunDuplicateResolverToolAsync(apply: false).ConfigureAwait(true);
+            ApplyToolRunResult("Resolve Duplicates", dryRun);
+            _duplicateResolver.Text = BuildDuplicateResolverReport(_deploymentRoot.Text.Trim());
+            RefreshReportViewer(dryRun.Parsed);
+            SelectReportPage("Duplicate Resolver");
+
+            var candidateCount = ReadJsonInt(dryRun.Json, "quarantineCandidateCount");
+            var dryRunFailed = string.Equals(dryRun.Parsed?.Status, "FAIL", StringComparison.OrdinalIgnoreCase) || dryRun.ExitCode != 0;
+            if (dryRunFailed || candidateCount <= 0)
+                return;
+
+            var confirmation = MessageBox.Show(
+                this,
+                BuildDuplicateResolverPrompt(dryRun.Json, candidateCount),
+                "Resolve Duplicate Plugins",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2);
+
+            if (confirmation != DialogResult.Yes)
+                return;
+
+            var applyRun = await RunDuplicateResolverToolAsync(apply: true).ConfigureAwait(true);
+            ApplyToolRunResult("Resolve Duplicates", applyRun);
+            _duplicateResolver.Text = BuildDuplicateResolverReport(_deploymentRoot.Text.Trim());
+            RefreshReportViewer(applyRun.Parsed);
+            SelectReportPage("Duplicate Resolver");
+        }
+        catch (Exception ex)
+        {
+            SetResult("FAIL", "DUPLICATE_RESOLVER_ERROR", ex.Message, Array.Empty<Finding>(), ex.ToString());
+            _duplicateResolver.Text = ex.ToString();
+            SelectReportPage("Duplicate Resolver");
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task<ToolRunView> RunDuplicateResolverToolAsync(bool apply)
+    {
+        var deploymentRoot = _deploymentRoot.Text.Trim();
+        var packageRoot = _packageRoot.Text.Trim();
+        var script = ResolveToolScript(packageRoot, "Resolve-FoAMonoLoaderDuplicatePlugins.ps1");
+        var args = new List<string>
+        {
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            script,
+            "-DeploymentRoot",
+            deploymentRoot,
+            "-WriteReport",
+            "-AsJson",
+            "-NoThrow"
+        };
+
+        if (apply)
+            args.Add("-Apply");
+
+        var result = await ToolProcess.RunAsync("powershell.exe", args, _appRoot).ConfigureAwait(true);
+        var output = string.IsNullOrWhiteSpace(result.Error)
+            ? result.Output
+            : result.Output + Environment.NewLine + result.Error;
+        var parsed = ToolJson.TryParse(result.Output);
+        var json = TryParseJsonObject(result.Output);
+        return new ToolRunView(result.ExitCode, output, parsed, json);
+    }
+
+    private void ApplyToolRunResult(string action, ToolRunView run)
+    {
+        var status = run.Parsed?.Status ?? (run.ExitCode == 0 ? "PASS" : "FAIL");
+        var health = run.Parsed?.DuplicateResolverState ?? run.Parsed?.HealthState ?? action;
+        var summary = run.Parsed?.Summary ?? $"Exit code {run.ExitCode}";
+        if (run.Parsed is not null)
+            RememberSupportBundle(run.Parsed);
+
+        SetResult(status, health, summary, run.Parsed?.Findings ?? Array.Empty<Finding>(), run.Output);
+    }
+
+    private static string BuildDuplicateResolverPrompt(JsonObject? report, int candidateCount)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine($"{candidateCount} duplicate plugin copy/copies can be moved out of BepInEx\\plugins.");
+        builder.AppendLine();
+        builder.AppendLine("This quarantines files under FoALoader\\quarantine\\plugins and does not delete plugins or configs.");
+        builder.AppendLine("The newest duplicate copy is kept by default.");
+        builder.AppendLine();
+        builder.AppendLine("Candidates:");
+
+        var actions = report?["actions"] as JsonArray;
+        if (actions is null || actions.Count == 0)
+        {
+            builder.AppendLine("- None");
+        }
+        else
+        {
+            foreach (var action in actions.OfType<JsonObject>().Take(8))
+            {
+                builder.AppendLine($"- Move: {ReadJsonString(action, "path")}");
+                builder.AppendLine($"  Keep: {ReadJsonArray(action, "keptPaths")}");
+            }
+
+            if (actions.Count > 8)
+                builder.AppendLine($"- ... {actions.Count - 8} more");
+        }
+
+        builder.AppendLine();
+        builder.AppendLine("Quarantine the listed duplicate copies now?");
+        return builder.ToString();
     }
 
     private Task RunLogDiagnosticsAsync()
@@ -1592,7 +1721,7 @@ internal sealed class MainForm : Form
             var result = await ToolProcess.RunAsync(fileName, arguments, _appRoot).ConfigureAwait(true);
             var parsed = ToolJson.TryParse(result.Output);
             var status = parsed?.Status ?? (result.ExitCode == 0 ? "PASS" : "FAIL");
-            var health = parsed?.HealthState ?? parsed?.DiagnosticsState ?? parsed?.PluginState ?? parsed?.LogDiagnosticsState ?? parsed?.BundleState ?? parsed?.ReleaseState ?? parsed?.Mode ?? action;
+            var health = parsed?.HealthState ?? parsed?.DiagnosticsState ?? parsed?.PluginState ?? parsed?.DuplicateResolverState ?? parsed?.LogDiagnosticsState ?? parsed?.BundleState ?? parsed?.ReleaseState ?? parsed?.Mode ?? action;
             var summary = parsed?.Summary ?? $"Exit code {result.ExitCode}";
             var output = string.IsNullOrWhiteSpace(result.Error)
                 ? result.Output
@@ -1664,6 +1793,7 @@ internal sealed class MainForm : Form
             _diagnosticsSummary.Text = message;
             _pluginInventory.Text = message;
             _pluginCompatibility.Text = message;
+            _duplicateResolver.Text = message;
             _logDiagnostics.Text = message;
             _packageHealth.Text = message;
             _signingReadiness.Text = BuildSigningReadinessReport(_packageRoot.Text.Trim(), root);
@@ -1677,6 +1807,7 @@ internal sealed class MainForm : Form
             "No latest diagnostics summary found. Run Full Diagnostics first.");
         _pluginInventory.Text = BuildPluginInventoryReport(root);
         _pluginCompatibility.Text = BuildPluginCompatibilityReport(root);
+        _duplicateResolver.Text = BuildDuplicateResolverReport(root);
         _logDiagnostics.Text = BuildLogDiagnosticsReport(root);
         _packageHealth.Text = BuildPackageHealthReport(root);
         _signingReadiness.Text = BuildSigningReadinessReport(_packageRoot.Text.Trim(), root);
@@ -1771,6 +1902,7 @@ internal sealed class MainForm : Form
             new ReportSnapshot("Diagnostics Summary", _diagnosticsSummary.Text),
             new ReportSnapshot("Plugin Inventory", _pluginInventory.Text),
             new ReportSnapshot("Plugin Compatibility", _pluginCompatibility.Text),
+            new ReportSnapshot("Duplicate Resolver", _duplicateResolver.Text),
             new ReportSnapshot("Log Diagnostics", _logDiagnostics.Text),
             new ReportSnapshot("Package Health", _packageHealth.Text),
             new ReportSnapshot("Signing Readiness", _signingReadiness.Text),
@@ -2135,6 +2267,11 @@ internal sealed class MainForm : Form
             .GroupBy(item => item.Guid, StringComparer.OrdinalIgnoreCase)
             .Where(group => group.Count() > 1)
             .ToDictionary(group => group.Key, group => group.Select(item => ReadJsonString(item.Plugin, "path")).ToArray(), StringComparer.OrdinalIgnoreCase);
+        var duplicateAssemblyMap = pluginObjects
+            .Where(plugin => ReadJsonBoolean(plugin, "managedAssembly") && !string.IsNullOrWhiteSpace(ReadJsonRawString(plugin, "assemblyName")))
+            .GroupBy(plugin => ReadJsonRawString(plugin, "assemblyName")!, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .ToDictionary(group => group.Key, group => group.Select(plugin => ReadJsonString(plugin, "path")).ToArray(), StringComparer.OrdinalIgnoreCase);
 
         var missingDependency = pluginObjects
             .Where(plugin => ReadJsonStringArray(plugin, "missingReferences").Count > 0)
@@ -2148,9 +2285,16 @@ internal sealed class MainForm : Form
         var duplicatePluginIds = pluginObjects
             .Where(plugin => ReadJsonStringArray(plugin, "pluginGuids").Any(guid => duplicateGuidMap.ContainsKey(guid)))
             .ToArray();
+        var duplicateAssemblyNames = pluginObjects
+            .Where(plugin =>
+            {
+                var assemblyName = ReadJsonRawString(plugin, "assemblyName");
+                return !string.IsNullOrWhiteSpace(assemblyName) && duplicateAssemblyMap.ContainsKey(assemblyName!);
+            })
+            .ToArray();
 
         var riskyPlugins = pluginObjects
-            .Select(plugin => BuildPluginRisk(plugin, duplicateGuidMap))
+            .Select(plugin => BuildPluginRisk(plugin, duplicateGuidMap, duplicateAssemblyMap))
             .Where(risk => risk.Score > 0)
             .OrderByDescending(risk => risk.Score)
             .ThenBy(risk => risk.Path, StringComparer.OrdinalIgnoreCase)
@@ -2175,8 +2319,16 @@ internal sealed class MainForm : Form
                 .ToArray();
             return duplicateIds.Length == 0 ? "None" : string.Join(", ", duplicateIds);
         });
+        AppendCompatibilityGroup(builder, "Duplicate assembly", duplicateAssemblyNames, plugin => ReadJsonRawString(plugin, "assemblyName") ?? "Unknown assembly");
         AppendCompatibilityGroup(builder, "Blocked file", blockedFiles, _ => "Zone.Identifier present");
         AppendCompatibilityGroup(builder, "Metadata read failure", metadataFailures, plugin => ReadJsonRawString(plugin, "metadataError") ?? "Not a managed plugin assembly");
+
+        if (duplicatePluginIds.Length > 0 || duplicateAssemblyNames.Length > 0)
+        {
+            builder.AppendLine();
+            builder.AppendLine("Guided repair:");
+            builder.AppendLine("- Run Resolve Duplicates to preview older duplicate copies, then quarantine them under FoALoader/quarantine/plugins.");
+        }
 
         builder.AppendLine();
         builder.AppendLine("Top 10 risky plugins:");
@@ -2193,7 +2345,7 @@ internal sealed class MainForm : Form
         return builder.ToString();
     }
 
-    private static PluginRisk BuildPluginRisk(JsonObject plugin, IReadOnlyDictionary<string, string[]> duplicateGuidMap)
+    private static PluginRisk BuildPluginRisk(JsonObject plugin, IReadOnlyDictionary<string, string[]> duplicateGuidMap, IReadOnlyDictionary<string, string[]> duplicateAssemblyMap)
     {
         var reasons = new List<string>();
         var score = 0;
@@ -2211,6 +2363,13 @@ internal sealed class MainForm : Form
         {
             score += 80 + (duplicateIds.Length * 5);
             reasons.Add($"duplicate plugin IDs: {string.Join(", ", duplicateIds)}");
+        }
+
+        var assemblyName = ReadJsonRawString(plugin, "assemblyName");
+        if (!string.IsNullOrWhiteSpace(assemblyName) && duplicateAssemblyMap.ContainsKey(assemblyName!))
+        {
+            score += 70;
+            reasons.Add($"duplicate assembly name: {assemblyName}");
         }
 
         if (ReadJsonBoolean(plugin, "zoneIdentifierBlocked"))
@@ -2236,6 +2395,49 @@ internal sealed class MainForm : Form
             builder.AppendLine($"  - {ReadJsonString(plugin, "path")} :: {detail(plugin)}");
         if (plugins.Count > 10)
             builder.AppendLine($"  - ... {plugins.Count - 10} more");
+    }
+
+    private static string BuildDuplicateResolverReport(string root)
+    {
+        var textPath = Path.Combine(root, "FoALoader", "reports", "duplicate-resolver", "FoALoaderDuplicateResolver_latest.txt");
+        if (File.Exists(textPath))
+            return ReadTextFileOrMessage(textPath, "Could not read latest duplicate resolver summary.");
+
+        var reportPath = Path.Combine(root, "FoALoader", "reports", "duplicate-resolver", "FoALoaderDuplicateResolver_latest.json");
+        var report = ReadJsonObject(reportPath);
+        if (report is null)
+            return "No latest duplicate resolver report found. Run Resolve Duplicates after Plugin Inventory finds duplicate GUIDs or assemblies.";
+
+        var builder = new StringBuilder();
+        builder.AppendLine("FoA Mono Loader Duplicate Plugin Resolver");
+        builder.AppendLine();
+        builder.AppendLine($"Status: {ReadJsonString(report, "status")}");
+        builder.AppendLine($"State: {ReadJsonString(report, "duplicateResolverState")}");
+        builder.AppendLine($"Checked UTC: {ReadJsonString(report, "checkedAtUtc")}");
+        builder.AppendLine($"Duplicate groups: {ReadJsonString(report, "duplicateGroupCount")}");
+        builder.AppendLine($"Quarantine candidates: {ReadJsonString(report, "quarantineCandidateCount")}");
+        builder.AppendLine($"Quarantine root: {ReadJsonString(report, "quarantineRoot")}");
+
+        builder.AppendLine();
+        builder.AppendLine("Actions:");
+        var actions = report["actions"] as JsonArray;
+        if (actions is null || actions.Count == 0)
+        {
+            builder.AppendLine("- None");
+        }
+        else
+        {
+            foreach (var action in actions.OfType<JsonObject>())
+            {
+                builder.AppendLine($"- {ReadJsonString(action, "action")}: {ReadJsonString(action, "path")}");
+                builder.AppendLine($"  Destination: {ReadJsonString(action, "destination")}");
+                builder.AppendLine($"  Moved: {ReadJsonString(action, "moved")}");
+                builder.AppendLine($"  Reasons: {ReadJsonArray(action, "reasons")}");
+            }
+        }
+
+        AppendFindings(builder, report);
+        return builder.ToString();
     }
 
     private static string BuildSigningReadinessReport(string packageRoot, string deploymentRoot)
@@ -2373,6 +2575,18 @@ internal sealed class MainForm : Form
         }
     }
 
+    private static JsonObject? TryParseJsonObject(string text)
+    {
+        try
+        {
+            return string.IsNullOrWhiteSpace(text) ? null : JsonNode.Parse(text) as JsonObject;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static void AppendFindings(StringBuilder builder, JsonObject report)
     {
         builder.AppendLine();
@@ -2420,6 +2634,21 @@ internal sealed class MainForm : Form
         }
 
         return false;
+    }
+
+    private static int ReadJsonInt(JsonObject? obj, string name)
+    {
+        if (obj?[name] is not JsonValue value)
+            return 0;
+
+        if (value.TryGetValue<int>(out var intValue))
+            return intValue;
+        if (value.TryGetValue<long>(out var longValue))
+            return longValue > int.MaxValue ? int.MaxValue : (int)longValue;
+        if (value.TryGetValue<string>(out var stringValue) && int.TryParse(stringValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+            return parsed;
+
+        return 0;
     }
 
     private static string FormatReportValue(object? value)
@@ -2585,6 +2814,7 @@ internal static class StartupSelfRepair
         "Invoke-FoAMonoLoaderDiagnostics.ps1",
         "Invoke-FoAMonoLoaderInstaller.ps1",
         "New-FoAMonoLoaderSupportBundle.ps1",
+        "Resolve-FoAMonoLoaderDuplicatePlugins.ps1",
         "Test-FoALoaderSigningReadiness.ps1",
         "Test-FoAMonoLoaderDeployment.ps1",
         "Test-FoAMonoLoaderLogDiagnostics.ps1",
@@ -2712,6 +2942,13 @@ internal static class StartupSelfRepair
             return true;
         }
 
+        if (relativePath.StartsWith("duplicate-resolver", StringComparison.OrdinalIgnoreCase) &&
+            !HasAnyProperty(obj, "status", "duplicateResolverState", "duplicateGroups", "actions", "findings"))
+        {
+            reason = "Duplicate resolver report is missing expected report fields.";
+            return true;
+        }
+
         if (relativePath.StartsWith("diagnostics", StringComparison.OrdinalIgnoreCase) &&
             !HasAnyProperty(obj, "status", "diagnosticsState", "healthState", "components", "findings"))
         {
@@ -2827,6 +3064,8 @@ internal sealed record PluginRisk(string Path, int Score, IReadOnlyList<string> 
 
 internal sealed record LoaderCheckResult(string Status, string HealthState, string Summary, IReadOnlyList<Finding> Findings, string Output);
 
+internal sealed record ToolRunView(int ExitCode, string Output, ToolJson? Parsed, JsonObject? Json);
+
 internal sealed record ModuleEvidence(string? ModulePath, bool LocalProxyLoaded, bool AccessFailed);
 
 internal sealed record LogEvidence(string Label, string? Path, DateTime LastWriteUtc, bool Current, bool Matched);
@@ -2836,6 +3075,7 @@ internal sealed record ToolJson(
     string? HealthState,
     string? DiagnosticsState,
     string? PluginState,
+    string? DuplicateResolverState,
     string? LogDiagnosticsState,
     string? BundleState,
     string? ReleaseState,
@@ -2884,6 +3124,7 @@ internal sealed record ToolJson(
         var healthState = ReadNullableString(obj, "healthState");
         var diagnosticsState = ReadNullableString(obj, "diagnosticsState");
         var pluginState = ReadNullableString(obj, "pluginState");
+        var duplicateResolverState = ReadNullableString(obj, "duplicateResolverState");
         var logDiagnosticsState = ReadNullableString(obj, "logDiagnosticsState");
         var bundleState = ReadNullableString(obj, "bundleState");
         var releaseState = ReadNullableString(obj, "releaseState");
@@ -2897,12 +3138,12 @@ internal sealed record ToolJson(
         var jsonReportPath = ReadNullableString(obj, "jsonReportPath") ?? ReadNullableString(obj, "pluginJsonReportPath") ?? ReadNullableString(obj, "logDiagnosticsJsonReportPath");
         var csvReportPath = ReadNullableString(obj, "csvReportPath") ?? ReadNullableString(obj, "pluginCsvReportPath");
         var actionCount = obj["actions"] is JsonArray actions ? actions.Count : 0;
-        var summary = BuildSummary(status, healthState, diagnosticsState, pluginState, logDiagnosticsState, bundleState, releaseState, bundlePath ?? supportBundlePath, reportPath ?? latestReportPath, summaryTextPath ?? latestSummaryTextPath, jsonReportPath, csvReportPath, findings.Count, actionCount);
+        var summary = BuildSummary(status, healthState, diagnosticsState, pluginState, duplicateResolverState, logDiagnosticsState, bundleState, releaseState, bundlePath ?? supportBundlePath, reportPath ?? latestReportPath, summaryTextPath ?? latestSummaryTextPath, jsonReportPath, csvReportPath, findings.Count, actionCount);
 
-        return new ToolJson(status, healthState, diagnosticsState, pluginState, logDiagnosticsState, bundleState, releaseState, mode, bundlePath, supportBundlePath, reportPath, latestReportPath, summaryTextPath, latestSummaryTextPath, jsonReportPath, csvReportPath, summary, findings);
+        return new ToolJson(status, healthState, diagnosticsState, pluginState, duplicateResolverState, logDiagnosticsState, bundleState, releaseState, mode, bundlePath, supportBundlePath, reportPath, latestReportPath, summaryTextPath, latestSummaryTextPath, jsonReportPath, csvReportPath, summary, findings);
     }
 
-    private static string BuildSummary(string? status, string? healthState, string? diagnosticsState, string? pluginState, string? logDiagnosticsState, string? bundleState, string? releaseState, string? bundlePath, string? reportPath, string? summaryTextPath, string? jsonReportPath, string? csvReportPath, int findingCount, int actionCount)
+    private static string BuildSummary(string? status, string? healthState, string? diagnosticsState, string? pluginState, string? duplicateResolverState, string? logDiagnosticsState, string? bundleState, string? releaseState, string? bundlePath, string? reportPath, string? summaryTextPath, string? jsonReportPath, string? csvReportPath, int findingCount, int actionCount)
     {
         var builder = new StringBuilder();
         builder.Append(status ?? "UNKNOWN");
@@ -2912,6 +3153,8 @@ internal sealed record ToolJson(
             builder.Append(" / ").Append(diagnosticsState);
         if (!string.IsNullOrWhiteSpace(pluginState))
             builder.Append(" / ").Append(pluginState);
+        if (!string.IsNullOrWhiteSpace(duplicateResolverState))
+            builder.Append(" / ").Append(duplicateResolverState);
         if (!string.IsNullOrWhiteSpace(logDiagnosticsState))
             builder.Append(" / ").Append(logDiagnosticsState);
         if (!string.IsNullOrWhiteSpace(bundleState))
