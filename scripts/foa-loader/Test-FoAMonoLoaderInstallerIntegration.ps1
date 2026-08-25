@@ -34,6 +34,7 @@ $diagnosticsPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Invoke-FoAMonoL
 $installerWrapperPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Invoke-FoAMonoLoaderInstaller.ps1'
 $pluginInventoryPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderPlugins.ps1'
 $duplicateResolverPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Resolve-FoAMonoLoaderDuplicatePlugins.ps1'
+$quarantineManagerPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Manage-FoAMonoLoaderPluginQuarantine.ps1'
 $logDiagnosticsPath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderLogDiagnostics.ps1'
 $supportBundlePath = Join-Path $RepositoryRoot 'scripts\foa-loader\New-FoAMonoLoaderSupportBundle.ps1'
 $contractPath = Join-Path $RepositoryRoot 'scripts\foa-loader\FoALoader.vortex.contract.json'
@@ -52,6 +53,9 @@ if (-not (Test-Path -LiteralPath $pluginInventoryPath -PathType Leaf)) {
 }
 if (-not (Test-Path -LiteralPath $duplicateResolverPath -PathType Leaf)) {
     throw "Duplicate plugin resolver script is missing: $duplicateResolverPath"
+}
+if (-not (Test-Path -LiteralPath $quarantineManagerPath -PathType Leaf)) {
+    throw "Plugin quarantine manager script is missing: $quarantineManagerPath"
 }
 if (-not (Test-Path -LiteralPath $logDiagnosticsPath -PathType Leaf)) {
     throw "Log diagnostics script is missing: $logDiagnosticsPath"
@@ -146,6 +150,22 @@ function Invoke-DuplicateResolver {
         $json = & $duplicateResolverPath -DeploymentRoot $DeploymentRoot -WriteReport -Apply -AsJson -NoThrow
     } else {
         $json = & $duplicateResolverPath -DeploymentRoot $DeploymentRoot -WriteReport -AsJson -NoThrow
+    }
+
+    $json | ConvertFrom-Json
+}
+
+function Invoke-QuarantineManager {
+    param(
+        [string] $DeploymentRoot,
+        [string] $Mode = 'List',
+        [string] $QuarantinePath
+    )
+
+    if ([string]::Equals($Mode, 'Restore', [StringComparison]::OrdinalIgnoreCase)) {
+        $json = & $quarantineManagerPath -DeploymentRoot $DeploymentRoot -Mode Restore -QuarantinePath $QuarantinePath -WriteReport -AsJson -NoThrow
+    } else {
+        $json = & $quarantineManagerPath -DeploymentRoot $DeploymentRoot -Mode List -WriteReport -AsJson -NoThrow
     }
 
     $json | ConvertFrom-Json
@@ -368,6 +388,11 @@ Assert-True (@($contract.installerWrapper.duplicateResolverArguments) -contains 
 Assert-True (@($contract.installerWrapper.duplicateResolverArguments) -contains '-WriteReport') 'Vortex contract duplicate resolver preview mode must write report files.'
 Assert-True (@($contract.installerWrapper.duplicateResolverApplyArguments) -contains 'FoALoader\scripts\Resolve-FoAMonoLoaderDuplicatePlugins.ps1') 'Vortex contract must expose duplicate resolver apply mode from FoALoader\scripts.'
 Assert-True (@($contract.installerWrapper.duplicateResolverApplyArguments) -contains '-Apply') 'Vortex contract duplicate resolver apply mode must require the explicit Apply switch.'
+Assert-True (@($contract.installerWrapper.quarantineManagerArguments) -contains 'FoALoader\scripts\Manage-FoAMonoLoaderPluginQuarantine.ps1') 'Vortex contract must expose quarantine manager list mode from FoALoader\scripts.'
+Assert-True (@($contract.installerWrapper.quarantineManagerArguments) -contains 'List') 'Vortex contract quarantine manager list mode must be explicit.'
+Assert-True (@($contract.installerWrapper.quarantineManagerRestoreArguments) -contains 'FoALoader\scripts\Manage-FoAMonoLoaderPluginQuarantine.ps1') 'Vortex contract must expose quarantine manager restore mode from FoALoader\scripts.'
+Assert-True (@($contract.installerWrapper.quarantineManagerRestoreArguments) -contains 'Restore') 'Vortex contract quarantine manager restore mode must be explicit.'
+Assert-True (@($contract.installerWrapper.quarantineManagerRestoreArguments) -contains '{quarantinePath}') 'Vortex contract quarantine manager restore mode must include the selected quarantine path token.'
 Assert-True (@($contract.installerWrapper.logDiagnosticsArguments) -contains 'FoALoader\scripts\Test-FoAMonoLoaderLogDiagnostics.ps1') 'Vortex contract must expose log diagnostics mode from FoALoader\scripts.'
 Assert-True (@($contract.installerWrapper.logDiagnosticsArguments) -contains '-WriteReport') 'Vortex contract log diagnostics mode must write report files.'
 Assert-True (@($contract.installerWrapper.supportBundleArguments) -contains 'FoALoader\scripts\New-FoAMonoLoaderSupportBundle.ps1') 'Vortex contract must expose support bundle mode from FoALoader\scripts.'
@@ -376,6 +401,7 @@ Assert-True ($contract.installerWrapper.logRoot -eq 'FoALoader\logs') 'Vortex co
 Assert-True ($contract.installerWrapper.reportRoot -eq 'FoALoader\reports') 'Vortex contract must expose the organized report root.'
 Assert-True ($contract.installerWrapper.pluginInventoryReportRoot -eq 'FoALoader\reports\plugin-inventory') 'Vortex contract must expose the plugin inventory report root.'
 Assert-True ($contract.installerWrapper.duplicateResolverReportRoot -eq 'FoALoader\reports\duplicate-resolver') 'Vortex contract must expose the duplicate resolver report root.'
+Assert-True ($contract.installerWrapper.quarantineManagerReportRoot -eq 'FoALoader\reports\quarantine-manager') 'Vortex contract must expose the quarantine manager report root.'
 Assert-True ($contract.installerWrapper.logDiagnosticsReportRoot -eq 'FoALoader\reports\log-diagnostics') 'Vortex contract must expose the log diagnostics report root.'
 Assert-True ($contract.installerWrapper.diagnosticsReportRoot -eq 'FoALoader\reports\diagnostics') 'Vortex contract must expose the diagnostics report root.'
 Assert-True ($contract.installerWrapper.diagnosticsSummary -eq 'FoALoader\reports\diagnostics\FoALoaderDiagnostics_latest.txt') 'Vortex contract must expose the diagnostics text summary path.'
@@ -397,6 +423,7 @@ Assert-True (@($contract.desktopTool.modes) -contains 'OrganizeLogs') 'Vortex co
 Assert-True (@($contract.desktopTool.modes) -contains 'FullDiagnostics') 'Vortex contract desktop tool modes must include FullDiagnostics.'
 Assert-True (@($contract.desktopTool.modes) -contains 'PluginInventory') 'Vortex contract desktop tool modes must include PluginInventory.'
 Assert-True (@($contract.desktopTool.modes) -contains 'ResolveDuplicatePlugins') 'Vortex contract desktop tool modes must include ResolveDuplicatePlugins.'
+Assert-True (@($contract.desktopTool.modes) -contains 'PluginQuarantineManager') 'Vortex contract desktop tool modes must include PluginQuarantineManager.'
 Assert-True (@($contract.desktopTool.modes) -contains 'LogDiagnostics') 'Vortex contract desktop tool modes must include LogDiagnostics.'
 Assert-True (@($contract.desktopTool.modes) -contains 'SupportBundle') 'Vortex contract desktop tool modes must include SupportBundle.'
 Assert-True (@($contract.desktopTool.modes) -contains 'OpenLogs') 'Vortex contract desktop tool modes must include OpenLogs.'
@@ -421,6 +448,10 @@ Assert-True (@($contract.requiredSignals) -contains 'report-quarantine') 'Vortex
 Assert-True (@($contract.requiredSignals) -contains 'run-game-loader-check') 'Vortex contract must require run-game loader check support.'
 Assert-True (@($contract.requiredSignals) -contains 'clean-diagnostic-state') 'Vortex contract must require clean diagnostic state support.'
 Assert-True (@($contract.requiredSignals) -contains 'plugin-compatibility-summary') 'Vortex contract must require plugin compatibility summary support.'
+Assert-True (@($contract.requiredSignals) -contains 'plugin-quarantine-manager') 'Vortex contract must require plugin quarantine manager support.'
+Assert-True (@($contract.requiredSignals) -contains 'plugin-quarantine-safe-restore') 'Vortex contract must require safe quarantine restore support.'
+Assert-True (@($contract.requiredSignals) -contains 'quarantine-manager-report-files') 'Vortex contract must require quarantine manager report files.'
+Assert-True (@($contract.requiredSignals) -contains 'duplicate-resolution-evidence-export') 'Vortex contract must require duplicate-resolution evidence export.'
 Assert-True (@($contract.requiredSignals) -contains 'signed-release-readiness-tab') 'Vortex contract must require signed-release readiness tab support.'
 Assert-True ($contract.signing.readinessScript -eq 'FoALoader\scripts\Test-FoALoaderSigningReadiness.ps1') 'Vortex contract must expose the signing readiness script.'
 Assert-True ($contract.signing.publicReleaseExpectedState -eq 'SignedRelease') 'Vortex contract must document signed public release expectations.'
@@ -520,6 +551,39 @@ $duplicateResolverAfterInventory = Invoke-PluginInventory $duplicateResolverRoot
 Assert-True ($duplicateResolverAfterInventory.pluginCount -eq 1) 'Plugin inventory after duplicate resolver must see only one remaining duplicate plugin fixture.'
 Assert-True ($duplicateResolverAfterInventory.compatibilitySummary.duplicatePluginId.count -eq 0) 'Plugin inventory after duplicate resolver must report zero duplicate BepInPlugin GUID groups.'
 
+$quarantineManagerList = Invoke-QuarantineManager $duplicateResolverRoot
+Assert-True ($quarantineManagerList.status -eq 'WARN') "Quarantine manager list expected WARN with one quarantined DLL, got '$($quarantineManagerList.status)'."
+Assert-True ($quarantineManagerList.quarantineManagerState -eq 'QUARANTINED_PLUGINS_PRESENT') "Quarantine manager list expected QUARANTINED_PLUGINS_PRESENT, got '$($quarantineManagerList.quarantineManagerState)'."
+Assert-True ($quarantineManagerList.quarantineCount -eq 1) 'Quarantine manager list must report one quarantined duplicate plugin DLL.'
+Assert-True (@($quarantineManagerList.quarantinedPlugins | Where-Object { $_.canRestore -eq $true }).Count -eq 1) 'Quarantine manager must mark the duplicate resolver quarantine as safely restorable.'
+Assert-True ($quarantineManagerList.duplicateResolutionEvidence.reportCount -ge 2) 'Quarantine manager must export duplicate resolver before/after report evidence.'
+Assert-True (Test-Path -LiteralPath $quarantineManagerList.latestJsonReportPath -PathType Leaf) 'Quarantine manager must maintain a latest JSON report.'
+Assert-True (Test-Path -LiteralPath $quarantineManagerList.latestTextReportPath -PathType Leaf) 'Quarantine manager must maintain a latest text report.'
+
+$selectedQuarantinePath = [string] $quarantineManagerList.quarantinedPlugins[0].relativeQuarantinePath
+$quarantineManagerRestore = Invoke-QuarantineManager $duplicateResolverRoot -Mode Restore -QuarantinePath $selectedQuarantinePath
+Assert-True ($quarantineManagerRestore.status -eq 'PASS') "Quarantine manager restore expected PASS, got '$($quarantineManagerRestore.status)'."
+Assert-True ($quarantineManagerRestore.quarantineManagerState -eq 'PLUGIN_RESTORED') "Quarantine manager restore expected PLUGIN_RESTORED, got '$($quarantineManagerRestore.quarantineManagerState)'."
+Assert-True ($quarantineManagerRestore.restoredCount -eq 1) 'Quarantine manager restore must report one restored DLL.'
+Assert-True ($quarantineManagerRestore.quarantineCount -eq 0) 'Quarantine manager restore must leave no quarantined duplicate fixture DLLs.'
+Assert-True (@($quarantineManagerRestore.actions | Where-Object { $_.action -eq 'restored-plugin' -and $_.moved -eq $true }).Count -eq 1) 'Quarantine manager restore must report a moved restore action.'
+$restoreDestinationRelative = ([string] $quarantineManagerRestore.actions[0].destination).Replace('/', '\')
+$restoredTarget = Join-Path $duplicateResolverRoot $restoreDestinationRelative
+Assert-True (Test-Path -LiteralPath $restoredTarget -PathType Leaf) 'Quarantine manager restore must put the selected DLL back under BepInEx\plugins.'
+$restoredResolverPlugins = @(Get-ChildItem -LiteralPath (Join-Path $duplicateResolverRoot 'BepInEx\plugins') -Filter 'DuplicateResolver*.dll' -File)
+Assert-True ($restoredResolverPlugins.Count -eq 2) 'Quarantine manager restore must restore the second duplicate plugin DLL.'
+$quarantineManagerAfterRestoreInventory = Invoke-PluginInventory $duplicateResolverRoot
+Assert-True ($quarantineManagerAfterRestoreInventory.compatibilitySummary.duplicatePluginId.count -eq 1) 'Plugin inventory after quarantine restore must show the duplicate GUID group again.'
+
+$quarantineEvidenceBundle = Invoke-SupportBundle $duplicateResolverRoot
+Assert-True ($quarantineEvidenceBundle.bundleState -eq 'CREATED') "Quarantine evidence support bundle expected CREATED, got '$($quarantineEvidenceBundle.bundleState)'."
+$quarantineEvidenceEntries = @(Get-ZipEntries $quarantineEvidenceBundle.bundlePath)
+Assert-True ($quarantineEvidenceEntries -contains 'reports/quarantine-manager.json') 'Support bundle must include quarantine manager JSON.'
+Assert-True ($quarantineEvidenceEntries -contains 'reports/duplicate-resolution-evidence.json') 'Support bundle must include duplicate-resolution evidence JSON.'
+Assert-True (@($quarantineEvidenceEntries | Where-Object { $_ -match '^collected-reports/FoALoader/reports/quarantine-manager/.+\.json$' }).Count -ge 1) 'Support bundle must collect quarantine manager JSON report files.'
+Assert-True (@($quarantineEvidenceEntries | Where-Object { $_ -match '^collected-reports/FoALoader/reports/duplicate-resolver/.+\.json$' }).Count -ge 1) 'Support bundle must collect duplicate resolver JSON report files.'
+Assert-True (@($quarantineEvidenceEntries | Where-Object { $_ -match '\.dll$' }).Count -eq 0) 'Quarantine evidence support bundle must not include raw DLL files.'
+
 $logDiagnosticsRoot = Reset-CaseDeployment 'log-diagnostics-runtime-errors'
 New-Item -ItemType Directory -Path (Join-Path $logDiagnosticsRoot 'BepInEx') -Force | Out-Null
 Set-Content -LiteralPath (Join-Path $logDiagnosticsRoot 'BepInEx\LogOutput.log') -Value @(
@@ -574,12 +638,15 @@ Assert-True ($supportEntries -contains 'reports/plugin-inventory.json') 'Support
 Assert-True ($supportEntries -contains 'reports/log-diagnostics.json') 'Support bundle must include log diagnostics JSON.'
 Assert-True ($supportEntries -contains 'reports/deployment-health.json') 'Support bundle must include deployment health JSON.'
 Assert-True ($supportEntries -contains 'reports/package-verify.json') 'Support bundle must include package verification JSON.'
+Assert-True ($supportEntries -contains 'reports/quarantine-manager.json') 'Support bundle must include quarantine manager JSON.'
+Assert-True ($supportEntries -contains 'reports/duplicate-resolution-evidence.json') 'Support bundle must include duplicate-resolution evidence JSON.'
 Assert-True ($supportEntries -contains 'reports/file-hashes.json') 'Support bundle must include file hash evidence.'
 Assert-True ($supportEntries -contains 'support-summary.json') 'Support bundle must include a support summary.'
 Assert-True (@($supportEntries | Where-Object { $_ -match '^collected-reports/FoALoader/reports/plugin-inventory/.+\.json$' }).Count -ge 1) 'Support bundle must collect plugin inventory JSON report files.'
 Assert-True (@($supportEntries | Where-Object { $_ -match '^collected-reports/FoALoader/reports/plugin-inventory/.+\.csv$' }).Count -ge 1) 'Support bundle must collect plugin inventory CSV report files.'
 Assert-True (@($supportEntries | Where-Object { $_ -match '^collected-reports/FoALoader/reports/log-diagnostics/.+\.json$' }).Count -ge 1) 'Support bundle must collect log diagnostics JSON report files.'
 Assert-True (@($supportEntries | Where-Object { $_ -match '^collected-reports/FoALoader/reports/log-diagnostics/.+\.txt$' }).Count -ge 1) 'Support bundle must collect log diagnostics text report files.'
+Assert-True (@($supportEntries | Where-Object { $_ -match '^collected-reports/FoALoader/reports/quarantine-manager/.+\.json$' }).Count -ge 1) 'Support bundle must collect quarantine manager JSON report files.'
 Assert-True (@($supportEntries | Where-Object { $_ -match '\.dll$' }).Count -eq 0) 'Support bundle must not include raw DLL files.'
 $redactedLog = Get-ZipEntryText $supportResult.bundlePath 'logs/FoALoader/logs/installer/redaction-test.log'
 Assert-True ($redactedLog -match '<DEPLOYMENT_ROOT>') 'Support bundle must redact deployment root paths from collected logs.'

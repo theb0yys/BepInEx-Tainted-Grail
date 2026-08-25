@@ -7,7 +7,7 @@
 const string DOORSTOP_VER = "4.5.0";
 const string DOORSTOP_WIN_FLAVOR = "verbose";
 const string FOA_LOADER_PACKAGE = "FoA Mono Loader";
-const string FOA_LOADER_VERSION = "1.9.0";
+const string FOA_LOADER_VERSION = "1.10.0";
 
 var target = Argument("target", "Build");
 var isBleedingEdge = Argument("bleeding_edge", false);
@@ -109,7 +109,7 @@ void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
                 ["diagnosticsSummaryPath"] = "FoALoader\\reports\\diagnostics\\FoALoaderDiagnostics_latest.txt",
                 ["supportBundleRoot"] = "FoALoader\\support-bundles",
                 ["supportBundleReportCollection"] = true,
-                ["desktopReportViewer"] = "health dashboard, latest diagnostics summary, plugin inventory, duplicate resolver, log diagnostics, package health",
+                ["desktopReportViewer"] = "health dashboard, latest diagnostics summary, plugin inventory, duplicate resolver, quarantine manager, log diagnostics, package health",
                 ["desktopHealthDashboard"] = "loader, package, plugins, logs",
                 ["desktopCopySupportBundlePath"] = true,
                 ["desktopScreenshotRegressionGate"] = true,
@@ -130,7 +130,10 @@ void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
                 ["pluginCompatibilitySummary"] = true,
                 ["duplicateResolverReportRoot"] = "FoALoader\\reports\\duplicate-resolver",
                 ["pluginDuplicateResolver"] = "FoALoader\\scripts\\Resolve-FoAMonoLoaderDuplicatePlugins.ps1",
+                ["pluginQuarantineManager"] = "FoALoader\\scripts\\Manage-FoAMonoLoaderPluginQuarantine.ps1",
+                ["pluginQuarantineManagerReportRoot"] = "FoALoader\\reports\\quarantine-manager",
                 ["pluginQuarantineRoot"] = "FoALoader\\quarantine\\plugins",
+                ["duplicateResolutionEvidenceExport"] = true,
                 ["signingReadinessTab"] = true,
                 ["toolScriptRoot"] = "FoALoader\\scripts",
                 ["pluginInventory"] = "FoALoader\\scripts\\Test-FoAMonoLoaderPlugins.ps1",
@@ -335,6 +338,7 @@ Task("MakeDist")
             CreateDirectory(foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Invoke-FoAMonoLoaderDiagnostics.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Invoke-FoAMonoLoaderInstaller.ps1"), foaScriptDir);
+            CopyFileToDirectory(File("./scripts/foa-loader/Manage-FoAMonoLoaderPluginQuarantine.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/New-FoAMonoLoaderSupportBundle.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Resolve-FoAMonoLoaderDuplicatePlugins.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Test-FoAMonoLoaderDeployment.ps1"), foaScriptDir);
@@ -350,7 +354,7 @@ Task("MakeDist")
                 "1. Upload the zip, .sha256 sidecar, and .attestation.json together.\r\n" +
                 "2. Include FoALoader.security-notes.txt in the upload description or moderator note.\r\n" +
                 "3. Explain that root winhttp.dll is the UnityDoorstop proxy used by BepInEx, not a network payload.\r\n" +
-                "4. Explain that FoALoader\\scripts contains plain-text validation/repair/support scripts.\r\n" +
+                "4. Explain that FoALoader\\scripts contains plain-text validation/repair/support/quarantine-manager scripts.\r\n" +
                 "5. Verify the package before upload with FoALoader\\scripts\\Verify-FoAMonoLoaderPackage.ps1.\r\n" +
                 "6. For a public signed release, run FoALoader\\scripts\\Test-FoALoaderSigningReadiness.ps1 -ExpectedState SignedRelease.\r\n" +
                 "7. Extract the whole zip before launching FoALoader.Tools.exe; do not run only the exe from inside the compressed folder.\r\n" +
@@ -373,7 +377,8 @@ Task("MakeDist")
                 "FoALoader.Tools.dll contains the embedded UI/logo resources; no loose UI asset directory is shipped.\r\n" +
                 "README_FIRST_EXTRACT_ALL.txt explains the required multi-file desktop launch layout.\r\n" +
                 "FoALoader.Tools writes crash details to FoALoader\\logs\\tools\\FoALoader.Tools.crash.log, falls back to the user temp FoALoader\\logs\\tools folder if Windows blocks the adjacent log path, and quarantines malformed report JSON under FoALoader\\reports\\quarantine.\r\n" +
-                "FoALoader\\scripts contains plain-text PowerShell validation, repair, duplicate-plugin resolver, support-bundle, deterministic log-diagnostics, and log-organization tools.\r\n" +
+                "FoALoader\\scripts contains plain-text PowerShell validation, repair, duplicate-plugin resolver, quarantine-manager, support-bundle, deterministic log-diagnostics, and log-organization tools.\r\n" +
+                "FoALoader\\scripts\\Manage-FoAMonoLoaderPluginQuarantine.ps1 lists duplicate-plugin quarantine files, restores a selected DLL only back under BepInEx\\plugins, refuses overwrites, and exports before/after duplicate-resolution evidence to FoALoader\\reports\\quarantine-manager.\r\n" +
                 "FoALoader\\scripts\\Test-FoALoaderSigningReadiness.ps1 records current unsigned-dev or signed-release state for FoALoader.Tools.*.\r\n" +
                 "File hashes are recorded in FoALoader.manifest.json and the release zip has .sha256 and .attestation.json sidecars.\r\n");
         }

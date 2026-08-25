@@ -391,13 +391,19 @@ function New-EmptyDeployment {
 function Resolve-ContractArguments {
     param(
         [object[]] $Arguments,
-        [string] $DeploymentRoot
+        [string] $DeploymentRoot,
+        [hashtable] $Tokens = @{}
     )
 
     @($Arguments) | ForEach-Object {
-        ([string] $_).
+        $resolved = ([string] $_).
             Replace('{gameRoot}', $DeploymentRoot).
             Replace('{packageRoot}', $PackageRoot)
+        foreach ($key in @($Tokens.Keys)) {
+            $resolved = $resolved.Replace("{$key}", [string] $Tokens[$key])
+        }
+
+        $resolved
     }
 }
 
@@ -407,10 +413,11 @@ function Invoke-ContractCommand {
         [string] $Command,
         [object[]] $Arguments,
         [string] $DeploymentRoot,
-        [string] $LogFileName
+        [string] $LogFileName,
+        [hashtable] $Tokens = @{}
     )
 
-    $resolvedArguments = @(Resolve-ContractArguments $Arguments $DeploymentRoot)
+    $resolvedArguments = @(Resolve-ContractArguments $Arguments $DeploymentRoot $Tokens)
     $rawObjects = @()
     $exitCode = 0
 
@@ -592,16 +599,20 @@ function Invoke-StartupSelfRepairRegression {
 
     $pluginReportDir = Join-Path $caseRoot 'FoALoader\reports\plugin-inventory'
     $duplicateResolverReportDir = Join-Path $caseRoot 'FoALoader\reports\duplicate-resolver'
+    $quarantineManagerReportDir = Join-Path $caseRoot 'FoALoader\reports\quarantine-manager'
     $diagnosticsReportDir = Join-Path $caseRoot 'FoALoader\reports\diagnostics'
     New-Item -ItemType Directory -Path $pluginReportDir -Force | Out-Null
     New-Item -ItemType Directory -Path $duplicateResolverReportDir -Force | Out-Null
+    New-Item -ItemType Directory -Path $quarantineManagerReportDir -Force | Out-Null
     New-Item -ItemType Directory -Path $diagnosticsReportDir -Force | Out-Null
 
     $pluginReportPath = Join-Path $pluginReportDir 'FoALoaderPluginInventory_latest.json'
     $duplicateResolverReportPath = Join-Path $duplicateResolverReportDir 'FoALoaderDuplicateResolver_latest.json'
+    $quarantineManagerReportPath = Join-Path $quarantineManagerReportDir 'FoALoaderQuarantineManager_latest.json'
     $diagnosticsReportPath = Join-Path $diagnosticsReportDir 'FoALoaderDiagnostics_latest.json'
     Set-Content -LiteralPath $pluginReportPath -Value '{ malformed plugin inventory' -NoNewline
     Set-Content -LiteralPath $duplicateResolverReportPath -Value '{}'
+    Set-Content -LiteralPath $quarantineManagerReportPath -Value '{}'
     Set-Content -LiteralPath $diagnosticsReportPath -Value '"old scalar diagnostics report"' -NoNewline
 
     $exePath = Join-Path $caseRoot $Executable
@@ -646,6 +657,7 @@ function Invoke-StartupSelfRepairRegression {
         parsedStatus = if ($parsed) { $parsed.status } else { $null }
         originalPluginReportExists = Test-Path -LiteralPath $pluginReportPath -PathType Leaf
         originalDuplicateResolverReportExists = Test-Path -LiteralPath $duplicateResolverReportPath -PathType Leaf
+        originalQuarantineManagerReportExists = Test-Path -LiteralPath $quarantineManagerReportPath -PathType Leaf
         originalDiagnosticsReportExists = Test-Path -LiteralPath $diagnosticsReportPath -PathType Leaf
         quarantineRoot = $quarantineRoot
         quarantinedJsonCount = $quarantinedJsonCount
@@ -950,6 +962,10 @@ Assert-Gate (@($contract.requiredSignals) -contains 'diagnostics-summary-text') 
 Assert-Gate (@($contract.requiredSignals) -contains 'duplicate-plugin-resolver') 'Packaged contract must require duplicate plugin resolver support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'duplicate-resolver-report-files') 'Packaged contract must require duplicate resolver report files.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'duplicate-plugin-quarantine') 'Packaged contract must require duplicate plugin quarantine support.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'plugin-quarantine-manager') 'Packaged contract must require plugin quarantine manager support.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'plugin-quarantine-safe-restore') 'Packaged contract must require safe quarantine restore support.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'quarantine-manager-report-files') 'Packaged contract must require quarantine manager report files.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'duplicate-resolution-evidence-export') 'Packaged contract must require duplicate-resolution evidence export.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'report-folder-shortcuts') 'Packaged contract must require report/support folder shortcuts.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'in-app-report-viewer') 'Packaged contract must require in-app report viewer support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'top-level-health-dashboard') 'Packaged contract must require top-level health dashboard support.' 'FoALoader.vortex.contract.json'
@@ -988,6 +1004,11 @@ Assert-Gate (@($contract.installerWrapper.duplicateResolverArguments) -contains 
 Assert-Gate (@($contract.installerWrapper.duplicateResolverArguments) -contains '-WriteReport') 'Packaged duplicate resolver preview path must write report files.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.duplicateResolverApplyArguments) -contains 'FoALoader\scripts\Resolve-FoAMonoLoaderDuplicatePlugins.ps1') 'Packaged duplicate resolver apply path must expose Resolve-FoAMonoLoaderDuplicatePlugins.ps1 under FoALoader\scripts.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.duplicateResolverApplyArguments) -contains '-Apply') 'Packaged duplicate resolver apply path must require the explicit Apply switch.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.installerWrapper.quarantineManagerArguments) -contains 'FoALoader\scripts\Manage-FoAMonoLoaderPluginQuarantine.ps1') 'Packaged quarantine manager list path must expose Manage-FoAMonoLoaderPluginQuarantine.ps1 under FoALoader\scripts.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.installerWrapper.quarantineManagerArguments) -contains 'List') 'Packaged quarantine manager list path must expose List mode.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.installerWrapper.quarantineManagerRestoreArguments) -contains 'FoALoader\scripts\Manage-FoAMonoLoaderPluginQuarantine.ps1') 'Packaged quarantine manager restore path must expose Manage-FoAMonoLoaderPluginQuarantine.ps1 under FoALoader\scripts.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.installerWrapper.quarantineManagerRestoreArguments) -contains 'Restore') 'Packaged quarantine manager restore path must expose Restore mode.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.installerWrapper.quarantineManagerRestoreArguments) -contains '{quarantinePath}') 'Packaged quarantine manager restore path must include a selected quarantine path token.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.logDiagnosticsArguments) -contains 'FoALoader\scripts\Test-FoAMonoLoaderLogDiagnostics.ps1') 'Packaged log-diagnostics path must expose Test-FoAMonoLoaderLogDiagnostics.ps1 under FoALoader\scripts.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.logDiagnosticsArguments) -contains '-WriteReport') 'Packaged log-diagnostics path must write report files.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.installerWrapper.supportBundleArguments) -contains 'FoALoader\scripts\New-FoAMonoLoaderSupportBundle.ps1') 'Packaged support-bundle path must expose New-FoAMonoLoaderSupportBundle.ps1 under FoALoader\scripts.' 'FoALoader.vortex.contract.json'
@@ -996,6 +1017,7 @@ Assert-Gate ($contract.installerWrapper.logRoot -eq 'FoALoader\logs') 'Packaged 
 Assert-Gate ($contract.installerWrapper.reportRoot -eq 'FoALoader\reports') 'Packaged installer wrapper must expose FoALoader\reports as reportRoot.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.installerWrapper.pluginInventoryReportRoot -eq 'FoALoader\reports\plugin-inventory') 'Packaged installer wrapper must expose the plugin inventory report root.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.installerWrapper.duplicateResolverReportRoot -eq 'FoALoader\reports\duplicate-resolver') 'Packaged installer wrapper must expose the duplicate resolver report root.' 'FoALoader.vortex.contract.json'
+Assert-Gate ($contract.installerWrapper.quarantineManagerReportRoot -eq 'FoALoader\reports\quarantine-manager') 'Packaged installer wrapper must expose the quarantine manager report root.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.installerWrapper.logDiagnosticsReportRoot -eq 'FoALoader\reports\log-diagnostics') 'Packaged installer wrapper must expose the log diagnostics report root.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.installerWrapper.diagnosticsReportRoot -eq 'FoALoader\reports\diagnostics') 'Packaged installer wrapper must expose the diagnostics report root.' 'FoALoader.vortex.contract.json'
 Assert-Gate ($contract.installerWrapper.diagnosticsSummary -eq 'FoALoader\reports\diagnostics\FoALoaderDiagnostics_latest.txt') 'Packaged installer wrapper must expose the latest diagnostics summary path.' 'FoALoader.vortex.contract.json'
@@ -1024,6 +1046,7 @@ Assert-Gate (@($contract.desktopTool.modes) -contains 'OrganizeLogs') 'Packaged 
 Assert-Gate (@($contract.desktopTool.modes) -contains 'FullDiagnostics') 'Packaged desktop tool modes must include FullDiagnostics.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'PluginInventory') 'Packaged desktop tool modes must include PluginInventory.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'ResolveDuplicatePlugins') 'Packaged desktop tool modes must include ResolveDuplicatePlugins.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.desktopTool.modes) -contains 'PluginQuarantineManager') 'Packaged desktop tool modes must include PluginQuarantineManager.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'LogDiagnostics') 'Packaged desktop tool modes must include LogDiagnostics.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'SupportBundle') 'Packaged desktop tool modes must include SupportBundle.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'OpenLogs') 'Packaged desktop tool modes must include OpenLogs.' 'FoALoader.vortex.contract.json'
@@ -1046,6 +1069,7 @@ Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'README_FIRST_EXTRAC
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader\scripts\Test-FoALoaderSigningReadiness.ps1') -PathType Leaf) 'Packaged signing readiness script is missing.' 'FoALoader\scripts\Test-FoALoaderSigningReadiness.ps1'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader\scripts\Test-FoAMonoLoaderLogDiagnostics.ps1') -PathType Leaf) 'Packaged log diagnostics script is missing.' 'FoALoader\scripts\Test-FoAMonoLoaderLogDiagnostics.ps1'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader\scripts\Resolve-FoAMonoLoaderDuplicatePlugins.ps1') -PathType Leaf) 'Packaged duplicate plugin resolver script is missing.' 'FoALoader\scripts\Resolve-FoAMonoLoaderDuplicatePlugins.ps1'
+Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader\scripts\Manage-FoAMonoLoaderPluginQuarantine.ps1') -PathType Leaf) 'Packaged quarantine manager script is missing.' 'FoALoader\scripts\Manage-FoAMonoLoaderPluginQuarantine.ps1'
 Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader.Tools.assets'))) 'Packaged desktop tool must not leave raw FoALoader.Tools.assets files beside the executable.' 'FoALoader.Tools.assets'
 Assert-Gate (Test-Path -LiteralPath (Join-Path $PackageRoot 'FoALoader\scripts\Invoke-FoAMonoLoaderInstaller.ps1') -PathType Leaf) 'Packaged helper scripts must live under FoALoader\scripts.' 'FoALoader\scripts'
 Assert-Gate (-not (Test-Path -LiteralPath (Join-Path $PackageRoot 'Invoke-FoAMonoLoaderInstaller.ps1') -PathType Leaf)) 'Packaged helper scripts must not be dumped into the package root.' 'Invoke-FoAMonoLoaderInstaller.ps1'
@@ -1071,8 +1095,9 @@ Assert-Gate ($startupSelfRepairResult.parsed.outputExists -eq $true) 'Packaged d
 Assert-Gate ($startupSelfRepairResult.parsed.parsedStatus -eq 'WARN') "Packaged desktop startup self-repair expected WARN after quarantining bad reports, got '$($startupSelfRepairResult.parsed.parsedStatus)'." $startupSelfRepairResult.uiOutputPath
 Assert-Gate ($startupSelfRepairResult.parsed.originalPluginReportExists -eq $false) 'Startup self-repair did not quarantine the malformed plugin inventory report.' $startupSelfRepairResult.uiOutputPath
 Assert-Gate ($startupSelfRepairResult.parsed.originalDuplicateResolverReportExists -eq $false) 'Startup self-repair did not quarantine the malformed duplicate resolver report.' $startupSelfRepairResult.uiOutputPath
+Assert-Gate ($startupSelfRepairResult.parsed.originalQuarantineManagerReportExists -eq $false) 'Startup self-repair did not quarantine the malformed quarantine manager report.' $startupSelfRepairResult.uiOutputPath
 Assert-Gate ($startupSelfRepairResult.parsed.originalDiagnosticsReportExists -eq $false) 'Startup self-repair did not quarantine the malformed diagnostics report.' $startupSelfRepairResult.uiOutputPath
-Assert-Gate ($startupSelfRepairResult.parsed.quarantinedJsonCount -ge 3) 'Startup self-repair did not place malformed reports under FoALoader\reports\quarantine.' $startupSelfRepairResult.uiOutputPath
+Assert-Gate ($startupSelfRepairResult.parsed.quarantinedJsonCount -ge 4) 'Startup self-repair did not place malformed reports under FoALoader\reports\quarantine.' $startupSelfRepairResult.uiOutputPath
 $caseResults.Add($startupSelfRepairResult)
 
 $signingReadinessScript = Join-Path $PackageRoot $contract.signing.readinessScript
@@ -1172,6 +1197,33 @@ Assert-Gate (Test-Path -LiteralPath $duplicateResolverApply.parsed.latestJsonRep
 Assert-Gate (Test-Path -LiteralPath $duplicateResolverApply.parsed.latestTextReportPath -PathType Leaf) 'Duplicate resolver apply did not maintain latest text report.' $duplicateResolverApply.uiOutputPath
 $caseResults.Add($duplicateResolverApply)
 
+$quarantineManagerList = Invoke-ContractCommand 'contract-quarantine-manager-list' $contract.installerWrapper.command $contract.installerWrapper.quarantineManagerArguments $duplicateResolverRoot $wrapperLog
+Assert-Gate ($quarantineManagerList.exitCode -eq 0) "Quarantine manager list exited with code $($quarantineManagerList.exitCode)." $quarantineManagerList.uiOutputPath
+Assert-Gate ($quarantineManagerList.parsed.status -eq 'WARN') "Quarantine manager list expected WARN, got '$($quarantineManagerList.parsed.status)'." $quarantineManagerList.uiOutputPath
+Assert-Gate ($quarantineManagerList.parsed.quarantineManagerState -eq 'QUARANTINED_PLUGINS_PRESENT') "Quarantine manager list expected QUARANTINED_PLUGINS_PRESENT, got '$($quarantineManagerList.parsed.quarantineManagerState)'." $quarantineManagerList.uiOutputPath
+Assert-Gate ($quarantineManagerList.parsed.quarantineCount -eq 1) 'Quarantine manager list must report one quarantined duplicate fixture DLL.' $quarantineManagerList.uiOutputPath
+Assert-Gate (@($quarantineManagerList.parsed.quarantinedPlugins | Where-Object { $_.canRestore -eq $true }).Count -eq 1) 'Quarantine manager list must mark the duplicate fixture as safely restorable.' $quarantineManagerList.uiOutputPath
+Assert-Gate ($quarantineManagerList.parsed.duplicateResolutionEvidence.reportCount -ge 2) 'Quarantine manager list must include duplicate resolver before/after evidence.' $quarantineManagerList.uiOutputPath
+Assert-Gate (Test-Path -LiteralPath $quarantineManagerList.parsed.latestJsonReportPath -PathType Leaf) 'Quarantine manager list did not maintain latest JSON report.' $quarantineManagerList.uiOutputPath
+Assert-Gate (Test-Path -LiteralPath $quarantineManagerList.parsed.latestTextReportPath -PathType Leaf) 'Quarantine manager list did not maintain latest text report.' $quarantineManagerList.uiOutputPath
+$caseResults.Add($quarantineManagerList)
+
+$selectedQuarantinePath = [string] $quarantineManagerList.parsed.quarantinedPlugins[0].relativeQuarantinePath
+$quarantineManagerRestore = Invoke-ContractCommand 'contract-quarantine-manager-restore' $contract.installerWrapper.command $contract.installerWrapper.quarantineManagerRestoreArguments $duplicateResolverRoot $wrapperLog @{ quarantinePath = $selectedQuarantinePath }
+Assert-Gate ($quarantineManagerRestore.exitCode -eq 0) "Quarantine manager restore exited with code $($quarantineManagerRestore.exitCode)." $quarantineManagerRestore.uiOutputPath
+Assert-Gate ($quarantineManagerRestore.parsed.status -eq 'PASS') "Quarantine manager restore expected PASS, got '$($quarantineManagerRestore.parsed.status)'." $quarantineManagerRestore.uiOutputPath
+Assert-Gate ($quarantineManagerRestore.parsed.quarantineManagerState -eq 'PLUGIN_RESTORED') "Quarantine manager restore expected PLUGIN_RESTORED, got '$($quarantineManagerRestore.parsed.quarantineManagerState)'." $quarantineManagerRestore.uiOutputPath
+Assert-Gate ($quarantineManagerRestore.parsed.restoredCount -eq 1) 'Quarantine manager restore must report one restored DLL.' $quarantineManagerRestore.uiOutputPath
+Assert-Gate ($quarantineManagerRestore.parsed.quarantineCount -eq 0) 'Quarantine manager restore must clear the duplicate fixture quarantine.' $quarantineManagerRestore.uiOutputPath
+Assert-Gate (@($quarantineManagerRestore.parsed.actions | Where-Object { $_.action -eq 'restored-plugin' -and $_.moved -eq $true }).Count -eq 1) 'Quarantine manager restore must report a moved restore action.' $quarantineManagerRestore.uiOutputPath
+$restoreDestinationRelative = ([string] $quarantineManagerRestore.parsed.actions[0].destination).Replace('/', '\')
+Assert-Gate (Test-Path -LiteralPath (Join-Path $duplicateResolverRoot $restoreDestinationRelative) -PathType Leaf) 'Quarantine manager restore did not restore the selected DLL under BepInEx\plugins.' $quarantineManagerRestore.uiOutputPath
+$restoredDuplicateResolverPlugins = @(Get-ChildItem -LiteralPath (Join-Path $duplicateResolverRoot 'BepInEx\plugins') -Filter 'DuplicateResolver*.dll' -File)
+$remainingQuarantineDllsAfterRestore = @(Get-ChildItem -LiteralPath (Join-Path $duplicateResolverRoot 'FoALoader\quarantine\plugins') -Filter 'DuplicateResolver*.dll' -Recurse -File -ErrorAction SilentlyContinue)
+Assert-Gate ($restoredDuplicateResolverPlugins.Count -eq 2) 'Quarantine manager restore must put both duplicate fixture DLLs back in BepInEx\plugins.' $quarantineManagerRestore.uiOutputPath
+Assert-Gate ($remainingQuarantineDllsAfterRestore.Count -eq 0) 'Quarantine manager restore must leave no duplicate fixture DLL in quarantine.' $quarantineManagerRestore.uiOutputPath
+$caseResults.Add($quarantineManagerRestore)
+
 $logDiagnosticsRoot = New-DeploymentFromPackage 'contract-log-diagnostics'
 New-Item -ItemType Directory -Path (Join-Path $logDiagnosticsRoot 'BepInEx') -Force | Out-Null
 Set-Content -LiteralPath (Join-Path $logDiagnosticsRoot 'BepInEx\LogOutput.log') -Value @(
@@ -1215,6 +1267,9 @@ Assert-Gate (@($diagnosticsResult.parsed.components | Where-Object { $_.name -eq
 $diagnosticsEntries = @(Get-ZipEntries $diagnosticsResult.parsed.supportBundlePath)
 Assert-Gate (@($diagnosticsEntries | Where-Object { $_ -match '^collected-reports/FoALoader/reports/diagnostics/.+\.txt$' }).Count -ge 1) 'Full Diagnostics support bundle did not collect a diagnostics text summary.' $diagnosticsResult.parsed.supportBundlePath
 Assert-Gate (@($diagnosticsEntries | Where-Object { $_ -match '^collected-reports/FoALoader/reports/log-diagnostics/.+\.txt$' }).Count -ge 1) 'Full Diagnostics support bundle did not collect a log diagnostics text summary.' $diagnosticsResult.parsed.supportBundlePath
+Assert-Gate ($diagnosticsEntries -contains 'reports/quarantine-manager.json') 'Full Diagnostics support bundle did not include quarantine manager JSON.' $diagnosticsResult.parsed.supportBundlePath
+Assert-Gate ($diagnosticsEntries -contains 'reports/duplicate-resolution-evidence.json') 'Full Diagnostics support bundle did not include duplicate-resolution evidence JSON.' $diagnosticsResult.parsed.supportBundlePath
+Assert-Gate (@($diagnosticsEntries | Where-Object { $_ -match '^collected-reports/FoALoader/reports/quarantine-manager/.+\.json$' }).Count -ge 1) 'Full Diagnostics support bundle did not collect quarantine manager JSON reports.' $diagnosticsResult.parsed.supportBundlePath
 $caseResults.Add($diagnosticsResult)
 
 $supportBundleRoot = New-DeploymentFromPackage 'contract-support-bundle'
@@ -1232,11 +1287,14 @@ Assert-Gate ($supportEntries -contains 'reports/log-diagnostics.json') 'Support 
 Assert-Gate ($supportEntries -contains 'reports/deployment-health.json') 'Support Bundle does not include deployment health JSON.' $supportBundleResult.parsed.bundlePath
 Assert-Gate ($supportEntries -contains 'reports/package-verify.json') 'Support Bundle does not include package verification JSON.' $supportBundleResult.parsed.bundlePath
 Assert-Gate ($supportEntries -contains 'reports/file-hashes.json') 'Support Bundle does not include file hash evidence.' $supportBundleResult.parsed.bundlePath
+Assert-Gate ($supportEntries -contains 'reports/quarantine-manager.json') 'Support Bundle does not include quarantine manager JSON.' $supportBundleResult.parsed.bundlePath
+Assert-Gate ($supportEntries -contains 'reports/duplicate-resolution-evidence.json') 'Support Bundle does not include duplicate-resolution evidence JSON.' $supportBundleResult.parsed.bundlePath
 Assert-Gate ($supportEntries -contains 'support-summary.json') 'Support Bundle does not include support-summary.json.' $supportBundleResult.parsed.bundlePath
 Assert-Gate (@($supportEntries | Where-Object { $_ -match '^collected-reports/FoALoader/reports/plugin-inventory/.+\.json$' }).Count -ge 1) 'Support Bundle does not collect plugin inventory JSON report files.' $supportBundleResult.parsed.bundlePath
 Assert-Gate (@($supportEntries | Where-Object { $_ -match '^collected-reports/FoALoader/reports/plugin-inventory/.+\.csv$' }).Count -ge 1) 'Support Bundle does not collect plugin inventory CSV report files.' $supportBundleResult.parsed.bundlePath
 Assert-Gate (@($supportEntries | Where-Object { $_ -match '^collected-reports/FoALoader/reports/log-diagnostics/.+\.json$' }).Count -ge 1) 'Support Bundle does not collect log diagnostics JSON report files.' $supportBundleResult.parsed.bundlePath
 Assert-Gate (@($supportEntries | Where-Object { $_ -match '^collected-reports/FoALoader/reports/log-diagnostics/.+\.txt$' }).Count -ge 1) 'Support Bundle does not collect log diagnostics text report files.' $supportBundleResult.parsed.bundlePath
+Assert-Gate (@($supportEntries | Where-Object { $_ -match '^collected-reports/FoALoader/reports/quarantine-manager/.+\.json$' }).Count -ge 1) 'Support Bundle does not collect quarantine manager JSON report files.' $supportBundleResult.parsed.bundlePath
 Assert-Gate (@($supportEntries | Where-Object { $_ -match '\.dll$' }).Count -eq 0) 'Support Bundle must not include raw DLL files.' $supportBundleResult.parsed.bundlePath
 $supportRedactedLog = Get-ZipEntryText $supportBundleResult.parsed.bundlePath 'logs/FoALoader/logs/installer/redaction-test.log'
 Assert-Gate ($supportRedactedLog -match '<DEPLOYMENT_ROOT>') 'Support Bundle did not redact deployment root paths.' $supportBundleResult.parsed.bundlePath

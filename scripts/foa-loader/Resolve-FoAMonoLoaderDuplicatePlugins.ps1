@@ -287,7 +287,7 @@ $result = $null
 try {
     $root = (Resolve-Path -LiteralPath $DeploymentRoot).Path
     $reportRoot = if ([string]::IsNullOrWhiteSpace($OutputRoot)) { Join-Path $root 'FoALoader\reports\duplicate-resolver' } else { [System.IO.Path]::GetFullPath($OutputRoot) }
-    $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmssZ')
+    $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmssfffZ')
     $quarantineRoot = Join-Path $root (Join-Path 'FoALoader\quarantine\plugins' $stamp)
     $findings = New-Object System.Collections.Generic.List[object]
     $groups = New-Object System.Collections.Generic.List[object]

@@ -293,7 +293,7 @@ internal static class CrashLogger
 
 internal sealed class MainForm : Form
 {
-    private const int ActionButtonCount = 17;
+    private const int ActionButtonCount = 18;
     private const int ToolbarButtonHorizontalPadding = 96;
     private static readonly string ToolScriptRootRelativePath = Path.Combine("FoALoader", "scripts");
 
@@ -308,6 +308,7 @@ internal sealed class MainForm : Form
     private readonly RichTextBox _pluginInventory = new();
     private readonly RichTextBox _pluginCompatibility = new();
     private readonly RichTextBox _duplicateResolver = new();
+    private readonly RichTextBox _quarantineManager = new();
     private readonly RichTextBox _logDiagnostics = new();
     private readonly RichTextBox _packageHealth = new();
     private readonly RichTextBox _signingReadiness = new();
@@ -440,6 +441,7 @@ internal sealed class MainForm : Form
             "Verify Package",
             "Plugin Inventory",
             "Resolve Duplicates",
+            "Quarantine Manager",
             "Log Diagnostics",
             "Support Bundle",
             "Clean Diagnostics",
@@ -648,14 +650,15 @@ internal sealed class MainForm : Form
         actionGrid.Controls.Add(ActionButton("Verify Package", RunPackageVerifyAsync), 0, 6);
         actionGrid.Controls.Add(ActionButton("Plugin Inventory", RunPluginInventoryAsync), 0, 7);
         actionGrid.Controls.Add(ActionButton("Resolve Duplicates", RunDuplicateResolverAsync), 0, 8);
-        actionGrid.Controls.Add(ActionButton("Log Diagnostics", RunLogDiagnosticsAsync), 0, 9);
-        actionGrid.Controls.Add(ActionButton("Support Bundle", RunSupportBundleAsync), 0, 10);
-        actionGrid.Controls.Add(ActionButton("Clean Diagnostics", () => RunInstallerModeAsync("CleanDiagnostics")), 0, 11);
-        actionGrid.Controls.Add(ActionButton("Organize Logs", () => RunInstallerModeAsync("OrganizeLogs")), 0, 12);
-        actionGrid.Controls.Add(ActionButton("Signing Status", RunSigningReadinessAsync), 0, 13);
-        actionGrid.Controls.Add(ActionButton("Open Reports", OpenReportFolder), 0, 14);
-        actionGrid.Controls.Add(ActionButton("Open Bundles", OpenSupportBundleFolder), 0, 15);
-        actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 16);
+        actionGrid.Controls.Add(ActionButton("Quarantine Manager", RunQuarantineManagerAsync), 0, 9);
+        actionGrid.Controls.Add(ActionButton("Log Diagnostics", RunLogDiagnosticsAsync), 0, 10);
+        actionGrid.Controls.Add(ActionButton("Support Bundle", RunSupportBundleAsync), 0, 11);
+        actionGrid.Controls.Add(ActionButton("Clean Diagnostics", () => RunInstallerModeAsync("CleanDiagnostics")), 0, 12);
+        actionGrid.Controls.Add(ActionButton("Organize Logs", () => RunInstallerModeAsync("OrganizeLogs")), 0, 13);
+        actionGrid.Controls.Add(ActionButton("Signing Status", RunSigningReadinessAsync), 0, 14);
+        actionGrid.Controls.Add(ActionButton("Open Reports", OpenReportFolder), 0, 15);
+        actionGrid.Controls.Add(ActionButton("Open Bundles", OpenSupportBundleFolder), 0, 16);
+        actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 17);
 
         var status = new FantasyPanel(_assets.Panel)
         {
@@ -832,6 +835,7 @@ internal sealed class MainForm : Form
         AddReportPage("Plugin Inventory", _pluginInventory);
         AddReportPage("Plugin Compatibility", _pluginCompatibility);
         AddReportPage("Duplicate Resolver", _duplicateResolver);
+        AddReportPage("Quarantine Manager", _quarantineManager);
         AddReportPage("Log Diagnostics", _logDiagnostics);
         AddReportPage("Package Health", _packageHealth);
         AddReportPage("Signing Readiness", _signingReadiness);
@@ -1127,10 +1131,96 @@ internal sealed class MainForm : Form
         return new ToolRunView(result.ExitCode, output, parsed, json);
     }
 
+    private async Task RunQuarantineManagerAsync()
+    {
+        SetBusy(true);
+        _state.Text = "Quarantine Manager running";
+        _state.ForeColor = Theme.Gold;
+        _summary.Text = "Reading quarantined duplicate plugin DLLs...";
+        _findings.Items.Clear();
+        _output.Clear();
+
+        try
+        {
+            var listRun = await RunQuarantineManagerToolAsync("List", null).ConfigureAwait(true);
+            ApplyToolRunResult("Quarantine Manager", listRun);
+            _quarantineManager.Text = BuildQuarantineManagerReport(_deploymentRoot.Text.Trim());
+            RefreshReportViewer(listRun.Parsed);
+            SelectReportPage("Quarantine Manager");
+
+            if (listRun.ExitCode != 0 || string.Equals(listRun.Parsed?.Status, "FAIL", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            SetBusy(false);
+            using var manager = new QuarantineManagerForm(
+                _assets.Panel,
+                _assets.Button,
+                _assets.ButtonHover,
+                _windowIcon,
+                listRun.Json,
+                async selectedPath =>
+                {
+                    var restoreRun = await RunQuarantineManagerToolAsync("Restore", selectedPath).ConfigureAwait(true);
+                    ApplyToolRunResult("Quarantine Manager", restoreRun);
+                    _quarantineManager.Text = BuildQuarantineManagerReport(_deploymentRoot.Text.Trim());
+                    RefreshReportViewer(restoreRun.Parsed);
+                    SelectReportPage("Quarantine Manager");
+                    return restoreRun.Json;
+                });
+            manager.ShowDialog(this);
+        }
+        catch (Exception ex)
+        {
+            SetResult("FAIL", "QUARANTINE_MANAGER_ERROR", ex.Message, Array.Empty<Finding>(), ex.ToString());
+            _quarantineManager.Text = ex.ToString();
+            SelectReportPage("Quarantine Manager");
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task<ToolRunView> RunQuarantineManagerToolAsync(string mode, string? quarantinePath)
+    {
+        var deploymentRoot = _deploymentRoot.Text.Trim();
+        var packageRoot = _packageRoot.Text.Trim();
+        var script = ResolveToolScript(packageRoot, "Manage-FoAMonoLoaderPluginQuarantine.ps1");
+        var args = new List<string>
+        {
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            script,
+            "-DeploymentRoot",
+            deploymentRoot,
+            "-Mode",
+            mode,
+            "-WriteReport",
+            "-AsJson",
+            "-NoThrow"
+        };
+
+        if (!string.IsNullOrWhiteSpace(quarantinePath))
+        {
+            args.Add("-QuarantinePath");
+            args.Add(quarantinePath);
+        }
+
+        var result = await ToolProcess.RunAsync("powershell.exe", args, _appRoot).ConfigureAwait(true);
+        var output = string.IsNullOrWhiteSpace(result.Error)
+            ? result.Output
+            : result.Output + Environment.NewLine + result.Error;
+        var parsed = ToolJson.TryParse(result.Output);
+        var json = TryParseJsonObject(result.Output);
+        return new ToolRunView(result.ExitCode, output, parsed, json);
+    }
+
     private void ApplyToolRunResult(string action, ToolRunView run)
     {
         var status = run.Parsed?.Status ?? (run.ExitCode == 0 ? "PASS" : "FAIL");
-        var health = run.Parsed?.DuplicateResolverState ?? run.Parsed?.HealthState ?? action;
+        var health = run.Parsed?.DuplicateResolverState ?? run.Parsed?.QuarantineManagerState ?? run.Parsed?.HealthState ?? action;
         var summary = run.Parsed?.Summary ?? $"Exit code {run.ExitCode}";
         if (run.Parsed is not null)
             RememberSupportBundle(run.Parsed);
@@ -1721,7 +1811,7 @@ internal sealed class MainForm : Form
             var result = await ToolProcess.RunAsync(fileName, arguments, _appRoot).ConfigureAwait(true);
             var parsed = ToolJson.TryParse(result.Output);
             var status = parsed?.Status ?? (result.ExitCode == 0 ? "PASS" : "FAIL");
-            var health = parsed?.HealthState ?? parsed?.DiagnosticsState ?? parsed?.PluginState ?? parsed?.DuplicateResolverState ?? parsed?.LogDiagnosticsState ?? parsed?.BundleState ?? parsed?.ReleaseState ?? parsed?.Mode ?? action;
+            var health = parsed?.HealthState ?? parsed?.DiagnosticsState ?? parsed?.PluginState ?? parsed?.DuplicateResolverState ?? parsed?.QuarantineManagerState ?? parsed?.LogDiagnosticsState ?? parsed?.BundleState ?? parsed?.ReleaseState ?? parsed?.Mode ?? action;
             var summary = parsed?.Summary ?? $"Exit code {result.ExitCode}";
             var output = string.IsNullOrWhiteSpace(result.Error)
                 ? result.Output
@@ -1794,6 +1884,7 @@ internal sealed class MainForm : Form
             _pluginInventory.Text = message;
             _pluginCompatibility.Text = message;
             _duplicateResolver.Text = message;
+            _quarantineManager.Text = message;
             _logDiagnostics.Text = message;
             _packageHealth.Text = message;
             _signingReadiness.Text = BuildSigningReadinessReport(_packageRoot.Text.Trim(), root);
@@ -1808,6 +1899,7 @@ internal sealed class MainForm : Form
         _pluginInventory.Text = BuildPluginInventoryReport(root);
         _pluginCompatibility.Text = BuildPluginCompatibilityReport(root);
         _duplicateResolver.Text = BuildDuplicateResolverReport(root);
+        _quarantineManager.Text = BuildQuarantineManagerReport(root);
         _logDiagnostics.Text = BuildLogDiagnosticsReport(root);
         _packageHealth.Text = BuildPackageHealthReport(root);
         _signingReadiness.Text = BuildSigningReadinessReport(_packageRoot.Text.Trim(), root);
@@ -1903,6 +1995,7 @@ internal sealed class MainForm : Form
             new ReportSnapshot("Plugin Inventory", _pluginInventory.Text),
             new ReportSnapshot("Plugin Compatibility", _pluginCompatibility.Text),
             new ReportSnapshot("Duplicate Resolver", _duplicateResolver.Text),
+            new ReportSnapshot("Quarantine Manager", _quarantineManager.Text),
             new ReportSnapshot("Log Diagnostics", _logDiagnostics.Text),
             new ReportSnapshot("Package Health", _packageHealth.Text),
             new ReportSnapshot("Signing Readiness", _signingReadiness.Text),
@@ -2440,6 +2533,84 @@ internal sealed class MainForm : Form
         return builder.ToString();
     }
 
+    private static string BuildQuarantineManagerReport(string root)
+    {
+        var textPath = Path.Combine(root, "FoALoader", "reports", "quarantine-manager", "FoALoaderQuarantineManager_latest.txt");
+        if (File.Exists(textPath))
+            return ReadTextFileOrMessage(textPath, "Could not read latest quarantine manager summary.");
+
+        var reportPath = Path.Combine(root, "FoALoader", "reports", "quarantine-manager", "FoALoaderQuarantineManager_latest.json");
+        var report = ReadJsonObject(reportPath);
+        if (report is null)
+            return "No latest quarantine manager report found. Run Quarantine Manager after Resolve Duplicates quarantines duplicate plugin copies.";
+
+        var builder = new StringBuilder();
+        builder.AppendLine("FoA Mono Loader Plugin Quarantine Manager");
+        builder.AppendLine();
+        builder.AppendLine($"Status: {ReadJsonString(report, "status")}");
+        builder.AppendLine($"State: {ReadJsonString(report, "quarantineManagerState")}");
+        builder.AppendLine($"Checked UTC: {ReadJsonString(report, "checkedAtUtc")}");
+        builder.AppendLine($"Mode: {ReadJsonString(report, "mode")}");
+        builder.AppendLine($"Quarantine root: {ReadJsonString(report, "quarantineRoot")}");
+        builder.AppendLine($"Quarantined DLLs: {ReadJsonString(report, "quarantineCount")}");
+        builder.AppendLine($"Restored DLLs: {ReadJsonString(report, "restoredCount")}");
+
+        builder.AppendLine();
+        builder.AppendLine("Quarantined plugins:");
+        var plugins = report["quarantinedPlugins"] as JsonArray;
+        if (plugins is null || plugins.Count == 0)
+        {
+            builder.AppendLine("- None");
+        }
+        else
+        {
+            foreach (var plugin in plugins.OfType<JsonObject>())
+            {
+                builder.AppendLine($"- {ReadJsonString(plugin, "relativeQuarantinePath")}");
+                builder.AppendLine($"  Restore target: {ReadJsonString(plugin, "restoreRelativePath")}");
+                builder.AppendLine($"  SHA256: {ReadJsonString(plugin, "sha256")}");
+                builder.AppendLine($"  Can restore: {ReadJsonString(plugin, "canRestore")}");
+                var blocked = ReadJsonRawString(plugin, "restoreBlockedReason");
+                if (!string.IsNullOrWhiteSpace(blocked))
+                    builder.AppendLine($"  Blocked: {blocked}");
+            }
+        }
+
+        builder.AppendLine();
+        builder.AppendLine("Actions:");
+        var actions = report["actions"] as JsonArray;
+        if (actions is null || actions.Count == 0)
+        {
+            builder.AppendLine("- None");
+        }
+        else
+        {
+            foreach (var action in actions.OfType<JsonObject>())
+            {
+                builder.AppendLine($"- {ReadJsonString(action, "action")}: {ReadJsonString(action, "source")} -> {ReadJsonString(action, "destination")}");
+                builder.AppendLine($"  Moved: {ReadJsonString(action, "moved")}");
+                builder.AppendLine($"  SHA256: {ReadJsonString(action, "sha256")}");
+            }
+        }
+
+        if (report["duplicateResolutionEvidence"] is JsonObject evidence)
+        {
+            builder.AppendLine();
+            builder.AppendLine("Duplicate-resolution evidence:");
+            builder.AppendLine($"- Resolver reports: {ReadJsonString(evidence, "reportCount")}");
+            builder.AppendLine($"- Active plugin DLLs: {ReadJsonString(evidence, "activePluginCount")}");
+            builder.AppendLine($"- Quarantined plugin DLLs: {ReadJsonString(evidence, "quarantinedPluginCount")}");
+            if (evidence["reports"] is JsonArray evidenceReports && evidenceReports.Count > 0)
+            {
+                foreach (var item in evidenceReports.OfType<JsonObject>().Take(8))
+                    builder.AppendLine($"  - {ReadJsonString(item, "path")} :: {ReadJsonString(item, "duplicateResolverState")} apply={ReadJsonString(item, "apply")} moved={ReadJsonString(item, "movedCount")}");
+            }
+        }
+
+        AppendFindings(builder, report);
+        return builder.ToString();
+    }
+
     private static string BuildSigningReadinessReport(string packageRoot, string deploymentRoot)
     {
         var root = Directory.Exists(packageRoot) ? packageRoot : deploymentRoot;
@@ -2813,6 +2984,7 @@ internal static class StartupSelfRepair
     {
         "Invoke-FoAMonoLoaderDiagnostics.ps1",
         "Invoke-FoAMonoLoaderInstaller.ps1",
+        "Manage-FoAMonoLoaderPluginQuarantine.ps1",
         "New-FoAMonoLoaderSupportBundle.ps1",
         "Resolve-FoAMonoLoaderDuplicatePlugins.ps1",
         "Test-FoALoaderSigningReadiness.ps1",
@@ -2949,6 +3121,13 @@ internal static class StartupSelfRepair
             return true;
         }
 
+        if (relativePath.StartsWith("quarantine-manager", StringComparison.OrdinalIgnoreCase) &&
+            !HasAnyProperty(obj, "status", "quarantineManagerState", "quarantinedPlugins", "duplicateResolutionEvidence", "actions", "findings"))
+        {
+            reason = "Quarantine manager report is missing expected report fields.";
+            return true;
+        }
+
         if (relativePath.StartsWith("diagnostics", StringComparison.OrdinalIgnoreCase) &&
             !HasAnyProperty(obj, "status", "diagnosticsState", "healthState", "components", "findings"))
         {
@@ -3076,6 +3255,7 @@ internal sealed record ToolJson(
     string? DiagnosticsState,
     string? PluginState,
     string? DuplicateResolverState,
+    string? QuarantineManagerState,
     string? LogDiagnosticsState,
     string? BundleState,
     string? ReleaseState,
@@ -3125,6 +3305,7 @@ internal sealed record ToolJson(
         var diagnosticsState = ReadNullableString(obj, "diagnosticsState");
         var pluginState = ReadNullableString(obj, "pluginState");
         var duplicateResolverState = ReadNullableString(obj, "duplicateResolverState");
+        var quarantineManagerState = ReadNullableString(obj, "quarantineManagerState");
         var logDiagnosticsState = ReadNullableString(obj, "logDiagnosticsState");
         var bundleState = ReadNullableString(obj, "bundleState");
         var releaseState = ReadNullableString(obj, "releaseState");
@@ -3138,12 +3319,12 @@ internal sealed record ToolJson(
         var jsonReportPath = ReadNullableString(obj, "jsonReportPath") ?? ReadNullableString(obj, "pluginJsonReportPath") ?? ReadNullableString(obj, "logDiagnosticsJsonReportPath");
         var csvReportPath = ReadNullableString(obj, "csvReportPath") ?? ReadNullableString(obj, "pluginCsvReportPath");
         var actionCount = obj["actions"] is JsonArray actions ? actions.Count : 0;
-        var summary = BuildSummary(status, healthState, diagnosticsState, pluginState, duplicateResolverState, logDiagnosticsState, bundleState, releaseState, bundlePath ?? supportBundlePath, reportPath ?? latestReportPath, summaryTextPath ?? latestSummaryTextPath, jsonReportPath, csvReportPath, findings.Count, actionCount);
+        var summary = BuildSummary(status, healthState, diagnosticsState, pluginState, duplicateResolverState, quarantineManagerState, logDiagnosticsState, bundleState, releaseState, bundlePath ?? supportBundlePath, reportPath ?? latestReportPath, summaryTextPath ?? latestSummaryTextPath, jsonReportPath, csvReportPath, findings.Count, actionCount);
 
-        return new ToolJson(status, healthState, diagnosticsState, pluginState, duplicateResolverState, logDiagnosticsState, bundleState, releaseState, mode, bundlePath, supportBundlePath, reportPath, latestReportPath, summaryTextPath, latestSummaryTextPath, jsonReportPath, csvReportPath, summary, findings);
+        return new ToolJson(status, healthState, diagnosticsState, pluginState, duplicateResolverState, quarantineManagerState, logDiagnosticsState, bundleState, releaseState, mode, bundlePath, supportBundlePath, reportPath, latestReportPath, summaryTextPath, latestSummaryTextPath, jsonReportPath, csvReportPath, summary, findings);
     }
 
-    private static string BuildSummary(string? status, string? healthState, string? diagnosticsState, string? pluginState, string? duplicateResolverState, string? logDiagnosticsState, string? bundleState, string? releaseState, string? bundlePath, string? reportPath, string? summaryTextPath, string? jsonReportPath, string? csvReportPath, int findingCount, int actionCount)
+    private static string BuildSummary(string? status, string? healthState, string? diagnosticsState, string? pluginState, string? duplicateResolverState, string? quarantineManagerState, string? logDiagnosticsState, string? bundleState, string? releaseState, string? bundlePath, string? reportPath, string? summaryTextPath, string? jsonReportPath, string? csvReportPath, int findingCount, int actionCount)
     {
         var builder = new StringBuilder();
         builder.Append(status ?? "UNKNOWN");
@@ -3155,6 +3336,8 @@ internal sealed record ToolJson(
             builder.Append(" / ").Append(pluginState);
         if (!string.IsNullOrWhiteSpace(duplicateResolverState))
             builder.Append(" / ").Append(duplicateResolverState);
+        if (!string.IsNullOrWhiteSpace(quarantineManagerState))
+            builder.Append(" / ").Append(quarantineManagerState);
         if (!string.IsNullOrWhiteSpace(logDiagnosticsState))
             builder.Append(" / ").Append(logDiagnosticsState);
         if (!string.IsNullOrWhiteSpace(bundleState))
@@ -3222,6 +3405,376 @@ internal static class ToolProcess
         var errorTask = process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync().ConfigureAwait(false);
         return (process.ExitCode, await outputTask.ConfigureAwait(false), await errorTask.ConfigureAwait(false));
+    }
+}
+
+internal sealed class QuarantineManagerForm : Form
+{
+    private readonly Image? _panel;
+    private readonly Image? _button;
+    private readonly Image? _buttonHover;
+    private readonly Icon? _ownedIcon;
+    private readonly Func<string, Task<JsonObject?>> _restoreSelected;
+    private readonly FindingsListView _items = new();
+    private readonly RichTextBox _details = new();
+    private readonly Label _summary = new();
+    private readonly FantasyButton _restoreButton;
+    private JsonObject? _report;
+
+    public QuarantineManagerForm(
+        Image? panel,
+        Image? button,
+        Image? buttonHover,
+        Icon? icon,
+        JsonObject? report,
+        Func<string, Task<JsonObject?>> restoreSelected)
+    {
+        _panel = panel;
+        _button = button;
+        _buttonHover = buttonHover;
+        _restoreSelected = restoreSelected;
+        _report = report;
+        _ownedIcon = icon is null ? null : (Icon)icon.Clone();
+
+        if (_ownedIcon is not null)
+            Icon = _ownedIcon;
+
+        Text = "FoA Mono Loader Quarantine Manager";
+        StartPosition = FormStartPosition.CenterParent;
+        MinimumSize = new Size(980, 680);
+        Size = GetInitialSize();
+        BackColor = Theme.Window;
+        ForeColor = Theme.Text;
+        Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
+        DoubleBuffered = true;
+
+        _restoreButton = CreateButton("Restore Selected");
+        _restoreButton.Enabled = false;
+        _restoreButton.Click += async (_, _) => await RestoreSelectedAsync().ConfigureAwait(true);
+
+        BuildLayout();
+        PopulateFromReport();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            _ownedIcon?.Dispose();
+
+        base.Dispose(disposing);
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        if (ClientSize.Width <= 0 || ClientSize.Height <= 0)
+            return;
+
+        using var brush = new LinearGradientBrush(ClientRectangle, Theme.Window, Theme.WindowBottom, 90f);
+        e.Graphics.FillRectangle(brush, ClientRectangle);
+    }
+
+    private void BuildLayout()
+    {
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+            Padding = new Padding(16),
+            BackColor = Color.Transparent
+        };
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 92));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 82));
+        Controls.Add(root);
+
+        var header = new FantasyPanel(_panel)
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 0, 0, 12),
+            Padding = new Padding(18, 12, 18, 12)
+        };
+        root.Controls.Add(header, 0, 0);
+
+        var headerLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent
+        };
+        headerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 58));
+        headerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 42));
+        header.Controls.Add(headerLayout);
+
+        var title = new Label
+        {
+            Text = "Quarantine Manager",
+            Dock = DockStyle.Fill,
+            ForeColor = Theme.Gold,
+            Font = new Font("Segoe UI Semibold", 16f, FontStyle.Bold),
+            TextAlign = ContentAlignment.BottomLeft
+        };
+        headerLayout.Controls.Add(title, 0, 0);
+
+        _summary.Dock = DockStyle.Fill;
+        _summary.ForeColor = Theme.MutedText;
+        _summary.Font = new Font("Segoe UI", 9.2f, FontStyle.Regular);
+        _summary.TextAlign = ContentAlignment.TopLeft;
+        _summary.AutoEllipsis = true;
+        headerLayout.Controls.Add(_summary, 0, 1);
+
+        var body = new FantasyPanel(_panel)
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(12),
+            Margin = Padding.Empty
+        };
+        root.Controls.Add(body, 0, 1);
+
+        var split = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent
+        };
+        split.RowStyles.Add(new RowStyle(SizeType.Percent, 58));
+        split.RowStyles.Add(new RowStyle(SizeType.Percent, 42));
+        body.Controls.Add(split);
+
+        _items.Dock = DockStyle.Fill;
+        _items.Font = new Font("Segoe UI", 9.0f, FontStyle.Regular);
+        _items.Columns.Add("Quarantined DLL", 420);
+        _items.Columns.Add("Restore Target", 340);
+        _items.Columns.Add("Status", 180);
+        _items.Columns.Add("SHA256", 360);
+        _items.SelectedIndexChanged += (_, _) => UpdateSelectionDetails();
+        _items.Resize += (_, _) => ResizeColumns();
+        split.Controls.Add(_items, 0, 0);
+
+        _details.Dock = DockStyle.Fill;
+        _details.Multiline = true;
+        _details.ReadOnly = true;
+        _details.WordWrap = false;
+        _details.DetectUrls = false;
+        _details.ScrollBars = RichTextBoxScrollBars.Both;
+        _details.BorderStyle = BorderStyle.None;
+        _details.BackColor = Theme.PanelInner;
+        _details.ForeColor = Theme.Text;
+        _details.Font = new Font("Consolas", 9.5f, FontStyle.Regular);
+        _details.Margin = new Padding(0, 12, 0, 0);
+        split.Controls.Add(_details, 0, 1);
+
+        var footer = new FantasyPanel(_panel)
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 12, 0, 0),
+            Padding = new Padding(18, 14, 18, 14)
+        };
+        root.Controls.Add(footer, 0, 2);
+
+        var footerLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 1,
+            BackColor = Color.Transparent
+        };
+        footerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 230));
+        footerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 180));
+        footer.Controls.Add(footerLayout);
+
+        var hint = new Label
+        {
+            Text = "Restore only moves a selected quarantined DLL back to its original BepInEx\\plugins path and refuses overwrites.",
+            Dock = DockStyle.Fill,
+            ForeColor = Theme.MutedText,
+            Font = new Font("Segoe UI", 9.0f, FontStyle.Regular),
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = true
+        };
+        footerLayout.Controls.Add(hint, 0, 0);
+
+        _restoreButton.Margin = new Padding(0, 4, 12, 4);
+        footerLayout.Controls.Add(_restoreButton, 1, 0);
+
+        var closeButton = CreateButton("Close");
+        closeButton.Margin = new Padding(0, 4, 0, 4);
+        closeButton.Click += (_, _) => Close();
+        footerLayout.Controls.Add(closeButton, 2, 0);
+    }
+
+    private void PopulateFromReport()
+    {
+        _items.Items.Clear();
+        var status = ReadString(_report, "status");
+        var state = ReadString(_report, "quarantineManagerState");
+        var count = ReadString(_report, "quarantineCount");
+        _summary.Text = string.IsNullOrWhiteSpace(status)
+            ? "No quarantine manager report is loaded."
+            : $"{status} / {state}; {count} quarantined DLL(s).";
+
+        if (_report?["quarantinedPlugins"] is JsonArray plugins)
+        {
+            foreach (var plugin in plugins.OfType<JsonObject>())
+            {
+                var path = ReadString(plugin, "relativeQuarantinePath");
+                var target = ReadString(plugin, "restoreRelativePath");
+                var canRestore = ReadBool(plugin, "canRestore");
+                var blocked = ReadString(plugin, "restoreBlockedReason");
+                var statusText = canRestore ? "Ready" : $"Blocked: {blocked}";
+                var item = new ListViewItem(path);
+                item.SubItems.Add(target);
+                item.SubItems.Add(statusText);
+                item.SubItems.Add(ReadString(plugin, "sha256"));
+                item.Tag = path;
+                item.ForeColor = canRestore ? Theme.Text : Theme.Warn;
+                _items.Items.Add(item);
+            }
+        }
+
+        ResizeColumns();
+        UpdateSelectionDetails();
+        if (_items.Items.Count > 0)
+            _items.Items[0].Selected = true;
+    }
+
+    private void UpdateSelectionDetails()
+    {
+        if (_items.SelectedItems.Count == 0)
+        {
+            _restoreButton.Enabled = false;
+            _details.Text = "Select a quarantined DLL to inspect restore safety evidence.";
+            return;
+        }
+
+        var selectedPath = _items.SelectedItems[0].Tag as string ?? string.Empty;
+        var plugin = FindPlugin(selectedPath);
+        var canRestore = plugin is not null && ReadBool(plugin, "canRestore");
+        _restoreButton.Enabled = canRestore;
+        _details.Text = BuildPluginDetails(plugin);
+    }
+
+    private async Task RestoreSelectedAsync()
+    {
+        if (_items.SelectedItems.Count == 0)
+            return;
+
+        var selectedPath = _items.SelectedItems[0].Tag as string;
+        if (string.IsNullOrWhiteSpace(selectedPath))
+            return;
+
+        var confirmation = MessageBox.Show(
+            this,
+            $"Restore this quarantined DLL back under BepInEx\\plugins?{Environment.NewLine}{Environment.NewLine}{selectedPath}",
+            "Restore Quarantined Plugin",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2);
+
+        if (confirmation != DialogResult.Yes)
+            return;
+
+        _restoreButton.Enabled = false;
+        _summary.Text = "Restoring selected quarantined DLL...";
+        try
+        {
+            var updatedReport = await _restoreSelected(selectedPath).ConfigureAwait(true);
+            if (updatedReport is not null)
+                _report = updatedReport;
+
+            PopulateFromReport();
+            MessageBox.Show(
+                this,
+                $"Restore finished: {ReadString(_report, "status")} / {ReadString(_report, "quarantineManagerState")}",
+                "Restore Quarantined Plugin",
+                MessageBoxButtons.OK,
+                string.Equals(ReadString(_report, "status"), "FAIL", StringComparison.OrdinalIgnoreCase) ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            _summary.Text = "Restore failed.";
+            _details.Text = ex.ToString();
+            MessageBox.Show(this, ex.Message, "Restore Quarantined Plugin", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private JsonObject? FindPlugin(string selectedPath)
+    {
+        if (_report?["quarantinedPlugins"] is not JsonArray plugins)
+            return null;
+
+        return plugins.OfType<JsonObject>().FirstOrDefault(plugin =>
+            string.Equals(ReadString(plugin, "relativeQuarantinePath"), selectedPath, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string BuildPluginDetails(JsonObject? plugin)
+    {
+        if (plugin is null)
+            return "No selected quarantine entry was found in the current report.";
+
+        var builder = new StringBuilder();
+        builder.AppendLine("Quarantined plugin restore evidence");
+        builder.AppendLine();
+        builder.AppendLine($"Quarantine path: {ReadString(plugin, "relativeQuarantinePath")}");
+        builder.AppendLine($"Restore target: {ReadString(plugin, "restoreRelativePath")}");
+        builder.AppendLine($"Can restore: {ReadString(plugin, "canRestore")}");
+        builder.AppendLine($"Blocked reason: {ReadString(plugin, "restoreBlockedReason")}");
+        builder.AppendLine($"Size bytes: {ReadString(plugin, "sizeBytes")}");
+        builder.AppendLine($"SHA256: {ReadString(plugin, "sha256")}");
+        builder.AppendLine($"Last write UTC: {ReadString(plugin, "quarantinedLastWriteUtc")}");
+        return builder.ToString();
+    }
+
+    private void ResizeColumns()
+    {
+        if (_items.Columns.Count != 4)
+            return;
+
+        var width = Math.Max(860, _items.ClientSize.Width - 12);
+        _items.Columns[0].Width = Math.Max(320, width / 3);
+        _items.Columns[1].Width = Math.Max(260, width / 4);
+        _items.Columns[2].Width = Math.Max(180, width / 6);
+        _items.Columns[3].Width = Math.Max(260, width - _items.Columns[0].Width - _items.Columns[1].Width - _items.Columns[2].Width);
+    }
+
+    private FantasyButton CreateButton(string text)
+    {
+        return new FantasyButton(_button, _buttonHover)
+        {
+            Text = text,
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold),
+            MinimumSize = new Size(150, 40)
+        };
+    }
+
+    private static string ReadString(JsonObject? obj, string name)
+    {
+        return obj is null ? string.Empty : JsonReportValue.ReadNullableString(obj, name) ?? string.Empty;
+    }
+
+    private static bool ReadBool(JsonObject obj, string name)
+    {
+        if (obj[name] is JsonValue value)
+        {
+            if (value.TryGetValue<bool>(out var boolValue))
+                return boolValue;
+            if (value.TryGetValue<string>(out var stringValue) && bool.TryParse(stringValue, out var parsed))
+                return parsed;
+        }
+
+        return false;
+    }
+
+    private static Size GetInitialSize()
+    {
+        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 840);
+        var width = Math.Min(area.Width - 96, Math.Max(1160, (int)Math.Round(area.Width * 0.72)));
+        var height = Math.Min(area.Height - 96, Math.Max(760, (int)Math.Round(area.Height * 0.76)));
+        return new Size(Math.Max(980, width), Math.Max(680, height));
     }
 }
 

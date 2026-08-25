@@ -13,6 +13,8 @@ param(
 
     [string] $ValidatorPath,
 
+    [string] $QuarantineManagerScriptPath,
+
     [int] $MaxTextFileBytes = 2097152,
 
     [switch] $AsJson,
@@ -331,6 +333,25 @@ It does not intentionally include raw plugin DLLs, saves, screenshots, or AppDat
         }
     } else {
         $findings.Add((New-Finding 'SUP-001' 'support-bundle' 'Warning' 'Package validator script was not found.' 'Verify-FoAMonoLoaderPackage.ps1'))
+    }
+
+    $quarantineManagerScript = Resolve-ToolScript $QuarantineManagerScriptPath 'Manage-FoAMonoLoaderPluginQuarantine.ps1'
+    if ($null -ne $quarantineManagerScript) {
+        try {
+            $quarantineJson = & $quarantineManagerScript -DeploymentRoot $deployment -Mode List -WriteReport -AsJson -NoThrow
+            Write-RedactedText 'reports/quarantine-manager.json' (($quarantineJson | Out-String).Trim())
+            $quarantineResult = $quarantineJson | ConvertFrom-Json
+            if ($null -ne $quarantineResult.duplicateResolutionEvidence) {
+                Write-RedactedText 'reports/duplicate-resolution-evidence.json' ($quarantineResult.duplicateResolutionEvidence | ConvertTo-Json -Depth 14)
+            }
+            foreach ($finding in @($quarantineResult.findings)) {
+                $findings.Add($finding)
+            }
+        } catch {
+            $findings.Add((New-Finding 'SUP-001' 'support-bundle' 'Warning' "Quarantine manager report failed: $($_.Exception.Message)" $quarantineManagerScript))
+        }
+    } else {
+        $findings.Add((New-Finding 'SUP-001' 'support-bundle' 'Warning' 'Quarantine manager script was not found.' 'Manage-FoAMonoLoaderPluginQuarantine.ps1'))
     }
 
     Write-RedactedText 'reports/file-hashes.json' (Get-FileHashRows | ConvertTo-Json -Depth 8)
