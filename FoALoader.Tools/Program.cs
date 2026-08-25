@@ -420,7 +420,12 @@ internal static class CrashLogger
 
 internal sealed class MainForm : Form
 {
-    private const int ActionButtonCount = 18;
+    private const int ActionButtonCount = 19;
+    private const int SkipIntroExpectedLength = 4_826_404;
+    private const int SkipIntroSplashFlagOffset = 0x53C;
+    private const string SkipIntroExpectedOriginalSha256 = "4AEA695BD0E4E9950EE7EC2A389D62338D5747399B7E526883281E1A1C868836";
+    private const string SkipIntroExpectedPatchedSha256 = "613F3141D33C41FBC19807FBA750641CC6EE10C6A5383B7E2C6AE3055E832621";
+    private const string SkipIntroBackupName = "globalgamemanagers.skip-intro-original";
     private static readonly string ToolScriptRootRelativePath = Path.Combine("FoALoader", "scripts");
     internal static readonly string[] ReportPageTitles =
     {
@@ -791,10 +796,11 @@ internal sealed class MainForm : Form
         actionGrid.Controls.Add(ActionButton("Support Bundle", RunSupportBundleAsync), 0, 11);
         actionGrid.Controls.Add(ActionButton("Clean Diagnostics", () => RunInstallerModeAsync("CleanDiagnostics")), 0, 12);
         actionGrid.Controls.Add(ActionButton("Organize Logs", () => RunInstallerModeAsync("OrganizeLogs")), 0, 13);
-        actionGrid.Controls.Add(ActionButton("Signing Status", RunSigningReadinessAsync), 0, 14);
-        actionGrid.Controls.Add(ActionButton("Open Reports", OpenReportFolder), 0, 15);
-        actionGrid.Controls.Add(ActionButton("Open Bundles", OpenSupportBundleFolder), 0, 16);
-        actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 17);
+        actionGrid.Controls.Add(ActionButton("Skip Intro Patch", RunSkipIntroPatchAsync), 0, 14);
+        actionGrid.Controls.Add(ActionButton("Signing Status", RunSigningReadinessAsync), 0, 15);
+        actionGrid.Controls.Add(ActionButton("Open Reports", OpenReportFolder), 0, 16);
+        actionGrid.Controls.Add(ActionButton("Open Bundles", OpenSupportBundleFolder), 0, 17);
+        actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 18);
 
         var status = new FantasyPanel(_assets.Panel)
         {
@@ -942,6 +948,9 @@ internal sealed class MainForm : Form
 
         var openPageButton = ActionButton("Open Report Page", OpenReportPageAsync, compact: true);
         AddReportLauncherButton(actions, openPageButton);
+
+        var gateEvidenceButton = ActionButton("View Gate Evidence", ViewLatestGateEvidenceAsync, compact: true);
+        AddReportLauncherButton(actions, gateEvidenceButton);
 
         foreach (var titleText in ReportPageTitles)
         {
@@ -1441,6 +1450,33 @@ internal sealed class MainForm : Form
         });
     }
 
+    private async Task RunSkipIntroPatchAsync()
+    {
+        SetBusy(true);
+        _state.Text = "Skip Intro Patch running";
+        _state.ForeColor = Theme.Gold;
+        _summary.Text = "Installing Skip Intro and patching the supported Unity splash flag...";
+        _findings.Items.Clear();
+        _output.Clear();
+
+        try
+        {
+            var result = await Task.Run(() => ApplySkipIntroPatch(_deploymentRoot.Text.Trim(), _packageRoot.Text.Trim())).ConfigureAwait(true);
+            SetResult(result.Status, result.HealthState, result.Summary, result.Findings, result.Output);
+            RefreshReportViewer();
+            SelectReportPage("Command Output");
+        }
+        catch (Exception ex)
+        {
+            SetResult("FAIL", "SKIP_INTRO_PATCH_ERROR", ex.Message, Array.Empty<Finding>(), ex.ToString());
+            SelectReportPage("Command Output");
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
     private async Task RunGameWithLoaderCheckAsync()
     {
         SetBusy(true);
@@ -1468,6 +1504,178 @@ internal sealed class MainForm : Form
         {
             SetBusy(false);
         }
+    }
+
+    private static SkipIntroPatchResult ApplySkipIntroPatch(string root, string packageRoot)
+    {
+        var findings = new List<Finding>();
+        var actions = new List<string>();
+        var fullRoot = Path.GetFullPath(string.IsNullOrWhiteSpace(root) ? Environment.CurrentDirectory : root);
+        var fullPackageRoot = Path.GetFullPath(string.IsNullOrWhiteSpace(packageRoot) ? fullRoot : packageRoot);
+        var exePath = Path.Combine(fullRoot, "Fall of Avalon.exe");
+        var managersPath = Path.Combine(fullRoot, "Fall of Avalon_Data", "globalgamemanagers");
+        var backupPath = Path.Combine(Path.GetDirectoryName(managersPath) ?? fullRoot, SkipIntroBackupName);
+        var pluginSource = Path.Combine(fullPackageRoot, "BepInEx", "plugins", "SkipIntro", "SkipIntro.dll");
+        var pluginDestination = Path.Combine(fullRoot, "BepInEx", "plugins", "SkipIntro", "SkipIntro.dll");
+        string? currentSha = null;
+        int? currentByte = null;
+
+        if (!Directory.Exists(fullRoot))
+        {
+            findings.Add(new Finding("Error", "SKIP-001", "skip-intro-patch", fullRoot, "Game root does not exist."));
+            return BuildSkipIntroPatchResult("FAIL", "DEPLOYMENT_INVALID", "Skip Intro patch not applied.", fullRoot, fullPackageRoot, managersPath, backupPath, pluginSource, pluginDestination, currentSha, currentByte, actions, findings);
+        }
+
+        if (!File.Exists(exePath))
+        {
+            findings.Add(new Finding("Error", "SKIP-002", "skip-intro-patch", fullRoot, "Fall of Avalon.exe was not found in the game root."));
+            return BuildSkipIntroPatchResult("FAIL", "DEPLOYMENT_INVALID", "Skip Intro patch not applied.", fullRoot, fullPackageRoot, managersPath, backupPath, pluginSource, pluginDestination, currentSha, currentByte, actions, findings);
+        }
+
+        if (!File.Exists(managersPath))
+        {
+            findings.Add(new Finding("Error", "SKIP-003", "skip-intro-patch", GetRelativeDisplayPath(fullRoot, managersPath), "globalgamemanagers was not found."));
+            return BuildSkipIntroPatchResult("FAIL", "GLOBALGAMEMANAGERS_MISSING", "Skip Intro patch not applied.", fullRoot, fullPackageRoot, managersPath, backupPath, pluginSource, pluginDestination, currentSha, currentByte, actions, findings);
+        }
+
+        if (FindRunningGameProcess(exePath) is not null || Process.GetProcessesByName("Fall of Avalon").Length > 0)
+        {
+            findings.Add(new Finding("Error", "SKIP-004", "skip-intro-patch", Path.GetFileName(exePath), "Fall of Avalon is running. Close the game before applying or restoring the splash patch."));
+            return BuildSkipIntroPatchResult("FAIL", "GAME_RUNNING", "Skip Intro patch not applied.", fullRoot, fullPackageRoot, managersPath, backupPath, pluginSource, pluginDestination, currentSha, currentByte, actions, findings);
+        }
+
+        if (File.Exists(pluginSource))
+        {
+            if (PathsEqual(pluginSource, pluginDestination))
+            {
+                actions.Add("SkipIntro.dll is already in the game plugin folder.");
+            }
+            else
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(pluginDestination) ?? fullRoot);
+                File.Copy(pluginSource, pluginDestination, overwrite: true);
+                actions.Add($"Installed SkipIntro.dll to {GetRelativeDisplayPath(fullRoot, pluginDestination)}.");
+            }
+        }
+        else if (File.Exists(pluginDestination))
+        {
+            actions.Add("SkipIntro.dll is already present in the game plugin folder.");
+        }
+        else
+        {
+            findings.Add(new Finding("Error", "SKIP-005", "skip-intro-plugin", GetRelativeDisplayPath(fullRoot, pluginDestination), "SkipIntro.dll was not found in the package root or game plugin folder."));
+            return BuildSkipIntroPatchResult("FAIL", "SKIPINTRO_PLUGIN_MISSING", "Skip Intro patch not applied.", fullRoot, fullPackageRoot, managersPath, backupPath, pluginSource, pluginDestination, currentSha, currentByte, actions, findings);
+        }
+
+        var managersInfo = new FileInfo(managersPath);
+        if (managersInfo.Length != SkipIntroExpectedLength)
+        {
+            findings.Add(new Finding("Error", "SKIP-006", "globalgamemanagers-shape", GetRelativeDisplayPath(fullRoot, managersPath), $"Unsupported globalgamemanagers length {managersInfo.Length}. Expected {SkipIntroExpectedLength}."));
+            return BuildSkipIntroPatchResult("FAIL", "GLOBALGAMEMANAGERS_UNSUPPORTED", "Skip Intro patch not applied.", fullRoot, fullPackageRoot, managersPath, backupPath, pluginSource, pluginDestination, currentSha, currentByte, actions, findings);
+        }
+
+        if (managersInfo.Length <= SkipIntroSplashFlagOffset)
+        {
+            findings.Add(new Finding("Error", "SKIP-007", "globalgamemanagers-shape", GetRelativeDisplayPath(fullRoot, managersPath), "globalgamemanagers is shorter than the splash flag offset."));
+            return BuildSkipIntroPatchResult("FAIL", "GLOBALGAMEMANAGERS_UNSUPPORTED", "Skip Intro patch not applied.", fullRoot, fullPackageRoot, managersPath, backupPath, pluginSource, pluginDestination, currentSha, currentByte, actions, findings);
+        }
+
+        currentSha = GetSha256Hex(managersPath);
+        currentByte = ReadByteAtOffset(managersPath, SkipIntroSplashFlagOffset);
+        if (string.Equals(currentSha, SkipIntroExpectedPatchedSha256, StringComparison.OrdinalIgnoreCase) && currentByte == 0)
+        {
+            actions.Add("Unity splash flag is already patched.");
+            return BuildSkipIntroPatchResult("PASS", "SKIP_INTRO_ALREADY_PATCHED", "Skip Intro is already installed and patched.", fullRoot, fullPackageRoot, managersPath, backupPath, pluginSource, pluginDestination, currentSha, currentByte, actions, findings);
+        }
+
+        if (!string.Equals(currentSha, SkipIntroExpectedOriginalSha256, StringComparison.OrdinalIgnoreCase) || currentByte != 1)
+        {
+            findings.Add(new Finding("Error", "SKIP-008", "globalgamemanagers-state", GetRelativeDisplayPath(fullRoot, managersPath), $"Unsupported globalgamemanagers state. SHA-256={currentSha} byte[0x{SkipIntroSplashFlagOffset:X}]=0x{currentByte.Value:X2}."));
+            return BuildSkipIntroPatchResult("FAIL", "GLOBALGAMEMANAGERS_UNSUPPORTED", "Skip Intro patch not applied.", fullRoot, fullPackageRoot, managersPath, backupPath, pluginSource, pluginDestination, currentSha, currentByte, actions, findings);
+        }
+
+        if (File.Exists(backupPath))
+        {
+            var backupSha = GetSha256Hex(backupPath);
+            if (!string.Equals(backupSha, SkipIntroExpectedOriginalSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                findings.Add(new Finding("Error", "SKIP-009", "globalgamemanagers-backup", GetRelativeDisplayPath(fullRoot, backupPath), $"Existing backup has unexpected SHA-256: {backupSha}."));
+                return BuildSkipIntroPatchResult("FAIL", "SKIPINTRO_BACKUP_UNSUPPORTED", "Skip Intro patch not applied.", fullRoot, fullPackageRoot, managersPath, backupPath, pluginSource, pluginDestination, currentSha, currentByte, actions, findings);
+            }
+
+            actions.Add("Verified existing original globalgamemanagers backup.");
+        }
+        else
+        {
+            File.Copy(managersPath, backupPath);
+            actions.Add($"Created original backup at {GetRelativeDisplayPath(fullRoot, backupPath)}.");
+        }
+
+        WriteByteAtOffset(managersPath, SkipIntroSplashFlagOffset, 0);
+        actions.Add($"Patched globalgamemanagers byte 0x{SkipIntroSplashFlagOffset:X} from 01 to 00.");
+
+        currentSha = GetSha256Hex(managersPath);
+        currentByte = ReadByteAtOffset(managersPath, SkipIntroSplashFlagOffset);
+        if (!string.Equals(currentSha, SkipIntroExpectedPatchedSha256, StringComparison.OrdinalIgnoreCase) || currentByte != 0)
+        {
+            findings.Add(new Finding("Error", "SKIP-010", "globalgamemanagers-verify", GetRelativeDisplayPath(fullRoot, managersPath), $"Patch verification failed. SHA-256={currentSha} byte[0x{SkipIntroSplashFlagOffset:X}]=0x{currentByte.Value:X2}."));
+            return BuildSkipIntroPatchResult("FAIL", "SKIPINTRO_VERIFY_FAILED", "Skip Intro patch verification failed.", fullRoot, fullPackageRoot, managersPath, backupPath, pluginSource, pluginDestination, currentSha, currentByte, actions, findings);
+        }
+
+        return BuildSkipIntroPatchResult("PASS", "SKIP_INTRO_PATCHED", "Skip Intro installed and Unity splash flag patched.", fullRoot, fullPackageRoot, managersPath, backupPath, pluginSource, pluginDestination, currentSha, currentByte, actions, findings);
+    }
+
+    private static SkipIntroPatchResult BuildSkipIntroPatchResult(
+        string status,
+        string healthState,
+        string summary,
+        string root,
+        string packageRoot,
+        string managersPath,
+        string backupPath,
+        string pluginSource,
+        string pluginDestination,
+        string? currentSha,
+        int? currentByte,
+        IReadOnlyList<string> actions,
+        IReadOnlyList<Finding> findings)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine("Skip Intro Patch");
+        builder.AppendLine();
+        builder.AppendLine($"Status: {status}");
+        builder.AppendLine(summary);
+        builder.AppendLine($"Checked UTC: {DateTime.UtcNow:o}");
+        builder.AppendLine($"Game root: {root}");
+        builder.AppendLine($"Package root: {packageRoot}");
+        builder.AppendLine($"globalgamemanagers: {managersPath}");
+        builder.AppendLine($"Backup: {backupPath}");
+        builder.AppendLine($"Plugin source: {pluginSource}");
+        builder.AppendLine($"Plugin destination: {pluginDestination}");
+        builder.AppendLine($"Expected length: {SkipIntroExpectedLength}");
+        builder.AppendLine($"Splash flag offset: 0x{SkipIntroSplashFlagOffset:X}");
+        builder.AppendLine($"Expected original SHA-256: {SkipIntroExpectedOriginalSha256}");
+        builder.AppendLine($"Expected patched SHA-256: {SkipIntroExpectedPatchedSha256}");
+        builder.AppendLine($"Current SHA-256: {FormatReportValue(currentSha)}");
+        builder.AppendLine($"Current byte[0x{SkipIntroSplashFlagOffset:X}]: {FormatByte(currentByte)}");
+
+        if (actions.Count > 0)
+        {
+            builder.AppendLine();
+            builder.AppendLine("Actions:");
+            foreach (var action in actions)
+                builder.AppendLine($"- {action}");
+        }
+
+        if (findings.Count > 0)
+        {
+            builder.AppendLine();
+            builder.AppendLine("Findings:");
+            foreach (var finding in findings)
+                builder.AppendLine($"- [{finding.Severity}] {finding.Code} {finding.Stage} {finding.Path} - {finding.Message}");
+        }
+
+        return new SkipIntroPatchResult(status, healthState, summary, findings, builder.ToString());
     }
 
     private static LoaderCheckResult RunLoaderCheck(string root)
@@ -1862,6 +2070,51 @@ internal sealed class MainForm : Form
         return OpenDeploymentFolder("Open Bundles", "FoALoader", "support-bundles");
     }
 
+    private Task ViewLatestGateEvidenceAsync()
+    {
+        var searchedRoots = EnumerateGateEvidenceRoots()
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        try
+        {
+            var evidence = FindLatestGateEvidence(searchedRoots);
+            if (evidence is null)
+            {
+                var finding = new Finding(
+                    "Warning",
+                    "GATE-001",
+                    "release-gate",
+                    "bin/foa-loader-release-gate/evidence",
+                    "No report-page navigation gate evidence was found. Run the release gate first, then try again.");
+                SetResult(
+                    "WARN",
+                    "GATE_EVIDENCE_NOT_FOUND",
+                    "No latest release-gate report-page evidence found.",
+                    new[] { finding },
+                    BuildGateEvidenceSearchReport(searchedRoots, null));
+                RefreshReportViewer();
+                return Task.CompletedTask;
+            }
+
+            OpenShellPath(evidence.ScreenshotRoot);
+            OpenShellPath(evidence.JsonSummary);
+            SetResult(
+                "PASS",
+                "GATE_EVIDENCE_OPENED",
+                $"Opened latest release-gate report-page evidence from {evidence.EvidenceRoot}.",
+                Array.Empty<Finding>(),
+                BuildGateEvidenceSearchReport(searchedRoots, evidence));
+            RefreshReportViewer();
+        }
+        catch (Exception ex)
+        {
+            SetResult("FAIL", "GATE_EVIDENCE_OPEN_FAILED", ex.Message, Array.Empty<Finding>(), ex.ToString());
+        }
+
+        return Task.CompletedTask;
+    }
+
     private Task OpenDeploymentFolder(string action, params string[] relativeParts)
     {
         var root = _deploymentRoot.Text.Trim();
@@ -1890,6 +2143,153 @@ internal sealed class MainForm : Form
         }
 
         return Task.CompletedTask;
+    }
+
+    private GateEvidence? FindLatestGateEvidence(IEnumerable<string> evidenceRoots)
+    {
+        return evidenceRoots
+            .Select(TryReadGateEvidence)
+            .Where(evidence => evidence is not null)
+            .OrderByDescending(evidence => evidence!.LastWriteUtc)
+            .FirstOrDefault();
+    }
+
+    private static GateEvidence? TryReadGateEvidence(string evidenceRoot)
+    {
+        if (!Directory.Exists(evidenceRoot))
+            return null;
+
+        var screenshotRoot = FindNewestDirectory(evidenceRoot, "desktop-tool-report-page-navigation-regression*.pages");
+        var jsonSummary = FindGateEvidenceJson(evidenceRoot);
+        if (screenshotRoot is null || jsonSummary is null)
+            return null;
+
+        var lastWriteUtc = screenshotRoot.LastWriteTimeUtc > jsonSummary.LastWriteTimeUtc
+            ? screenshotRoot.LastWriteTimeUtc
+            : jsonSummary.LastWriteTimeUtc;
+
+        return new GateEvidence(
+            evidenceRoot,
+            screenshotRoot.FullName,
+            jsonSummary.FullName,
+            lastWriteUtc);
+    }
+
+    private IEnumerable<string> EnumerateGateEvidenceRoots()
+    {
+        foreach (var seed in new[] { _appRoot, _packageRoot.Text.Trim(), _deploymentRoot.Text.Trim(), Environment.CurrentDirectory })
+        {
+            if (string.IsNullOrWhiteSpace(seed))
+                continue;
+
+            string fullSeed;
+            try
+            {
+                fullSeed = Path.GetFullPath(seed);
+            }
+            catch
+            {
+                continue;
+            }
+
+            foreach (var root in EnumerateGateEvidenceRootsFromSeed(fullSeed))
+                yield return root;
+        }
+    }
+
+    private static IEnumerable<string> EnumerateGateEvidenceRootsFromSeed(string seed)
+    {
+        yield return Path.Combine(seed, "bin", "foa-loader-release-gate", "evidence");
+        yield return Path.Combine(seed, "foa-loader-release-gate", "evidence");
+        yield return Path.Combine(seed, "FoALoader", "release-gate", "evidence");
+
+        var current = Directory.Exists(seed)
+            ? new DirectoryInfo(seed)
+            : Directory.GetParent(seed);
+        while (current is not null)
+        {
+            yield return Path.Combine(current.FullName, "bin", "foa-loader-release-gate", "evidence");
+            yield return Path.Combine(current.FullName, "foa-loader-release-gate", "evidence");
+            current = current.Parent;
+        }
+    }
+
+    private static DirectoryInfo? FindNewestDirectory(string root, string pattern)
+    {
+        try
+        {
+            return new DirectoryInfo(root)
+                .EnumerateDirectories(pattern, SearchOption.TopDirectoryOnly)
+                .OrderByDescending(directory => directory.LastWriteTimeUtc)
+                .FirstOrDefault();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static FileInfo? FindGateEvidenceJson(string evidenceRoot)
+    {
+        var exact = Path.Combine(evidenceRoot, "desktop-tool-report-page-navigation-regression.json");
+        if (File.Exists(exact))
+            return new FileInfo(exact);
+
+        try
+        {
+            var pageJson = new DirectoryInfo(evidenceRoot)
+                .EnumerateFiles("desktop-tool-report-page-navigation-regression*.json", SearchOption.TopDirectoryOnly)
+                .Where(file => !file.Name.Contains(".report-page-navigation-regression.", StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(file => file.LastWriteTimeUtc)
+                .FirstOrDefault();
+            if (pageJson is not null)
+                return pageJson;
+        }
+        catch
+        {
+            return null;
+        }
+
+        var summary = Path.Combine(evidenceRoot, "FoALoader.release-gate.summary.json");
+        return File.Exists(summary) ? new FileInfo(summary) : null;
+    }
+
+    private static void OpenShellPath(string path)
+    {
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = path,
+            UseShellExecute = true
+        });
+    }
+
+    private static string BuildGateEvidenceSearchReport(IEnumerable<string> searchedRoots, GateEvidence? evidence)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine("FoA Mono Loader Latest Gate Evidence");
+        builder.AppendLine();
+        if (evidence is not null)
+        {
+            builder.AppendLine("Opened:");
+            builder.AppendLine($"- PNG folder: {evidence.ScreenshotRoot}");
+            builder.AppendLine($"- JSON summary: {evidence.JsonSummary}");
+            builder.AppendLine($"- Evidence root: {evidence.EvidenceRoot}");
+            builder.AppendLine($"- Last write UTC: {evidence.LastWriteUtc:o}");
+            builder.AppendLine();
+        }
+        else
+        {
+            builder.AppendLine("No complete report-page navigation gate evidence was found.");
+            builder.AppendLine("Expected files:");
+            builder.AppendLine("- desktop-tool-report-page-navigation-regression.pages");
+            builder.AppendLine("- desktop-tool-report-page-navigation-regression.json");
+            builder.AppendLine();
+        }
+
+        builder.AppendLine("Searched roots:");
+        foreach (var root in searchedRoots)
+            builder.AppendLine($"- {root}");
+        return builder.ToString();
     }
 
     private async Task RunToolAsync(string action, string fileName, IEnumerable<string> arguments)
@@ -2953,6 +3353,32 @@ internal sealed class MainForm : Form
         }
     }
 
+    private static string GetSha256Hex(string path)
+    {
+        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
+
+    private static int ReadByteAtOffset(string path, int offset)
+    {
+        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        stream.Seek(offset, SeekOrigin.Begin);
+        return stream.ReadByte();
+    }
+
+    private static void WriteByteAtOffset(string path, int offset, byte value)
+    {
+        using var stream = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        stream.Seek(offset, SeekOrigin.Begin);
+        stream.WriteByte(value);
+        stream.Flush(flushToDisk: true);
+    }
+
+    private static string FormatByte(int? value)
+    {
+        return value.HasValue ? $"0x{value.Value:X2}" : "not read";
+    }
+
     private void ResizeFindingsColumns()
     {
         if (_findings.Columns.Count != 5)
@@ -3336,9 +3762,13 @@ internal sealed record Finding(string Severity, string Code, string Stage, strin
 
 internal sealed record PluginRisk(string Path, int Score, IReadOnlyList<string> Reasons);
 
+internal sealed record SkipIntroPatchResult(string Status, string HealthState, string Summary, IReadOnlyList<Finding> Findings, string Output);
+
 internal sealed record LoaderCheckResult(string Status, string HealthState, string Summary, IReadOnlyList<Finding> Findings, string Output);
 
 internal sealed record ToolRunView(int ExitCode, string Output, ToolJson? Parsed, JsonObject? Json);
+
+internal sealed record GateEvidence(string EvidenceRoot, string ScreenshotRoot, string JsonSummary, DateTime LastWriteUtc);
 
 internal sealed record ModuleEvidence(string? ModulePath, bool LocalProxyLoaded, bool AccessFailed);
 

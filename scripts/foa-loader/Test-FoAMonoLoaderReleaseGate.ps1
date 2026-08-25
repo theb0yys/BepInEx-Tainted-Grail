@@ -1017,6 +1017,7 @@ Assert-Gate (@($manifest.directories).Count -gt 0) 'Manifest does not attest req
 Assert-Gate ($manifest.components.desktopEmbeddedReportStrip -eq $false) 'Packaged manifest must disable the embedded report strip.' 'FoALoader.manifest.json'
 Assert-Gate ($manifest.components.desktopReportPageLauncher -eq $true) 'Packaged manifest must attest the report page launcher.' 'FoALoader.manifest.json'
 Assert-Gate ($manifest.components.desktopReportPageNavigationRegressionGate -eq $true) 'Packaged manifest must attest the report-page navigation screenshot regression gate.' 'FoALoader.manifest.json'
+Assert-Gate ($manifest.components.desktopLatestGateEvidenceShortcut -eq $true) 'Packaged manifest must attest the latest gate-evidence shortcut.' 'FoALoader.manifest.json'
 Assert-ArchiveContainsDeploymentDirectories $ArtifactPath
 $contractPath = Join-Path $PackageRoot 'FoALoader.vortex.contract.json'
 if (-not (Test-Path -LiteralPath $contractPath -PathType Leaf)) {
@@ -1039,6 +1040,7 @@ Assert-Gate (@($contract.requiredSignals) -contains 'in-app-report-viewer') 'Pac
 Assert-Gate (@($contract.requiredSignals) -contains 'top-level-health-dashboard') 'Packaged contract must require top-level health dashboard support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'ui-screenshot-regression') 'Packaged contract must require UI screenshot regression evidence.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'report-page-navigation-screenshot-regression') 'Packaged contract must require report-page navigation screenshot regression evidence.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.requiredSignals) -contains 'latest-gate-evidence-shortcut') 'Packaged contract must require latest gate-evidence shortcut support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'copy-support-bundle-path') 'Packaged contract must require copy support bundle path support.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'scanner-friendly-desktop-packaging') 'Packaged contract must require scanner-friendly desktop packaging.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.requiredSignals) -contains 'desktop-tiny-paint-regression') 'Packaged contract must require desktop tiny paint regression.' 'FoALoader.vortex.contract.json'
@@ -1124,6 +1126,7 @@ Assert-Gate (@($contract.desktopTool.modes) -contains 'OpenReports') 'Packaged d
 Assert-Gate (@($contract.desktopTool.modes) -contains 'OpenSupportBundles') 'Packaged desktop tool modes must include OpenSupportBundles.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'RefreshReports') 'Packaged desktop tool modes must include RefreshReports.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'ReportPageLauncher') 'Packaged desktop tool modes must include ReportPageLauncher.' 'FoALoader.vortex.contract.json'
+Assert-Gate (@($contract.desktopTool.modes) -contains 'ViewLatestGateEvidence') 'Packaged desktop tool modes must include ViewLatestGateEvidence.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'CopySupportBundlePath') 'Packaged desktop tool modes must include CopySupportBundlePath.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'HealthDashboard') 'Packaged desktop tool modes must include HealthDashboard.' 'FoALoader.vortex.contract.json'
 Assert-Gate (@($contract.desktopTool.modes) -contains 'RunGameLoaderCheck') 'Packaged desktop tool modes must include RunGameLoaderCheck.' 'FoALoader.vortex.contract.json'

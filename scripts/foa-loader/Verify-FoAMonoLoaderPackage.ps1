@@ -282,6 +282,9 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         if ($manifest.components.desktopReportPageNavigationRegressionGate -ne $true) {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest desktopReportPageNavigationRegressionGate=true.' 'FoALoader.manifest.json'))
         }
+        if ($manifest.components.desktopLatestGateEvidenceShortcut -ne $true) {
+            $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' 'Manifest does not attest desktopLatestGateEvidenceShortcut=true.' 'FoALoader.manifest.json'))
+        }
         if ($manifest.components.desktopHealthDashboard -ne 'loader, package, plugins, logs') {
             $findings.Add((New-Finding 'PKG-001' 'manifest' 'Error' "Manifest desktopHealthDashboard is '$($manifest.components.desktopHealthDashboard)', expected loader, package, plugins, logs." 'FoALoader.manifest.json'))
         }

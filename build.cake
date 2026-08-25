@@ -7,7 +7,7 @@
 const string DOORSTOP_VER = "4.5.0";
 const string DOORSTOP_WIN_FLAVOR = "verbose";
 const string FOA_LOADER_PACKAGE = "FoA Mono Loader";
-const string FOA_LOADER_VERSION = "1.12.0";
+const string FOA_LOADER_VERSION = "1.13.0";
 
 var target = Argument("target", "Build");
 var isBleedingEdge = Argument("bleeding_edge", false);
@@ -113,6 +113,7 @@ void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
                 ["desktopEmbeddedReportStrip"] = false,
                 ["desktopReportPageLauncher"] = true,
                 ["desktopReportPageNavigationRegressionGate"] = true,
+                ["desktopLatestGateEvidenceShortcut"] = true,
                 ["desktopHealthDashboard"] = "loader, package, plugins, logs",
                 ["desktopCopySupportBundlePath"] = true,
                 ["desktopScreenshotRegressionGate"] = true,
