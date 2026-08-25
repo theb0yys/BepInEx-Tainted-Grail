@@ -112,13 +112,10 @@ FoA Mono Loader `1.13.0` is the latest gate-evidence shortcut release for the Fo
 
 The v1.13.0 package still must ship the official Doorstop `winhttp.dll` proxy and repair scripts because they are required for BepInEx bootstrap and user repair. Upload reputation is handled by `docs/FOA_LOADER_SIGNING_AND_UPLOAD.md`, packaged `FoALoader.upload-checklist.txt`, `FoALoader.security-notes.txt`, `README_FIRST_EXTRACT_ALL.txt`, manifest hashes, the `.sha256` sidecar, attestation JSON, and the signing-readiness script.
 
-Nexus upload reputation is locked separately from ordinary local development. `scripts\foa-loader\FoALoader.nexus-reputation-lock.json` pins the latest accepted v1.13.0 upload hash plus the scanner-sensitive `FoALoader.Tools.exe`, `FoALoader.Tools.dll`, `winhttp.dll`, and manifest hashes. `Test-FoAMonoLoaderReleaseGate.ps1` enforces that lock by default through `Test-FoALoaderNexusReputationLock.ps1`; a rebuilt package that changes those hashes reports `REPUTATION_RESET_REQUIRED` and must not be uploaded unless `-AllowNexusReputationReset` is deliberately used for a new public scanner cycle. `-SkipNexusReputationLock` is only for non-upload local validation.
-
 Stable release criteria:
 
 - Product version is `1.13.0` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
 - Source commit in `FoALoader.manifest.json` and `.attestation.json` matches the committed source used for packaging.
-- Upload-facing release approval requires `NEXUS_ACCEPTED_HASH_MATCH` from `Test-FoALoaderNexusReputationLock.ps1`, unless a new scanner/reputation cycle is explicitly approved with `-AllowNexusReputationReset`.
 - Windows proxy is official UnityDoorstop `4.5.0` verbose build and emits `doorstop_*.log`.
 - Doorstop config has `redirect_output_log = true`, `ignore_disable_switch = true`, and `dll_search_path_override = BepInEx\core`.
 - `FoALoader.Tools.exe`, `FoALoader.Tools.dll`, `FoALoader.Tools.deps.json`, and `FoALoader.Tools.runtimeconfig.json` are present in the package, target the installed Microsoft Windows Desktop runtime through `net8.0-windows`, and keep all UI/logo images embedded in the desktop tool assembly.
