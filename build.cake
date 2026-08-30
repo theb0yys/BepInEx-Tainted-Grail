@@ -10,12 +10,12 @@ const string FOA_LOADER_PACKAGE = "FoA Mono Loader";
 const string FOA_UNIVERSAL_LOADER_PACKAGE = "FoA Universal Loader";
 const string FOA_LOADER_VERSION = "1.13.0";
 const string FOA_UNIVERSAL_LOADER_DISTRIBUTION = "win_x64_universal";
-const string BEPINEX6_IL2CPP_VERSION = "6.0.0-pre.2";
-const string BEPINEX6_IL2CPP_TAG = "v6.0.0-pre.2";
-const string BEPINEX6_IL2CPP_COMMIT = "5362580";
-const string BEPINEX6_IL2CPP_ASSET_NAME = "BepInEx-Unity.IL2CPP-win-x64-6.0.0-pre.2.zip";
-const string BEPINEX6_IL2CPP_SHA256 = "616ec7eb06cf11b2a0000e8fcef04d1b12bb58e84a2e0bdac9523234fc193ceb";
-const string BEPINEX6_IL2CPP_URL = "https://github.com/BepInEx/BepInEx/releases/download/v6.0.0-pre.2/BepInEx-Unity.IL2CPP-win-x64-6.0.0-pre.2.zip";
+const string BEPINEX6_IL2CPP_VERSION = "6.0.0-be.785+6abdba4";
+const string BEPINEX6_IL2CPP_TAG = "bepinex_be/785";
+const string BEPINEX6_IL2CPP_COMMIT = "6abdba4";
+const string BEPINEX6_IL2CPP_ASSET_NAME = "BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.785+6abdba4.zip";
+const string BEPINEX6_IL2CPP_SHA256 = "2a7cbf74d26abe4765c3e662db1721b923bac39849ebfef2ca5dc7de7e2d9b7f";
+const string BEPINEX6_IL2CPP_URL = "https://builds.bepinex.dev/projects/bepinex_be/785/BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.785%2B6abdba4.zip";
 
 var target = Argument("target", "Build");
 var isBleedingEdge = Argument("bleeding_edge", false);
@@ -231,7 +231,7 @@ void WriteFoaIl2CppBackendManifest(DirectoryPath backendDir)
                 ["BepInExAsset"] = BEPINEX6_IL2CPP_ASSET_NAME,
                 ["BepInExAssetSha256"] = "sha256:" + BEPINEX6_IL2CPP_SHA256,
                 ["BepInExAssetUrl"] = BEPINEX6_IL2CPP_URL,
-                ["releaseState"] = "PRE_RELEASE",
+                ["releaseState"] = "BLEEDING_EDGE_PINNED",
                 ["pluginApi"] = "BepInEx 6 IL2CPP; BepInEx 5 Mono plugins are not compatible",
                 ["preloader"] = "BepInEx.Unity.IL2CPP.dll",
                 ["doorstopTarget"] = "BepInEx\\core\\BepInEx.Unity.IL2CPP.dll",
@@ -319,7 +319,7 @@ void WriteFoaUniversalLoaderManifest(DirectoryPath universalDir)
             ["evidence"] = new Dictionary<string, object>
             {
                 ["foaIl2CppRuntimeFingerprint"] = "FoALoader\\docs\\evidence\\foa-il2cpp-runtime-fingerprint-steam-public-build-24246014-2026-08-30.json",
-                ["bepInEx6PayloadLayout"] = "FoALoader\\docs\\evidence\\bepinex6-il2cpp-v6.0.0-pre.2-payload-layout-2026-08-30.json",
+                ["bepInEx6PayloadLayout"] = "FoALoader\\docs\\evidence\\bepinex6-il2cpp-be785-payload-layout-and-runtime-2026-08-30.json",
                 ["dualBackendPlan"] = "FoALoader\\docs\\FOA_DUAL_BACKEND_LOADER_PLAN.md",
                 ["il2CppSelection"] = "FoALoader\\docs\\FOA_IL2CPP_RUNTIME_AND_BEPINEX6_SELECTION.md"
             },
@@ -591,7 +591,7 @@ void CreateFoaUniversalPackage(DirectoryPath distDir, string changelog)
     CopyFileToDirectory(File("./docs/FOA_DUAL_BACKEND_LOADER_PLAN.md"), universalDocsDir);
     CopyFileToDirectory(File("./docs/FOA_IL2CPP_RUNTIME_AND_BEPINEX6_SELECTION.md"), universalDocsDir);
     CopyFileToDirectory(File("./docs/evidence/foa-il2cpp-runtime-fingerprint-steam-public-build-24246014-2026-08-30.json"), universalEvidenceDir);
-    CopyFileToDirectory(File("./docs/evidence/bepinex6-il2cpp-v6.0.0-pre.2-payload-layout-2026-08-30.json"), universalEvidenceDir);
+    CopyFileToDirectory(File("./docs/evidence/bepinex6-il2cpp-be785-payload-layout-and-runtime-2026-08-30.json"), universalEvidenceDir);
 
     CopyFileToDirectory(File("./bin/foa-tools/FoALoader.Tools.exe"), universalDir);
     CopyFiles("./bin/foa-tools/*.json", universalDir);
@@ -609,7 +609,7 @@ void CreateFoaUniversalPackage(DirectoryPath distDir, string changelog)
         "FoA Universal Loader security notes\r\n\r\n" +
         "The root archive is intentionally inactive. Native Doorstop files live only inside backend payload folders until a detector-backed deployment selects one backend.\r\n" +
         "The Mono backend preserves BepInEx 5.4.23.5 and UnityDoorstop 4.5.0 verbose Windows x64 behavior.\r\n" +
-        "The IL2CPP backend is sourced from BepInEx v6.0.0-pre.2 Unity.IL2CPP win-x64, asset SHA-256 sha256:" + BEPINEX6_IL2CPP_SHA256 + ".\r\n" +
+        "The IL2CPP backend is sourced from pinned BepInEx bleeding-edge build 785 Unity.IL2CPP win-x64, asset SHA-256 sha256:" + BEPINEX6_IL2CPP_SHA256 + ".\r\n" +
         "BepInEx 5 Mono plugins are not compatible with the BepInEx 6 IL2CPP lane.\r\n" +
         "Migration over an already active opposite backend is refused until backup and rollback validation exists.\r\n");
     FileWriteText(universalDir + File("FoALoader.universal-upload-checklist.txt"),
@@ -618,7 +618,7 @@ void CreateFoaUniversalPackage(DirectoryPath distDir, string changelog)
         "2. Include FoALoader.universal-security-notes.txt in the upload description or moderator note.\r\n" +
         "3. Explain that the archive root is inactive and backend native proxy files are nested under FoALoader\\backends.\r\n" +
         "4. Verify the package with FoALoader\\scripts\\Test-FoAUniversalLoaderPackageLayout.ps1.\r\n" +
-        "5. Explain that IL2CPP launch, interop generation, and plugin load still require runtime validation on the target FoA build before release-readiness claims.\r\n");
+        "5. Preserve the build 24246014 runtime receipt proving metadata 31.1 interop generation and FoA plugin loading; validate again after any FoA or BepInEx update.\r\n");
     FileWriteText(universalDir + File("changelog.txt"), changelog);
 
     WriteFoaIl2CppBackendManifest(il2cppBackendDir);

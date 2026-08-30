@@ -342,7 +342,7 @@ support bundle does not include raw plugin DLLs, saves, screenshots, or AppData
 ## Blockers Before Implementation
 
 - Exact IL2CPP FoA runtime fingerprint is recorded in `docs/evidence/foa-il2cpp-runtime-fingerprint-steam-public-build-24246014-2026-08-30.json` for Steam app `1466060`, public build `24246014`.
-- BepInEx6 IL2CPP source/build selection has a hashed, extracted payload record in `docs/evidence/bepinex6-il2cpp-v6.0.0-pre.2-payload-layout-2026-08-30.json`: upstream BepInEx `v6.0.0-pre.2` at commit `5362580`, asset SHA-256 `616ec7eb06cf11b2a0000e8fcef04d1b12bb58e84a2e0bdac9523234fc193ceb`.
+- BepInEx6 IL2CPP source/build selection has a hashed payload and runtime record in `docs/evidence/bepinex6-il2cpp-be785-payload-layout-and-runtime-2026-08-30.json`: upstream bleeding-edge build `785` at commit `6abdba4`, asset SHA-256 `2a7cbf74d26abe4765c3e662db1721b923bac39849ebfef2ca5dc7de7e2d9b7f`; it parsed FoA metadata `31.1`, generated interop assemblies, loaded all three packaged FoA plugins, and reached chainloader startup complete.
 - IL2CPP interop strategy is not accepted beyond the initial local-generation candidate.
 - Pregenerated proxy redistribution is not approved.
 - Detector fixture set is implemented as the first synthetic classification harness in `scripts/foa-loader/Test-FoALoaderRuntimeDetectorFixtures.ps1`; it does not prove runtime compatibility.

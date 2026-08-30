@@ -199,8 +199,16 @@ function Invoke-CleanBackendDeploy {
         [object] $DetectorBefore
     )
 
-    $sourceFiles = @(Get-ChildItem -LiteralPath $SourceRoot -File -Recurse)
-    $sourceDirectories = @(Get-ChildItem -LiteralPath $SourceRoot -Directory -Recurse)
+    $sourceFiles = @(Get-ChildItem -LiteralPath $SourceRoot -File -Recurse | Where-Object {
+        $relativePath = (Get-RelativePath $SourceRoot $_.FullName).Replace('/', '\')
+        $relativePath -ine 'changelog.txt' -and
+            -not $relativePath.StartsWith('FoALoader\scripts\', [System.StringComparison]::OrdinalIgnoreCase)
+    })
+    $sourceDirectories = @(Get-ChildItem -LiteralPath $SourceRoot -Directory -Recurse | Where-Object {
+        $relativePath = (Get-RelativePath $SourceRoot $_.FullName).Replace('/', '\')
+        $relativePath -ine 'FoALoader' -and
+            -not $relativePath.StartsWith('FoALoader\scripts', [System.StringComparison]::OrdinalIgnoreCase)
+    })
     $collisions = New-Object System.Collections.Generic.List[object]
 
     foreach ($file in $sourceFiles) {
@@ -437,7 +445,14 @@ try {
             $shouldThrow = $true
             $throwMessage = $reason
         } else {
-            $sourceRoot = Resolve-RelativePath $packageRootPath $backendRecord.root
+            # Backend activation must only inspect/copy the selected backend payload. The
+            # universal package may itself be extracted into the game root, so allowing a
+            # manifest root of '.' here would treat package wrappers as game-file collisions.
+            $expectedBackendRoot = "FoALoader\backends\$($backendRecord.id)"
+            $sourceRoot = Resolve-RelativePath $packageRootPath $expectedBackendRoot
+            if (-not (Test-Path -LiteralPath $sourceRoot -PathType Container)) {
+                throw "Selected backend payload root was not found: $sourceRoot"
+            }
             $deployResult = Invoke-CleanBackendDeploy -SourceRoot $sourceRoot -TargetRoot $deploymentRootPath -Manifest $manifest -BackendRecord $backendRecord -DetectorBefore $detector
             if ($deployResult.deployed) {
                 $status = 'DEPLOYED'

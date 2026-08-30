@@ -140,7 +140,7 @@ Assert-File 'FoALoader\scripts\Test-FoALoaderRuntimeDetectorFixtures.ps1'
 Assert-File 'FoALoader\docs\FOA_DUAL_BACKEND_LOADER_PLAN.md'
 Assert-File 'FoALoader\docs\FOA_IL2CPP_RUNTIME_AND_BEPINEX6_SELECTION.md'
 Assert-File 'FoALoader\docs\evidence\foa-il2cpp-runtime-fingerprint-steam-public-build-24246014-2026-08-30.json'
-Assert-File 'FoALoader\docs\evidence\bepinex6-il2cpp-v6.0.0-pre.2-payload-layout-2026-08-30.json'
+Assert-File 'FoALoader\docs\evidence\bepinex6-il2cpp-be785-payload-layout-and-runtime-2026-08-30.json'
 
 Assert-Directory 'FoALoader\backends\mono-bepinex5'
 Assert-Directory 'FoALoader\backends\il2cpp-bepinex6'
@@ -202,8 +202,8 @@ Assert-True ($manifest.schemaVersion -eq 'foa-universal-loader-manifest-v1') 'Un
 Assert-True ($manifest.package -eq 'FoA Universal Loader') 'Universal manifest package identity is wrong.'
 Assert-True ($manifest.version -eq '1.13.0') 'Universal manifest version must follow the FoA loader version.'
 Assert-True ($manifest.activationModel -eq 'EXACTLY_ONE_BACKEND_ACTIVE') 'Universal manifest must enforce exactly-one-backend-active.'
-Assert-True ($manifest.components.Il2CppBepInEx -eq '6.0.0-pre.2') 'Universal manifest must record the selected BepInEx6 IL2CPP version.'
-Assert-True ($manifest.components.Il2CppBepInExAssetSha256 -eq 'sha256:616ec7eb06cf11b2a0000e8fcef04d1b12bb58e84a2e0bdac9523234fc193ceb') 'Universal manifest must record the selected BepInEx6 IL2CPP zip hash.'
+Assert-True ($manifest.components.Il2CppBepInEx -eq '6.0.0-be.785+6abdba4') 'Universal manifest must record the selected BepInEx6 IL2CPP version.'
+Assert-True ($manifest.components.Il2CppBepInExAssetSha256 -eq 'sha256:2a7cbf74d26abe4765c3e662db1721b923bac39849ebfef2ca5dc7de7e2d9b7f') 'Universal manifest must record the selected BepInEx6 IL2CPP zip hash.'
 Assert-True (@($manifest.backends).Count -eq 2) 'Universal manifest must contain exactly two backend lanes.'
 Assert-True (@($manifest.backends | Where-Object { $_.id -eq 'mono-bepinex5' -and $_.backend -eq 'Mono' }).Count -eq 1) 'Universal manifest must contain the Mono BepInEx5 backend lane.'
 Assert-True (@($manifest.backends | Where-Object { $_.id -eq 'il2cpp-bepinex6' -and $_.backend -eq 'IL2CPP' }).Count -eq 1) 'Universal manifest must contain the IL2CPP BepInEx6 backend lane.'
@@ -212,7 +212,7 @@ Assert-True (@($manifest.files | Where-Object { $_.path -eq 'FoALoader/backends/
 $il2cppManifest = Read-Json "$il2cppRoot\FoALoader.manifest.json"
 Assert-True ($il2cppManifest.schemaVersion -eq 'foa-loader-manifest-v1') 'IL2CPP backend manifest schemaVersion is wrong.'
 Assert-True ($il2cppManifest.backend -eq 'IL2CPP') 'IL2CPP backend manifest must declare backend IL2CPP.'
-Assert-True ($il2cppManifest.components.BepInEx -eq '6.0.0-pre.2') 'IL2CPP backend manifest must record BepInEx 6.0.0-pre.2.'
+Assert-True ($il2cppManifest.components.BepInEx -eq '6.0.0-be.785+6abdba4') 'IL2CPP backend manifest must record pinned BepInEx build 785.'
 Assert-True (@($il2cppManifest.files | Where-Object { $_.path -eq 'BepInEx/core/BepInEx.Unity.IL2CPP.dll' }).Count -eq 1) 'IL2CPP backend manifest file inventory must include the IL2CPP bootstrap assembly.'
 
 $installerPath = Join-Path $PackageRoot 'FoALoader\scripts\Invoke-FoAUniversalLoaderInstaller.ps1'

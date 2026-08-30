@@ -249,7 +249,7 @@ internal static class UiRegressionCapture
     {
         return string.Join(
             Environment.NewLine,
-            "FoA Mono Loader Report Page Regression",
+            "FoA Loader Report Page Regression",
             $"Page: {title}",
             $"Regression marker: {ToSafeFileName(title).ToUpperInvariant()}",
             string.Empty,
@@ -349,11 +349,11 @@ internal static class CrashLogger
         {
             _showingRecoveryMessage = true;
             MessageBox.Show(
-                $"FoA Mono Loader Tools recovered from an unexpected error.{Environment.NewLine}{Environment.NewLine}" +
+                $"FoA Loader Tools recovered from an unexpected error.{Environment.NewLine}{Environment.NewLine}" +
                 $"Details were written to:{Environment.NewLine}{GetLogPath()}{Environment.NewLine}{Environment.NewLine}" +
                 $"If Windows blocks that path, check:{Environment.NewLine}{GetFallbackLogPath()}{Environment.NewLine}{Environment.NewLine}" +
                 "The tool will keep running where Windows allows it. If it closes, reopen it and send the crash log.",
-                "FoA Mono Loader Tools",
+                "FoA Loader Tools",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
         }
@@ -478,7 +478,7 @@ internal sealed class MainForm : Form
         if (_windowIcon is not null)
             Icon = _windowIcon;
 
-        Text = "FoA Mono Loader Tools";
+        Text = "FoA Loader Tools";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(1160, 940);
         Size = GetInitialSize();
@@ -566,7 +566,7 @@ internal sealed class MainForm : Form
         using var stateFont = StateFont();
         using var summaryFont = SummaryFont();
 
-        var headerText = TextHeight("FoA Mono Loader", titleFont) + TextHeight("theB0yys", subtitleFont) + 24;
+        var headerText = TextHeight("FoA Loader", titleFont) + TextHeight("theB0yys", subtitleFont) + 24;
         var headerHeight = Math.Max(104, headerText);
         var pathRowContent = Math.Max(TextHeight("Game root", pathLabelFont), TextHeight("Browse", compactButtonFont));
         var pathRowHeight = Math.Max(58, pathRowContent + 34);
@@ -695,7 +695,7 @@ internal sealed class MainForm : Form
 
         var title = new Label
         {
-            Text = "FoA Mono Loader",
+            Text = "FoA Loader",
             Dock = DockStyle.Fill,
             ForeColor = Theme.Gold,
             Font = HeaderTitleFont(),
@@ -1085,7 +1085,13 @@ internal sealed class MainForm : Form
     {
         var deploymentRoot = _deploymentRoot.Text.Trim();
         var packageRoot = _packageRoot.Text.Trim();
-        var script = ResolveToolScript(packageRoot, "Invoke-FoAMonoLoaderInstaller.ps1");
+        var universalPackage = IsUniversalPackageRoot(packageRoot);
+        var useUniversalInstaller = universalPackage && IsUniversalInstallerMode(mode);
+        var scriptName = useUniversalInstaller
+            ? "Invoke-FoAUniversalLoaderInstaller.ps1"
+            : "Invoke-FoAMonoLoaderInstaller.ps1";
+        var script = ResolveToolScript(packageRoot, scriptName);
+        var toolMode = useUniversalInstaller ? MapUniversalInstallerMode(mode) : mode;
 
         var args = new List<string>
         {
@@ -1097,12 +1103,13 @@ internal sealed class MainForm : Form
             "-DeploymentRoot",
             deploymentRoot,
             "-Mode",
-            mode,
+            toolMode,
             "-AsJson",
             "-NoThrow"
         };
 
-        if (string.Equals(mode, "Repair", StringComparison.OrdinalIgnoreCase) ||
+        if (useUniversalInstaller ||
+            string.Equals(mode, "Repair", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(mode, "Deploy", StringComparison.OrdinalIgnoreCase))
         {
             args.Add("-PackageRoot");
@@ -1115,9 +1122,12 @@ internal sealed class MainForm : Form
     private Task RunPackageVerifyAsync()
     {
         var packageRoot = _packageRoot.Text.Trim();
-        var script = ResolveToolScript(packageRoot, "Verify-FoAMonoLoaderPackage.ps1");
-
-        return RunToolAsync("Verify Package", "powershell.exe", new[]
+        var universalPackage = IsUniversalPackageRoot(packageRoot);
+        var scriptName = universalPackage
+            ? "Test-FoAUniversalLoaderPackageLayout.ps1"
+            : "Verify-FoAMonoLoaderPackage.ps1";
+        var script = ResolveToolScript(packageRoot, scriptName);
+        var args = new List<string>
         {
             "-NoProfile",
             "-ExecutionPolicy",
@@ -1125,11 +1135,17 @@ internal sealed class MainForm : Form
             "-File",
             script,
             "-PackageRoot",
-            packageRoot,
-            "-AllowRuntimeFiles",
-            "-AsJson",
-            "-NoThrow"
-        });
+            packageRoot
+        };
+
+        if (!universalPackage)
+        {
+            args.Add("-AllowRuntimeFiles");
+            args.Add("-AsJson");
+            args.Add("-NoThrow");
+        }
+
+        return RunToolAsync("Verify Package", "powershell.exe", args);
     }
 
     private Task RunPluginInventoryAsync()
@@ -1693,7 +1709,7 @@ internal sealed class MainForm : Form
                 "DEPLOYMENT_INVALID",
                 "Loader entered process: NO",
                 new[] { finding },
-                $"FoA Mono Loader run-game check{Environment.NewLine}Deployment root does not exist: {fullRoot}{Environment.NewLine}");
+                $"FoA Loader run-game check{Environment.NewLine}Deployment root does not exist: {fullRoot}{Environment.NewLine}");
         }
 
         var exePath = FindFoAExecutable(fullRoot);
@@ -1824,7 +1840,7 @@ internal sealed class MainForm : Form
         var summary = $"Loader entered process: {(loaderEntered ? "YES" : "NO")}";
 
         var builder = new StringBuilder();
-        builder.AppendLine("FoA Mono Loader Run Game With Loader Check");
+        builder.AppendLine("FoA Loader Run Game With Loader Check");
         builder.AppendLine();
         builder.AppendLine($"Status: {status}");
         builder.AppendLine(summary);
@@ -2020,7 +2036,8 @@ internal sealed class MainForm : Form
         var candidates = new List<string>();
         if (!string.IsNullOrWhiteSpace(packageRoot))
         {
-            candidates.Add(Path.Combine(packageRoot, ToolScriptRootRelativePath, scriptName));
+            foreach (var scriptRoot in ResolvePackageScriptRoots(packageRoot))
+                candidates.Add(Path.Combine(scriptRoot, scriptName));
             candidates.Add(Path.Combine(packageRoot, scriptName));
         }
 
@@ -2030,6 +2047,64 @@ internal sealed class MainForm : Form
         return candidates.FirstOrDefault(File.Exists) ?? candidates[0];
     }
 
+    private IEnumerable<string> ResolvePackageScriptRoots(string packageRoot)
+    {
+        var roots = new List<string>();
+        if (string.IsNullOrWhiteSpace(packageRoot))
+            return roots;
+
+        roots.Add(Path.Combine(packageRoot, ToolScriptRootRelativePath));
+
+        var context = FoALoaderContextDetector.Detect(_deploymentRoot.Text.Trim());
+        foreach (var backendId in OrderedBackendIds(context.DesiredBackendDefault))
+            roots.Add(Path.Combine(packageRoot, "FoALoader", "backends", backendId, ToolScriptRootRelativePath));
+
+        return roots.Distinct(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static IEnumerable<string> OrderedBackendIds(string? preferredBackend)
+    {
+        if (string.Equals(preferredBackend, "IL2CPP", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return "il2cpp-bepinex6";
+            yield return "mono-bepinex5";
+            yield break;
+        }
+
+        if (string.Equals(preferredBackend, "Mono", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return "mono-bepinex5";
+            yield return "il2cpp-bepinex6";
+            yield break;
+        }
+
+        yield return "mono-bepinex5";
+        yield return "il2cpp-bepinex6";
+    }
+
+    private static bool IsUniversalPackageRoot(string root)
+    {
+        if (string.IsNullOrWhiteSpace(root))
+            return false;
+
+        return File.Exists(Path.Combine(root, "FoALoader.universal.manifest.json")) ||
+            Directory.Exists(Path.Combine(root, "FoALoader", "backends"));
+    }
+
+    private static bool IsUniversalInstallerMode(string mode)
+    {
+        return string.Equals(mode, "Check", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(mode, "Validate", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(mode, "Repair", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(mode, "Deploy", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string MapUniversalInstallerMode(string mode)
+    {
+        return string.Equals(mode, "Deploy", StringComparison.OrdinalIgnoreCase)
+            ? "Deploy"
+            : "Plan";
+    }
     private Task CopySupportBundlePath()
     {
         try
@@ -2266,7 +2341,7 @@ internal sealed class MainForm : Form
     private static string BuildGateEvidenceSearchReport(IEnumerable<string> searchedRoots, GateEvidence? evidence)
     {
         var builder = new StringBuilder();
-        builder.AppendLine("FoA Mono Loader Latest Gate Evidence");
+        builder.AppendLine("FoA Loader Latest Gate Evidence");
         builder.AppendLine();
         if (evidence is not null)
         {
@@ -2405,13 +2480,21 @@ internal sealed class MainForm : Form
 
     private void ShowStartupRepairResult(StartupRepairResult result)
     {
-        if (result.Actions.Count == 0 && result.Findings.Count == 0)
+        var context = FoALoaderContextDetector.Detect(_deploymentRoot.Text.Trim());
+        if (result.Actions.Count == 0 && result.Findings.Count == 0 && !context.RequiresConfirmedMigration)
             return;
 
+        var findings = result.Findings.Concat(context.Findings).ToArray();
         var builder = new StringBuilder();
-        builder.AppendLine("FoA Mono Loader startup self-repair");
+        builder.AppendLine("FoA Loader startup self-repair");
         builder.AppendLine();
         builder.AppendLine($"Status: {result.Status}");
+        builder.AppendLine($"Runtime: {context.Runtime}");
+        builder.AppendLine($"Loader state: {context.LoaderState}");
+        builder.AppendLine($"Declared backend: {FormatReportValue(context.DeclaredBackend)}");
+        builder.AppendLine($"Desired backend: {FormatReportValue(context.DesiredBackendDefault)}");
+        builder.AppendLine($"Default action: {context.DefaultAction}");
+        builder.AppendLine($"Package kind: {context.PackageKind}");
         builder.AppendLine($"Crash log: {CrashLogger.GetLogPath()}");
         if (result.Actions.Count > 0)
         {
@@ -2421,17 +2504,16 @@ internal sealed class MainForm : Form
                 builder.AppendLine($"- {action}");
         }
 
-        if (result.Findings.Count > 0)
+        if (findings.Length > 0)
         {
             builder.AppendLine();
             builder.AppendLine("Findings:");
-            foreach (var finding in result.Findings)
+            foreach (var finding in findings)
                 builder.AppendLine($"- [{finding.Severity}] {finding.Code} {finding.Stage} {finding.Path} - {finding.Message}");
         }
 
-        SetResult(result.Status, "STARTUP_SELF_REPAIR", $"Startup self-repair completed with {result.Findings.Count} finding(s).", result.Findings, builder.ToString());
+        SetResult(WorstStatus(result.Status, context.DashboardStatus), "STARTUP_SELF_REPAIR", $"{context.Summary}; startup self-repair completed with {findings.Length} finding(s).", findings, builder.ToString());
     }
-
     private void SelectReportPage(string title)
     {
         if (_reportViewer is not null && !_reportViewer.IsDisposed)
@@ -2512,41 +2594,58 @@ internal sealed class MainForm : Form
             return;
         }
 
+        var context = FoALoaderContextDetector.Detect(root);
         var diagnostics = ReadJsonObject(Path.Combine(root, "FoALoader", "reports", "diagnostics", "FoALoaderDiagnostics_latest.json"));
         var pluginInventory = ReadJsonObject(Path.Combine(root, "FoALoader", "reports", "plugin-inventory", "FoALoaderPluginInventory_latest.json"));
         var logDiagnostics = ReadJsonObject(Path.Combine(root, "FoALoader", "reports", "log-diagnostics", "FoALoaderLogDiagnostics_latest.json"));
         var manifest = ReadJsonObject(Path.Combine(root, "FoALoader.manifest.json"));
 
-        UpdateLoaderCard(diagnostics, parsed);
-        UpdatePackageCard(root, manifest, diagnostics);
+        UpdateLoaderCard(context, diagnostics, parsed);
+        UpdatePackageCard(root, _packageRoot.Text.Trim(), context, manifest, diagnostics);
         UpdatePluginsCard(pluginInventory, parsed);
         UpdateLogsCard(root, logDiagnostics);
     }
 
-    private void UpdateLoaderCard(JsonObject? diagnostics, ToolJson? parsed)
+    private void UpdateLoaderCard(LoaderRuntimeContext context, JsonObject? diagnostics, ToolJson? parsed)
     {
         if (diagnostics is not null)
         {
             var state = ReadJsonRawString(diagnostics, "diagnosticsState") ?? ReadJsonRawString(diagnostics, "healthState") ?? "DIAGNOSTICS_READY";
-            SetHealthCard("Loader", StatusFromReport(diagnostics, state), FormatCardDetail(state, CountReportFindings(diagnostics)));
+            var status = WorstStatus(context.DashboardStatus, StatusFromReport(diagnostics, state));
+            SetHealthCard("Loader", status, $"{context.DashboardDetail} {state}; {CountReportFindings(diagnostics)} findings.");
             return;
         }
 
-        var parsedState = parsed?.DiagnosticsState ?? parsed?.HealthState;
+        var parsedState = parsed?.DiagnosticsState ?? parsed?.HealthState ?? parsed?.Mode;
         if (!string.IsNullOrWhiteSpace(parsedState) && parsed is not null)
         {
-            SetHealthCard("Loader", StatusFromState(parsed.Status, parsedState!, parsed.Findings), FormatCardDetail(parsedState!, parsed.Findings.Count));
+            var status = WorstStatus(context.DashboardStatus, StatusFromState(parsed.Status, parsedState!, parsed.Findings));
+            SetHealthCard("Loader", status, $"{context.DashboardDetail} {parsedState}; {parsed.Findings.Count} findings.");
             return;
         }
 
-        SetHealthCard("Loader", "WARN", "Run Full Diagnostics.");
+        SetHealthCard("Loader", context.DashboardStatus, context.DashboardDetail);
     }
 
-    private void UpdatePackageCard(string root, JsonObject? manifest, JsonObject? diagnostics)
+    private void UpdatePackageCard(string root, string packageRoot, LoaderRuntimeContext context, JsonObject? manifest, JsonObject? diagnostics)
     {
+        var packageRootToUse = string.IsNullOrWhiteSpace(packageRoot) ? root : packageRoot;
+        var universalManifest = ReadJsonObject(Path.Combine(packageRootToUse, "FoALoader.universal.manifest.json"));
+        if (universalManifest is not null)
+        {
+            var universalVersion = ReadJsonRawString(universalManifest, "version") ?? "unknown version";
+            var selected = context.DesiredBackendDefault ?? context.DeclaredBackend ?? "unknown backend";
+            SetHealthCard("Package", "PASS", $"Universal package: {universalVersion}; selected {selected}.");
+            return;
+        }
+
+        var packageManifest = ReadJsonObject(Path.Combine(packageRootToUse, "FoALoader.manifest.json"));
+        if (manifest is null && packageManifest is not null)
+            manifest = packageManifest;
+
         if (manifest is null)
         {
-            SetHealthCard("Package", "FAIL", "Manifest missing. Repair or Deploy.");
+            SetHealthCard("Package", "WARN", $"No package manifest; detected {context.Runtime}/{context.LoaderState}.");
             return;
         }
 
@@ -2559,10 +2658,20 @@ internal sealed class MainForm : Form
         }
 
         var version = ReadJsonRawString(manifest, "version") ?? "unknown version";
-        var manifestPath = Path.Combine(root, "FoALoader.manifest.json");
-        SetHealthCard("Package", File.Exists(manifestPath) ? "PASS" : "FAIL", $"Manifest present: {version}.");
+        var backend = ReadJsonRawString(manifest, "backend") ?? ReadJsonRawString(manifest, "targetRuntime") ?? context.DeclaredBackend ?? "unknown backend";
+        SetHealthCard("Package", "PASS", $"Manifest present: {version}; {backend}.");
     }
 
+    private static string WorstStatus(params string[] statuses)
+    {
+        if (statuses.Any(status => string.Equals(status, "FAIL", StringComparison.OrdinalIgnoreCase)))
+            return "FAIL";
+        if (statuses.Any(status => string.Equals(status, "WARN", StringComparison.OrdinalIgnoreCase)))
+            return "WARN";
+        if (statuses.Any(status => string.Equals(status, "PASS", StringComparison.OrdinalIgnoreCase)))
+            return "PASS";
+        return "WARN";
+    }
     private void UpdatePluginsCard(JsonObject? pluginInventory, ToolJson? parsed)
     {
         if (pluginInventory is not null)
@@ -2765,7 +2874,7 @@ internal sealed class MainForm : Form
             return "No latest log diagnostics report found. Run Log Diagnostics or Full Diagnostics first.";
 
         var builder = new StringBuilder();
-        builder.AppendLine("FoA Mono Loader Log Diagnostics");
+        builder.AppendLine("FoA Loader Log Diagnostics");
         builder.AppendLine();
         builder.AppendLine($"Status: {ReadJsonString(report, "status")}");
         builder.AppendLine($"State: {ReadJsonString(report, "logDiagnosticsState")}");
@@ -2808,7 +2917,7 @@ internal sealed class MainForm : Form
             return "No latest plugin inventory report found. Run Plugin Inventory or Full Diagnostics first.";
 
         var builder = new StringBuilder();
-        builder.AppendLine("FoA Mono Loader Plugin Inventory");
+        builder.AppendLine("FoA Loader Plugin Inventory");
         builder.AppendLine();
         builder.AppendLine($"Status: {ReadJsonString(report, "status")}");
         builder.AppendLine($"State: {ReadJsonString(report, "pluginState")}");
@@ -2890,7 +2999,7 @@ internal sealed class MainForm : Form
             .ToArray();
 
         var builder = new StringBuilder();
-        builder.AppendLine("FoA Mono Loader Plugin Compatibility Summary");
+        builder.AppendLine("FoA Loader Plugin Compatibility Summary");
         builder.AppendLine();
         builder.AppendLine($"Status: {ReadJsonString(report, "status")}");
         builder.AppendLine($"State: {ReadJsonString(report, "pluginState")}");
@@ -2997,7 +3106,7 @@ internal sealed class MainForm : Form
             return "No latest duplicate resolver report found. Run Resolve Duplicates after Plugin Inventory finds duplicate GUIDs or assemblies.";
 
         var builder = new StringBuilder();
-        builder.AppendLine("FoA Mono Loader Duplicate Plugin Resolver");
+        builder.AppendLine("FoA Loader Duplicate Plugin Resolver");
         builder.AppendLine();
         builder.AppendLine($"Status: {ReadJsonString(report, "status")}");
         builder.AppendLine($"State: {ReadJsonString(report, "duplicateResolverState")}");
@@ -3040,7 +3149,7 @@ internal sealed class MainForm : Form
             return "No latest quarantine manager report found. Run Quarantine Manager after Resolve Duplicates quarantines duplicate plugin copies.";
 
         var builder = new StringBuilder();
-        builder.AppendLine("FoA Mono Loader Plugin Quarantine Manager");
+        builder.AppendLine("FoA Loader Plugin Quarantine Manager");
         builder.AppendLine();
         builder.AppendLine($"Status: {ReadJsonString(report, "status")}");
         builder.AppendLine($"State: {ReadJsonString(report, "quarantineManagerState")}");
@@ -3115,7 +3224,7 @@ internal sealed class MainForm : Form
         var signing = contract?["signing"] as JsonObject;
 
         var builder = new StringBuilder();
-        builder.AppendLine("FoA Mono Loader Signed-Release Readiness");
+        builder.AppendLine("FoA Loader Signed-Release Readiness");
         builder.AppendLine();
         builder.AppendLine($"Checked UTC: {DateTime.UtcNow:o}");
         builder.AppendLine($"Package root: {root}");
@@ -3160,21 +3269,53 @@ internal sealed class MainForm : Form
     private string BuildPackageHealthReport(string root)
     {
         var builder = new StringBuilder();
-        builder.AppendLine("FoA Mono Loader Package Health");
+        var packageRoot = _packageRoot.Text.Trim();
+        var context = FoALoaderContextDetector.Detect(root);
+        builder.AppendLine("FoA Loader Package Health");
         builder.AppendLine();
         builder.AppendLine($"Deployment root: {root}");
+        builder.AppendLine($"Package root: {packageRoot}");
+        builder.AppendLine();
+        builder.AppendLine("Runtime/backend:");
+        builder.AppendLine($"Runtime: {context.Runtime}");
+        builder.AppendLine($"Loader state: {context.LoaderState}");
+        builder.AppendLine($"Declared backend: {FormatReportValue(context.DeclaredBackend)}");
+        builder.AppendLine($"Desired backend: {FormatReportValue(context.DesiredBackendDefault)}");
+        builder.AppendLine($"Default action: {context.DefaultAction}");
+        builder.AppendLine($"Doorstop target: {FormatReportValue(context.DoorstopTargetAssembly)}");
+        builder.AppendLine($"BepInEx5 complete: {context.BepInEx5Complete}");
+        builder.AppendLine($"BepInEx6 complete: {context.BepInEx6Complete}");
+        builder.AppendLine($"Package kind: {context.PackageKind}");
 
-        var manifestPath = Path.Combine(root, "FoALoader.manifest.json");
-        var manifest = ReadJsonObject(manifestPath);
-        if (manifest is null)
+        var universalManifestPath = Path.Combine(packageRoot, "FoALoader.universal.manifest.json");
+        var universalManifest = ReadJsonObject(universalManifestPath);
+        builder.AppendLine();
+        if (universalManifest is not null)
         {
-            builder.AppendLine("Manifest: Missing or unreadable");
+            builder.AppendLine("Universal package manifest: Present");
+            builder.AppendLine($"Package: {ReadJsonString(universalManifest, "package")}");
+            builder.AppendLine($"Version: {ReadJsonString(universalManifest, "version")}");
+            builder.AppendLine($"Source commit: {ReadJsonString(universalManifest, "sourceCommit")}");
+            builder.AppendLine($"Target runtimes: {ReadJsonArray(universalManifest, "targetRuntimes")}");
         }
         else
         {
-            builder.AppendLine("Manifest: Present");
+            builder.AppendLine("Universal package manifest: Missing or unreadable");
+        }
+
+        var manifestPath = Path.Combine(root, "FoALoader.manifest.json");
+        var manifest = ReadJsonObject(manifestPath);
+        builder.AppendLine();
+        if (manifest is null)
+        {
+            builder.AppendLine("Active manifest: Missing or unreadable");
+        }
+        else
+        {
+            builder.AppendLine("Active manifest: Present");
             builder.AppendLine($"Package: {ReadJsonString(manifest, "package")}");
             builder.AppendLine($"Version: {ReadJsonString(manifest, "version")}");
+            builder.AppendLine($"Backend: {ReadJsonString(manifest, "backend")}");
             builder.AppendLine($"Source commit: {ReadJsonString(manifest, "sourceCommit")}");
             if (manifest["components"] is JsonObject components)
             {
@@ -3183,6 +3324,28 @@ internal sealed class MainForm : Form
                 builder.AppendLine($"Doorstop flavor: {ReadJsonString(components, "UnityDoorstopWindowsFlavor")}");
                 builder.AppendLine($"Diagnostics summary: {ReadJsonString(components, "diagnosticsSummaryPath")}");
             }
+        }
+
+        var packageManifestPath = Path.Combine(packageRoot, "FoALoader.manifest.json");
+        if (!string.Equals(packageManifestPath, manifestPath, StringComparison.OrdinalIgnoreCase))
+        {
+            var packageManifest = ReadJsonObject(packageManifestPath);
+            builder.AppendLine();
+            builder.AppendLine(packageManifest is null ? "Package manifest: Missing or unreadable" : "Package manifest: Present");
+            if (packageManifest is not null)
+            {
+                builder.AppendLine($"Package: {ReadJsonString(packageManifest, "package")}");
+                builder.AppendLine($"Version: {ReadJsonString(packageManifest, "version")}");
+                builder.AppendLine($"Backend: {ReadJsonString(packageManifest, "backend")}");
+            }
+        }
+
+        if (context.Findings.Count > 0)
+        {
+            builder.AppendLine();
+            builder.AppendLine("Detector findings:");
+            foreach (var finding in context.Findings)
+                builder.AppendLine($"- [{finding.Severity}] {finding.Code} {finding.Stage} {finding.Path} - {finding.Message}");
         }
 
         var diagnosticsPath = Path.Combine(root, "FoALoader", "reports", "diagnostics", "FoALoaderDiagnostics_latest.json");
@@ -3225,7 +3388,6 @@ internal sealed class MainForm : Form
 
         return builder.ToString();
     }
-
     private static JsonObject? ReadJsonObject(string path)
     {
         try
@@ -3497,11 +3659,10 @@ internal static class StartupSelfRepair
         "FoALoader.Tools.exe",
         "FoALoader.Tools.dll",
         "FoALoader.Tools.deps.json",
-        "FoALoader.Tools.runtimeconfig.json",
-        "FoALoader.manifest.json"
+        "FoALoader.Tools.runtimeconfig.json"
     };
 
-    private static readonly string[] RequiredScripts =
+    private static readonly string[] RequiredMonoScripts =
     {
         "Invoke-FoAMonoLoaderDiagnostics.ps1",
         "Invoke-FoAMonoLoaderInstaller.ps1",
@@ -3515,6 +3676,14 @@ internal static class StartupSelfRepair
         "Verify-FoAMonoLoaderPackage.ps1"
     };
 
+    private static readonly string[] RequiredUniversalScripts =
+    {
+        "Invoke-FoALoaderRuntimeDetector.ps1",
+        "Invoke-FoAUniversalLoaderInstaller.ps1",
+        "Test-FoAUniversalLoaderPackageLayout.ps1",
+        "Test-FoALoaderRuntimeDetectorFixtures.ps1"
+    };
+
     public static StartupRepairResult Run(string root)
     {
         var actions = new List<string>();
@@ -3523,8 +3692,11 @@ internal static class StartupSelfRepair
         try
         {
             var fullRoot = Path.GetFullPath(root);
+            var context = FoALoaderContextDetector.Detect(fullRoot);
             EnsureOwnedDirectories(fullRoot, actions, findings);
-            VerifyPackageLayout(fullRoot, findings);
+            VerifyPackageLayout(fullRoot, context, findings);
+            if (context.RequiresConfirmedMigration)
+                findings.Add(new Finding("Warning", "TOOLS-005", "runtime-context", fullRoot, context.Summary));
             QuarantineProblemReports(fullRoot, actions, findings);
         }
         catch (Exception ex)
@@ -3565,30 +3737,49 @@ internal static class StartupSelfRepair
         }
     }
 
-    private static void VerifyPackageLayout(string root, List<Finding> findings)
+    private static void VerifyPackageLayout(string root, LoaderRuntimeContext context, List<Finding> findings)
     {
         foreach (var relativePath in RequiredAdjacentFiles)
         {
             var path = Path.Combine(root, relativePath);
             if (!File.Exists(path))
-                findings.Add(new Finding("Error", "TOOLS-002", "startup-layout", relativePath, "Required desktop/package file is missing beside FoALoader.Tools.exe."));
+                findings.Add(new Finding("Error", "TOOLS-002", "startup-layout", relativePath, "Required desktop runtime file is missing beside FoALoader.Tools.exe."));
         }
 
-        var scriptRoot = Path.Combine(root, "FoALoader", "scripts");
-        if (!Directory.Exists(scriptRoot))
+        if (string.Equals(context.PackageKind, "UniversalPackage", StringComparison.OrdinalIgnoreCase))
         {
-            findings.Add(new Finding("Error", "TOOLS-002", "startup-layout", "FoALoader/scripts", "Required helper script directory is missing."));
+            if (!File.Exists(Path.Combine(root, "FoALoader.universal.manifest.json")))
+                findings.Add(new Finding("Error", "TOOLS-002", "startup-layout", "FoALoader.universal.manifest.json", "Required universal package manifest is missing."));
+            VerifyScripts(root, RequiredUniversalScripts, "Error", "Required universal helper script directory is missing.", "Required universal helper script is missing.", findings);
             return;
         }
 
-        foreach (var script in RequiredScripts)
+        var hasMonoManifest = File.Exists(Path.Combine(root, "FoALoader.manifest.json"));
+        if (hasMonoManifest)
+        {
+            VerifyScripts(root, RequiredMonoScripts, "Error", "Required Mono helper script directory is missing.", "Required Mono helper script is missing.", findings);
+            return;
+        }
+
+        VerifyScripts(root, RequiredMonoScripts, "Warning", "No package helper script directory was found beside the executable; this looks like an active game root, not a package root.", "Package helper script is not present beside the executable; use a package root for deploy/repair actions.", findings);
+    }
+
+    private static void VerifyScripts(string root, IReadOnlyList<string> scripts, string severity, string missingDirectoryMessage, string missingScriptMessage, List<Finding> findings)
+    {
+        var scriptRoot = Path.Combine(root, "FoALoader", "scripts");
+        if (!Directory.Exists(scriptRoot))
+        {
+            findings.Add(new Finding(severity, "TOOLS-002", "startup-layout", "FoALoader/scripts", missingDirectoryMessage));
+            return;
+        }
+
+        foreach (var script in scripts)
         {
             var relativePath = Path.Combine("FoALoader", "scripts", script);
             if (!File.Exists(Path.Combine(root, relativePath)))
-                findings.Add(new Finding("Error", "TOOLS-002", "startup-layout", relativePath.Replace(Path.DirectorySeparatorChar, '/'), "Required helper script is missing."));
+                findings.Add(new Finding(severity, "TOOLS-002", "startup-layout", relativePath.Replace(Path.DirectorySeparatorChar, '/'), missingScriptMessage));
         }
     }
-
     private static void QuarantineProblemReports(string root, List<string> actions, List<Finding> findings)
     {
         var reportRoot = Path.Combine(root, "FoALoader", "reports");
@@ -3766,6 +3957,303 @@ internal sealed record SkipIntroPatchResult(string Status, string HealthState, s
 
 internal sealed record LoaderCheckResult(string Status, string HealthState, string Summary, IReadOnlyList<Finding> Findings, string Output);
 
+internal sealed record LoaderRuntimeContext(
+    string Runtime,
+    string LoaderState,
+    string? DeclaredBackend,
+    string? DesiredBackendDefault,
+    string DefaultAction,
+    string? DoorstopTargetAssembly,
+    bool BepInEx5Complete,
+    bool BepInEx6Complete,
+    string PackageKind,
+    IReadOnlyList<Finding> Findings)
+{
+    public bool HasErrors => Findings.Any(finding => string.Equals(finding.Severity, "Error", StringComparison.OrdinalIgnoreCase));
+    public bool HasWarnings => Findings.Any(finding => string.Equals(finding.Severity, "Warning", StringComparison.OrdinalIgnoreCase));
+    public bool RequiresConfirmedMigration => DefaultAction.StartsWith("REQUIRE_CONFIRMED_", StringComparison.OrdinalIgnoreCase);
+
+    public string DashboardStatus
+    {
+        get
+        {
+            if (HasErrors || string.Equals(LoaderState, "MIXED_BACKENDS", StringComparison.OrdinalIgnoreCase) || string.Equals(LoaderState, "PARTIAL_OR_CORRUPT", StringComparison.OrdinalIgnoreCase))
+                return "FAIL";
+            if (RequiresConfirmedMigration || HasWarnings || string.Equals(LoaderState, "NO_LOADER", StringComparison.OrdinalIgnoreCase) || string.Equals(LoaderState, "UNKNOWN_LOADER", StringComparison.OrdinalIgnoreCase))
+                return "WARN";
+            return "PASS";
+        }
+    }
+
+    public string Summary => $"{Runtime} / {LoaderState}; declared {DeclaredBackend ?? "none"}; desired {DesiredBackendDefault ?? "unknown"}; action {DefaultAction}";
+    public string DashboardDetail => $"{Runtime}; {LoaderState}; declared {DeclaredBackend ?? "none"}; action {DefaultAction}.";
+}
+
+internal static class FoALoaderContextDetector
+{
+    private static readonly string[] V5RequiredMarkers =
+    {
+        "BepInEx\\core\\BepInEx.dll",
+        "BepInEx\\core\\BepInEx.Preloader.dll"
+    };
+
+    private static readonly string[] V6RequiredMarkers =
+    {
+        "BepInEx\\core\\BepInEx.Core.dll",
+        "BepInEx\\core\\BepInEx.Preloader.Core.dll",
+        "BepInEx\\core\\BepInEx.Unity.Common.dll",
+        "BepInEx\\core\\BepInEx.Unity.IL2CPP.dll",
+        "BepInEx\\core\\BepInEx.Unity.IL2CPP.dll.config",
+        "BepInEx\\core\\Cpp2IL.Core.dll",
+        "BepInEx\\core\\Il2CppInterop.Common.dll",
+        "BepInEx\\core\\Il2CppInterop.Generator.dll",
+        "BepInEx\\core\\Il2CppInterop.HarmonySupport.dll",
+        "BepInEx\\core\\Il2CppInterop.Runtime.dll",
+        "BepInEx\\core\\LibCpp2IL.dll",
+        "BepInEx\\core\\dobby.dll",
+        "dotnet\\.version",
+        "dotnet\\coreclr.dll",
+        "dotnet\\hostpolicy.dll"
+    };
+
+    public static LoaderRuntimeContext Detect(string root)
+    {
+        var findings = new List<Finding>();
+        if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+        {
+            findings.Add(new Finding("Error", "RT-000", "runtime-detection", root, "Game root does not exist."));
+            return new LoaderRuntimeContext("Unknown", "UNKNOWN_LOADER", null, null, "REFUSE_MUTATION", null, false, false, "MissingRoot", findings);
+        }
+
+        var fullRoot = Path.GetFullPath(root);
+        try
+        {
+            var dataDirectories = Directory.EnumerateDirectories(fullRoot, "*_Data", SearchOption.TopDirectoryOnly).ToArray();
+            var hasMonoManagedEvidence = dataDirectories.Any(dataDirectory =>
+                File.Exists(Path.Combine(dataDirectory, "Managed", "Assembly-CSharp.dll")) ||
+                File.Exists(Path.Combine(dataDirectory, "Managed", "Assembly-CSharp-firstpass.dll")));
+            var hasGlobalMetadata = dataDirectories.Any(dataDirectory =>
+                File.Exists(Path.Combine(dataDirectory, "il2cpp_data", "Metadata", "global-metadata.dat")));
+            var hasGameAssembly = File.Exists(Path.Combine(fullRoot, "GameAssembly.dll"));
+
+            var runtime = "Unknown";
+            if (hasGameAssembly && hasGlobalMetadata && !hasMonoManagedEvidence)
+            {
+                runtime = "IL2CPP";
+            }
+            else if (!hasGameAssembly && !hasGlobalMetadata && hasMonoManagedEvidence)
+            {
+                runtime = "Mono";
+            }
+            else if ((hasGameAssembly || hasGlobalMetadata) && hasMonoManagedEvidence)
+            {
+                runtime = "Ambiguous";
+                findings.Add(new Finding("Error", "RT-003", "runtime-detection", fullRoot, "Mono managed assembly evidence and IL2CPP native/metadata evidence are both present."));
+            }
+            else if (hasGameAssembly && !hasGlobalMetadata)
+            {
+                findings.Add(new Finding("Warning", "RT-002", "runtime-detection", "GameAssembly.dll", "GameAssembly.dll is present without global-metadata.dat; IL2CPP runtime is not verified."));
+            }
+            else if (hasGlobalMetadata && !hasGameAssembly)
+            {
+                findings.Add(new Finding("Warning", "RT-002", "runtime-detection", "global-metadata.dat", "global-metadata.dat is present without GameAssembly.dll; IL2CPP runtime is not verified."));
+            }
+            else
+            {
+                findings.Add(new Finding("Warning", "RT-001", "runtime-detection", fullRoot, "No Mono managed assembly marker or IL2CPP GameAssembly/global-metadata pair was found."));
+            }
+
+            var doorstopTarget = GetDoorstopTargetAssembly(TryReadAllText(Path.Combine(fullRoot, "doorstop_config.ini")));
+            var hasWinHttp = File.Exists(Path.Combine(fullRoot, "winhttp.dll"));
+            var hasBepInExDirectory = Directory.Exists(Path.Combine(fullRoot, "BepInEx"));
+            var hasBepInExCoreDirectory = Directory.Exists(Path.Combine(fullRoot, "BepInEx", "core"));
+            var v5PresentMarkers = V5RequiredMarkers.Count(marker => File.Exists(Path.Combine(fullRoot, marker)));
+            var v6PresentMarkers = V6RequiredMarkers.Count(marker => File.Exists(Path.Combine(fullRoot, marker)));
+            var doorstopTargetsV5 = string.Equals(doorstopTarget, "BepInEx\\core\\BepInEx.Preloader.dll", StringComparison.OrdinalIgnoreCase);
+            var doorstopTargetsV6 = string.Equals(doorstopTarget, "BepInEx\\core\\BepInEx.Unity.IL2CPP.dll", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(doorstopTarget, "BepInEx\\core\\BepInEx.Preloader.Core.dll", StringComparison.OrdinalIgnoreCase);
+            var v5Complete = v5PresentMarkers == V5RequiredMarkers.Length && hasWinHttp && doorstopTargetsV5;
+            var v6Complete = v6PresentMarkers == V6RequiredMarkers.Length && hasWinHttp && doorstopTargetsV6;
+            var hasV5Any = v5PresentMarkers > 0 || doorstopTargetsV5;
+            var hasV6Any = v6PresentMarkers > 0 || doorstopTargetsV6;
+            var hasAnyLoaderSignal = hasWinHttp || hasBepInExDirectory || hasBepInExCoreDirectory || !string.IsNullOrWhiteSpace(doorstopTarget) || hasV5Any || hasV6Any;
+
+            var manifest = ReadRecord(fullRoot, "FoALoader.manifest.json", "foa-loader-manifest-v1", "OWN-001", findings);
+            var installedState = ReadRecord(fullRoot, Path.Combine("FoALoader", "state", "FoALoader.installed-state.json"), "foa-loader-installed-state-v1", "OWN-002", findings);
+            var hasFoALoaderRecord = manifest.Present || installedState.Present;
+            var declaredBackend = installedState.Backend ?? manifest.Backend;
+
+            var loaderState = "UNKNOWN_LOADER";
+            if (hasV5Any && hasV6Any)
+            {
+                loaderState = "MIXED_BACKENDS";
+                findings.Add(new Finding("Error", "LDR-004", "loader-detection", "BepInEx", "BepInEx 5/Mono and BepInEx 6/IL2CPP marker files are both present."));
+            }
+            else if (hasFoALoaderRecord)
+            {
+                if ((manifest.Present && !manifest.Valid) || (installedState.Present && !installedState.Valid))
+                {
+                    loaderState = "PARTIAL_OR_CORRUPT";
+                }
+                else if (string.Equals(declaredBackend, "Mono", StringComparison.OrdinalIgnoreCase))
+                {
+                    loaderState = v5Complete && !hasV6Any ? "FOA_LOADER_MONO" : "PARTIAL_OR_CORRUPT";
+                    if (!v5Complete)
+                        findings.Add(new Finding("Error", "LDR-002", "loader-detection", "FoALoader.manifest.json", "FoA Loader records declare Mono, but the required BepInEx 5 marker set is incomplete."));
+                }
+                else if (string.Equals(declaredBackend, "IL2CPP", StringComparison.OrdinalIgnoreCase))
+                {
+                    loaderState = v6Complete && !hasV5Any ? "FOA_LOADER_IL2CPP" : "PARTIAL_OR_CORRUPT";
+                    if (!v6Complete)
+                        findings.Add(new Finding("Error", "LDR-003", "loader-detection", "FoALoader.manifest.json", "FoA Loader records declare IL2CPP, but the required BepInEx 6 IL2CPP marker set is incomplete."));
+                }
+                else
+                {
+                    loaderState = "PARTIAL_OR_CORRUPT";
+                    findings.Add(new Finding("Error", "LDR-001", "loader-detection", "FoALoader.manifest.json", "FoA Loader records are present, but no Mono or IL2CPP backend could be determined."));
+                }
+            }
+            else if (!hasAnyLoaderSignal)
+            {
+                loaderState = runtime is "Mono" or "IL2CPP" ? "NO_LOADER" : "UNKNOWN_LOADER";
+            }
+            else if (v5Complete && !hasV6Any)
+            {
+                loaderState = "KNOWN_STOCK_BEPINEX5";
+            }
+            else if (v6Complete && !hasV5Any)
+            {
+                loaderState = "KNOWN_STOCK_BEPINEX6";
+            }
+            else if ((hasV5Any || hasV6Any) && !(v5Complete || v6Complete))
+            {
+                loaderState = "PARTIAL_OR_CORRUPT";
+                findings.Add(new Finding("Error", "LDR-005", "loader-detection", "BepInEx", "Recognized BepInEx marker files are present, but no complete supported marker set was found."));
+            }
+            else
+            {
+                loaderState = "CUSTOM_BEPINEX";
+                findings.Add(new Finding("Warning", "LDR-006", "loader-detection", "BepInEx", "A loader-like BepInEx layout exists without FoA Loader records or a recognized stock marker set."));
+            }
+
+            var desiredBackend = runtime switch
+            {
+                "Mono" => "Mono",
+                "IL2CPP" => "IL2CPP",
+                _ => null
+            };
+            var defaultAction = GetDefaultAction(loaderState, runtime);
+            var packageKind = DeterminePackageKind(fullRoot, manifest.Present, installedState.Present, hasAnyLoaderSignal);
+            return new LoaderRuntimeContext(runtime, loaderState, declaredBackend, desiredBackend, defaultAction, doorstopTarget, v5Complete, v6Complete, packageKind, findings);
+        }
+        catch (Exception ex)
+        {
+            findings.Add(new Finding("Error", "RT-999", "runtime-detection", fullRoot, ex.Message));
+            return new LoaderRuntimeContext("Unknown", "UNKNOWN_LOADER", null, null, "REFUSE_MUTATION", null, false, false, "DetectionFailed", findings);
+        }
+    }
+
+    private static string DeterminePackageKind(string root, bool manifestPresent, bool installedStatePresent, bool hasAnyLoaderSignal)
+    {
+        if (File.Exists(Path.Combine(root, "FoALoader.universal.manifest.json")) || Directory.Exists(Path.Combine(root, "FoALoader", "backends")))
+            return "UniversalPackage";
+        if (manifestPresent && Directory.Exists(Path.Combine(root, "FoALoader", "scripts")))
+            return "MonoPackage";
+        if (manifestPresent || installedStatePresent || hasAnyLoaderSignal)
+            return "ActiveDeployment";
+        return "UnpackagedOrUnknown";
+    }
+
+    private static LoaderRecordState ReadRecord(string root, string relativePath, string expectedSchema, string code, List<Finding> findings)
+    {
+        var path = Path.Combine(root, relativePath);
+        if (!File.Exists(path))
+            return new LoaderRecordState(false, false, null);
+
+        try
+        {
+            var node = JsonNode.Parse(File.ReadAllText(path));
+            if (node is not JsonObject obj)
+            {
+                findings.Add(new Finding("Error", code, "ownership-record", relativePath.Replace('\\', '/'), "Record JSON root is not an object."));
+                return new LoaderRecordState(true, false, null);
+            }
+
+            var schema = ReadString(obj, "schemaVersion");
+            var valid = string.Equals(schema, expectedSchema, StringComparison.OrdinalIgnoreCase);
+            if (!valid)
+                findings.Add(new Finding("Warning", code, "ownership-record", relativePath.Replace('\\', '/'), $"Record schema is '{schema}', expected '{expectedSchema}'."));
+
+            var backend = NormalizeBackend(ReadString(obj, "backend")) ??
+                NormalizeBackend(ReadString(obj, "loaderBackend")) ??
+                NormalizeBackend(ReadString(obj, "targetRuntime"));
+            return new LoaderRecordState(true, valid, backend);
+        }
+        catch (Exception ex)
+        {
+            findings.Add(new Finding("Error", code, "ownership-record", relativePath.Replace('\\', '/'), $"Record could not be parsed: {ex.Message}"));
+            return new LoaderRecordState(true, false, null);
+        }
+    }
+
+    private static string GetDefaultAction(string loaderState, string runtime)
+    {
+        return (loaderState, runtime) switch
+        {
+            ("NO_LOADER", "Mono") => "DEPLOY_MONO_CANDIDATE",
+            ("NO_LOADER", "IL2CPP") => "DEPLOY_IL2CPP_CANDIDATE",
+            ("FOA_LOADER_MONO", "Mono") => "VALIDATE_OR_REPAIR_MONO_ONLY",
+            ("FOA_LOADER_IL2CPP", "IL2CPP") => "VALIDATE_OR_REPAIR_IL2CPP_ONLY",
+            ("FOA_LOADER_MONO", "IL2CPP") => "REQUIRE_CONFIRMED_MONO_TO_IL2CPP_MIGRATION",
+            ("FOA_LOADER_IL2CPP", "Mono") => "REQUIRE_CONFIRMED_IL2CPP_TO_MONO_MIGRATION",
+            ("KNOWN_STOCK_BEPINEX5", "Mono") => "REQUIRE_CONFIRMED_STOCK_BEPINEX5_ADOPTION",
+            ("KNOWN_STOCK_BEPINEX6", "IL2CPP") => "REQUIRE_CONFIRMED_STOCK_BEPINEX6_ADOPTION",
+            ("PARTIAL_OR_CORRUPT", _) => "DIAGNOSE_AND_RECOVER_FROM_RECEIPT_OR_JOURNAL",
+            ("MIXED_BACKENDS", _) => "REFUSE_ACTIVATION_REQUIRE_GUIDED_CLEANUP",
+            ("CUSTOM_BEPINEX", _) => "REFUSE_BY_DEFAULT_EXPERT_WORKFLOW_ONLY",
+            _ => "REFUSE_MUTATION"
+        };
+    }
+
+    private static string? GetDoorstopTargetAssembly(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+
+        var match = System.Text.RegularExpressions.Regex.Match(text, @"(?im)^\s*target_assembly\s*=\s*(.+?)\s*$");
+        return match.Success ? match.Groups[1].Value.Trim().Replace('/', '\\') : null;
+    }
+
+    private static string? TryReadAllText(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? File.ReadAllText(path) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string ReadString(JsonObject obj, string name)
+    {
+        return obj[name] is null ? string.Empty : obj[name]!.ToString();
+    }
+
+    private static string? NormalizeBackend(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+        if (value.Contains("il2cpp", StringComparison.OrdinalIgnoreCase))
+            return "IL2CPP";
+        return System.Text.RegularExpressions.Regex.IsMatch(value, @"\bmono\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            ? "Mono"
+            : null;
+    }
+
+    private sealed record LoaderRecordState(bool Present, bool Valid, string? Backend);
+}
 internal sealed record ToolRunView(int ExitCode, string Output, ToolJson? Parsed, JsonObject? Json);
 
 internal sealed record GateEvidence(string EvidenceRoot, string ScreenshotRoot, string JsonSummary, DateTime LastWriteUtc);
@@ -3964,7 +4452,7 @@ internal sealed class QuarantineManagerForm : Form
         if (_ownedIcon is not null)
             Icon = _ownedIcon;
 
-        Text = "FoA Mono Loader Quarantine Manager";
+        Text = "FoA Loader Quarantine Manager";
         StartPosition = FormStartPosition.CenterParent;
         MinimumSize = new Size(980, 680);
         Size = GetInitialSize();
@@ -4333,7 +4821,7 @@ internal sealed class ReportViewerForm : Form
         if (_ownedIcon is not null)
             Icon = _ownedIcon;
 
-        Text = "FoA Mono Loader Reports";
+        Text = "FoA Loader Reports";
         StartPosition = FormStartPosition.CenterParent;
         MinimumSize = new Size(1120, 720);
         Size = GetInitialSize();

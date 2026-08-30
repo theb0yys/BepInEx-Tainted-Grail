@@ -9,8 +9,8 @@ authority: PLANNING_AND_STATIC_DETECTOR_INPUT_ONLY
 repository: BepInEx-Tainted-Grail
 observed_branch: codex/foa-v5-loader-framework
 scope: FoA Loader IL2CPP backend planning and detector marker selection
-runtime_compatibility_claim: NOT_ESTABLISHED
-release_claim: NOT_ESTABLISHED
+runtime_compatibility_claim: ESTABLISHED_FOR_STEAM_PUBLIC_BUILD_24246014
+release_claim: LOCAL_RUNTIME_VALIDATED_NOT_PROMOTED
 ```
 
 This record captures the exact owner-local FoA IL2CPP runtime fingerprint and the inspected BepInEx6 IL2CPP upstream payload layout required before IL2CPP package implementation. It does not prove BepInEx6 launch, plugin load, generated interop completeness, migration/rollback safety, or release readiness.
@@ -22,12 +22,12 @@ This record captures the exact owner-local FoA IL2CPP runtime fingerprint and th
 | `docs/FOA_DUAL_BACKEND_LOADER_PLAN.md` | Controls the one-backend-active plan, loader state taxonomy, ownership separation, and next task chain. | Planning only; no release/runtime proof. |
 | `docs/FOA_MONO_LOADER.md` | Preserves current Mono lane identity: BepInEx 5.4.23.5, UnityDoorstop 4.5.0, Windows x64 Unity Mono, v5 plugin API. | Mono lane only. |
 | `docs/evidence/foa-il2cpp-runtime-fingerprint-steam-public-build-24246014-2026-08-30.json` | Immutable local runtime fingerprint for the current Steam public FoA IL2CPP install. | Owner-local static/runtime-file evidence only; no launch or compatibility proof. |
-| `docs/evidence/bepinex6-il2cpp-v6.0.0-pre.2-payload-layout-2026-08-30.json` | Download hash, extracted layout, Doorstop/CoreCLR config, and detector-required marker hashes for the selected BepInEx6 IL2CPP zip. | Static payload inspection only; no FoA deployment proof. |
+| `docs/evidence/bepinex6-il2cpp-be785-payload-layout-and-runtime-2026-08-30.json` | Download hash, extracted layout, marker hashes, and local FoA metadata 31.1 interop/plugin-load receipts for the selected BepInEx6 IL2CPP zip. | Applies to captured Steam public build `24246014`; future game or loader builds require revalidation. |
 | `../documents/research/intake/universal-foa-loader-packaging-runtime-detection-cleaned-derivative-2026-08-27.md` | Research context for one adaptive distribution, fail-closed detection, stock/custom/mixed states, and ownership receipts. | E1 intake; exact detector/release still require validation. |
 | `../documents/research/intake/universal-foa-loader-state-machine-interop-lifecycle-cleaned-derivative-2026-08-27.md` | Research context for component ownership, rollback, BepInEx IL2CPP interop generation, cache invalidation inputs, and exact FoA fingerprint requirement. | E1 intake; no runtime behaviour proof. |
-| BepInEx GitHub release page for `v6.0.0-pre.2` | Public upstream release candidate identity: tag `v6.0.0-pre.2`, commit `5362580`, pre-release state, and v5 plugin incompatibility warning. | Upstream release metadata only. |
+| BepInEx bleeding-edge build `785` | Official upstream artifact identity: build `785`, commit `6abdba4`, and Unity IL2CPP Windows x64 payload. | Upstream build metadata only. |
 | BepInEx Unity IL2CPP installation docs | Confirms Unity IL2CPP package family and first-run interop generation behavior. | Generic BepInEx docs; not FoA-specific proof. |
-| BepInEx `Il2CppInteropManager.cs` at `v6.0.0-pre.2` | Confirms upstream generation inputs: `GameAssembly.dll`, `global-metadata.dat`, Unity base libraries, Cpp2IL, Il2CppInterop generator, and `assembly-hash.txt`. | Source behavior only; does not prove FoA output completeness. |
+| BepInEx `Il2CppInteropManager.cs` at commit `6abdba4` | Confirms upstream generation inputs: `GameAssembly.dll`, `global-metadata.dat`, Unity base libraries, Cpp2IL, Il2CppInterop generator, and `assembly-hash.txt`. | Source behavior is paired with the local runtime receipt for this FoA build. |
 
 ## FoA IL2CPP Runtime Fingerprint
 
@@ -94,16 +94,16 @@ This is the exact hazard the dual-backend detector is meant to catch: the game r
 ## BepInEx6 IL2CPP Payload Selection
 
 ```text
-candidate_status: PAYLOAD_DOWNLOADED_HASHED_AND_LAYOUT_INSPECTED
+candidate_status: PAYLOAD_HASHED_LAYOUT_INSPECTED_AND_FOA_RUNTIME_VALIDATED
 upstream_project: BepInEx/BepInEx
-tag: v6.0.0-pre.2
-commit: 5362580
+build: 785
+commit: 6abdba4
 runtime_package_family: Unity.IL2CPP-win-x64
-asset_name: BepInEx-Unity.IL2CPP-win-x64-6.0.0-pre.2.zip
-asset_sha256: 616ec7eb06cf11b2a0000e8fcef04d1b12bb58e84a2e0bdac9523234fc193ceb
-asset_length_bytes: 34146254
-payload_layout_record: docs/evidence/bepinex6-il2cpp-v6.0.0-pre.2-payload-layout-2026-08-30.json
-release_state: PRE_RELEASE
+asset_name: BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.785+6abdba4.zip
+asset_sha256: 2a7cbf74d26abe4765c3e662db1721b923bac39849ebfef2ca5dc7de7e2d9b7f
+asset_length_bytes: 34335572
+payload_layout_record: docs/evidence/bepinex6-il2cpp-be785-payload-layout-and-runtime-2026-08-30.json
+release_state: BLEEDING_EDGE_PINNED
 v5_plugin_compatibility: NOT_COMPATIBLE
 payload_lock: STATIC_LAYOUT_CAPTURED_NOT_RELEASE_LOCKED
 ```
@@ -130,7 +130,7 @@ dotnet_version_file:
 
 ## Detector Marker Set
 
-The detector's BepInEx6 IL2CPP required marker set is now sourced from the inspected `v6.0.0-pre.2` `Unity.IL2CPP-win-x64` payload:
+The detector's BepInEx6 IL2CPP required marker set is sourced from inspected bleeding-edge build `785` `Unity.IL2CPP-win-x64` payload:
 
 ```text
 BepInEx\core\BepInEx.Core.dll
@@ -152,15 +152,15 @@ dotnet\hostpolicy.dll
 
 The detector also requires the root `winhttp.dll` and `doorstop_config.ini` to target `BepInEx\core\BepInEx.Unity.IL2CPP.dll` before classifying a BepInEx6 IL2CPP install as complete.
 
-`BepInEx\core\BepInEx.Unity.IL2CPP.Hook.dll` was removed as a marker because it is absent from the inspected `v6.0.0-pre.2` archive.
+`BepInEx\core\BepInEx.Unity.IL2CPP.Hook.dll` remains excluded because it is absent from inspected build `785`.
 
 ## Remaining Limits
 
-- This record proves local FoA IL2CPP file identity, not BepInEx6 launch.
-- It proves upstream payload hash/layout, not successful FoA deployment.
-- It updates static detection markers, not install, migration, rollback, or interop generation code.
-- It does not approve mutating the live current game root.
+- Build `785` reached BepInEx chainloader startup complete on the captured FoA build, generated metadata `31.1` interop assemblies, and loaded FoA Mod Manager, Quick Start, and Tainted Framework.
+- The runtime result is scoped to Steam public build `24246014`, game version `1.25.029`, Unity `6000.0.64f1`, and BepInEx commit `6abdba4`.
+- Migration between active Mono and IL2CPP backends still requires the separately specified rollback-backed migration path.
+- Any FoA, BepInEx, Cpp2IL, or Il2CppInterop update requires a new runtime receipt.
 
 ## Next Researched Task
 
-- Implement the IL2CPP package manifest/install-receipt lane and migration guard on a disposable copy of the captured Steam public IL2CPP build, using the captured BepInEx6 payload marker set and refusing the live `FOA_LOADER_MONO` on IL2CPP state until rollback evidence exists.
+- Implement and validate rollback-backed Mono-to-IL2CPP migration using the runtime-proven build `785` payload.

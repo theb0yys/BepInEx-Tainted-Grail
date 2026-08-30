@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "foa-bepinex6-il2cpp-payload-layout-v1",
+  "inspectedAtUtc": "2026-08-30T14:55:00Z",
+  "source": {
+    "project": "BepInEx/BepInEx",
+    "build": 785,
+    "commit": "6abdba4",
+    "assetName": "BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.785+6abdba4.zip",
+    "url": "https://builds.bepinex.dev/projects/bepinex_be/785/BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.785%2B6abdba4.zip",
+    "length": 34335572,
+    "sha256": "2a7cbf74d26abe4765c3e662db1721b923bac39849ebfef2ca5dc7de7e2d9b7f"
+  },
+  "extractedLayout": {
+    "fileCount": 228,
+    "directoryCount": 5,
+    "topLevelEntries": [
+      ".doorstop_version",
+      "BepInEx/",
+      "changelog.txt",
+      "doorstop_config.ini",
+      "dotnet/",
+      "winhttp.dll"
+    ],
+    "bepInExCoreFileCount": 37
+  },
+  "doorstopConfig": {
+    "sha256": "7daebb02054747faee66c875a778e0e8d54dad24dd460e1fb69aa31378d9ea8f",
+    "targetAssembly": "BepInEx\\core\\BepInEx.Unity.IL2CPP.dll",
+    "il2CppCoreClrPath": "dotnet\\coreclr.dll",
+    "il2CppCorlibDir": "dotnet"
+  },
+  "detectorRequiredMarkers": [
+    { "path": "BepInEx\\core\\BepInEx.Core.dll", "length": 138240, "sha256": "352aacc2d5356489a00891f76db28b6463c81d25bcb02f90035171a669b7e35b" },
+    { "path": "BepInEx\\core\\BepInEx.Preloader.Core.dll", "length": 52736, "sha256": "ec168752c9a885d9fe035370ac2dbd8b52b91b24cb60fbc425cfcbee5436dae9" },
+    { "path": "BepInEx\\core\\BepInEx.Unity.Common.dll", "length": 13824, "sha256": "8a15faf3191ba107d6a4ac7c61b89e2e030a23b9e74d74773f54572baa3a39c7" },
+    { "path": "BepInEx\\core\\BepInEx.Unity.IL2CPP.dll", "length": 101888, "sha256": "62c8246a3076bfe459ec80c482381228d0eb1dde3434fe97ae5255fef406fe72" },
+    { "path": "BepInEx\\core\\BepInEx.Unity.IL2CPP.dll.config", "length": 456, "sha256": "ea4436344d4cc4c29f3382655c99828ace3df659107cb2e6b985227027e48cd6" },
+    { "path": "BepInEx\\core\\Cpp2IL.Core.dll", "length": 394240, "sha256": "a7ae866298472bfa5176c1b5b71adfa9fe6e2f1deef7b8d50f063c0e2c0ba258" },
+    { "path": "BepInEx\\core\\Il2CppInterop.Common.dll", "length": 41472, "sha256": "070e04f2276a8963a6d2a7eb52d43b644f3ae9aa3816c34541124d3862f1b37f" },
+    { "path": "BepInEx\\core\\Il2CppInterop.Generator.dll", "length": 219648, "sha256": "95364bf2686f50d114784e482a0e78c472f6a649d07ea31a075328b2b756899d" },
+    { "path": "BepInEx\\core\\Il2CppInterop.HarmonySupport.dll", "length": 26624, "sha256": "f7612ea2e5a4d473b771f34ee3b20cf32dc0c4ecea0185416474999a17fbcc07" },
+    { "path": "BepInEx\\core\\Il2CppInterop.Runtime.dll", "length": 284672, "sha256": "65ab051a681c2c1e52df7596ff738be401aae72cff882ff18241cf54a3ea38a4" },
+    { "path": "BepInEx\\core\\LibCpp2IL.dll", "length": 312320, "sha256": "dd3bd5417cac3fd203b906a90dbae6719136e61f43c2b4eed55f56242bb10a14" },
+    { "path": "BepInEx\\core\\dobby.dll", "length": 205312, "sha256": "8015de7d867245a1095d13947a63763878e4cf5fd3d3089b63cc39200b055ded" },
+    { "path": "dotnet\\.version", "length": 49, "sha256": "4052ab33b00d0411fc9ce103ac9d51564cf8630fddb7464d82ddcc168d4d302c" },
+    { "path": "dotnet\\coreclr.dll", "length": 5123200, "sha256": "04377968c540f704aae92ecb0ec9bbfd5fddfe226dfca30aa3eeb52006a44fd8" },
+    { "path": "dotnet\\hostpolicy.dll", "length": 392320, "sha256": "3eee1bf88acdac74aedea15eb4ba2c4410d2082184266cd929c1310462115095" }
+  ],
+  "runtimeValidation": {
+    "validatedAtUtc": "2026-08-30T15:03:00Z",
+    "steamPublicBuild": "24246014",
+    "gameVersion": "1.25.029",
+    "unityVersion": "6000.0.64f1",
+    "metadataVersion": "31.1",
+    "interopFileCount": 223,
+    "logPath": "BepInEx/LogOutput.log",
+    "receipts": [
+      "Cpp2IL initialized metadata version 31.1",
+      "Il2CppInteropGen completed and wrote assemblies",
+      "FoA Mod Manager 0.7.6 loaded",
+      "Quick Start 0.3.0 loaded",
+      "Tainted Framework 0.1.37 loaded",
+      "Chainloader startup complete"
+    ]
+  },
+  "supersedes": {
+    "record": "bepinex6-il2cpp-v6.0.0-pre.2-payload-layout-2026-08-30.json",
+    "reason": "BepInEx 6.0.0-pre.2 failed on FoA metadata version 31 because its LibCpp2IL supported only metadata versions 23-29."
+  },
+  "claimLimits": [
+    "Runtime validation is scoped to the captured FoA Steam public build and exact upstream asset hash.",
+    "The local launch proves interop generation and plugin startup, not every plugin feature or gameplay mutation.",
+    "Mono-to-IL2CPP migration and rollback remain separately gated."
+  ]
+}
