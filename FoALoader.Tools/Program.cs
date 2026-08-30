@@ -907,7 +907,7 @@ internal sealed class MainForm : Form
         };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, ReportPageButtonWidth("Copy Bundle Path") + 16));
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
         panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         var title = new Label
@@ -921,10 +921,9 @@ internal sealed class MainForm : Form
         panel.Controls.Add(title, 0, 0);
 
         var copyButton = ActionButton("Copy Bundle Path", CopySupportBundlePath, compact: true);
-        copyButton.Margin = new Padding(8, 0, 0, 4);
+        copyButton.Margin = new Padding(8, 0, 0, 8);
         copyButton.MinimumSize = new Size(ReportPageButtonWidth("Copy Bundle Path"), 36);
-        panel.Controls.Add(copyButton, 1, 0);
-        panel.SetRowSpan(copyButton, 2);
+        panel.Controls.Add(copyButton, 1, 1);
 
         var actions = new FlowLayoutPanel
         {
@@ -1151,6 +1150,9 @@ internal sealed class MainForm : Form
     private Task RunPluginInventoryAsync()
     {
         var deploymentRoot = _deploymentRoot.Text.Trim();
+        if (FoALoaderContextDetector.Detect(deploymentRoot).Runtime == "IL2CPP")
+            return RunIl2CppHealthAction("Plugin Inventory");
+
         var packageRoot = _packageRoot.Text.Trim();
         var script = ResolveToolScript(packageRoot, "Test-FoAMonoLoaderPlugins.ps1");
 
@@ -1383,6 +1385,9 @@ internal sealed class MainForm : Form
     private Task RunLogDiagnosticsAsync()
     {
         var deploymentRoot = _deploymentRoot.Text.Trim();
+        if (FoALoaderContextDetector.Detect(deploymentRoot).Runtime == "IL2CPP")
+            return RunIl2CppHealthAction("Log Diagnostics");
+
         var packageRoot = _packageRoot.Text.Trim();
         var script = ResolveToolScript(packageRoot, "Test-FoAMonoLoaderLogDiagnostics.ps1");
 
@@ -1404,6 +1409,9 @@ internal sealed class MainForm : Form
     private Task RunFullDiagnosticsAsync()
     {
         var deploymentRoot = _deploymentRoot.Text.Trim();
+        if (FoALoaderContextDetector.Detect(deploymentRoot).Runtime == "IL2CPP")
+            return RunIl2CppHealthAction("Full Diagnostics");
+
         var packageRoot = _packageRoot.Text.Trim();
         var script = ResolveToolScript(packageRoot, "Invoke-FoAMonoLoaderDiagnostics.ps1");
 
@@ -1422,6 +1430,113 @@ internal sealed class MainForm : Form
             "-NoThrow"
         });
     }
+
+    private Task RunIl2CppHealthAction(string action)
+    {
+        var root = _deploymentRoot.Text.Trim();
+        var health = InspectIl2CppHealth(root);
+        var findings = new List<Finding>();
+
+        if (!health.LoaderHealthy)
+            findings.Add(new Finding("Error", "IL2CPP-001", "loader", root, "The IL2CPP loader marker set or ownership record is incomplete."));
+        if (!health.LogPresent)
+            findings.Add(new Finding("Error", "IL2CPP-002", "runtime-log", health.LogPath, "BepInEx LogOutput.log was not found."));
+        if (health.ErrorLines.Count > 0)
+            findings.Add(new Finding("Error", "IL2CPP-003", "runtime-log", health.LogPath, $"BepInEx logged {health.ErrorLines.Count} error line(s)."));
+        if (!health.StartupComplete)
+            findings.Add(new Finding("Error", "IL2CPP-004", "runtime-log", health.LogPath, "BepInEx chainloader startup has not completed."));
+        if (health.InteropFileCount == 0)
+            findings.Add(new Finding("Error", "IL2CPP-005", "interop", Path.Combine(root, "BepInEx", "interop"), "No generated IL2CPP interop assemblies were found."));
+
+        var status = findings.Count == 0 ? "PASS" : "FAIL";
+        var state = findings.Count == 0 ? "IL2CPP_DIAGNOSTICS_HEALTHY" : "IL2CPP_DIAGNOSTICS_FAILED";
+        var summary = action switch
+        {
+            "Plugin Inventory" when findings.Count == 0 => $"{health.LoadedPlugins.Count} IL2CPP plugins loaded successfully.",
+            "Log Diagnostics" when findings.Count == 0 => "BepInEx IL2CPP log is clean; chainloader startup completed.",
+            _ when findings.Count == 0 => $"IL2CPP loader healthy; {health.LoadedPlugins.Count} plugins loaded; {health.InteropFileCount} interop assemblies present.",
+            _ => $"IL2CPP diagnostics found {findings.Count} blocking issue(s)."
+        };
+        var output = BuildIl2CppHealthReport(health);
+
+        SetResult(status, state, summary, findings, output);
+        _diagnosticsSummary.Text = output;
+        _pluginInventory.Text = health.LoadedPlugins.Count == 0
+            ? "No loaded IL2CPP plugins were found in the current BepInEx log."
+            : "Loaded IL2CPP plugins:" + Environment.NewLine + string.Join(Environment.NewLine, health.LoadedPlugins.Select(plugin => $"- {plugin}"));
+        _logDiagnostics.Text = output;
+        UpdateHealthDashboard(root, null);
+        SelectReportPage(action == "Plugin Inventory" ? "Plugin Inventory" : action == "Log Diagnostics" ? "Log Diagnostics" : "Diagnostics Summary");
+        return Task.CompletedTask;
+    }
+
+    private static Il2CppHealth InspectIl2CppHealth(string root)
+    {
+        var context = FoALoaderContextDetector.Detect(root);
+        var logPath = Path.Combine(root, "BepInEx", "LogOutput.log");
+        var lines = File.Exists(logPath) ? File.ReadAllLines(logPath) : Array.Empty<string>();
+        var loadedPlugins = lines
+            .Where(line => line.Contains("Loading [", StringComparison.Ordinal))
+            .Select(line =>
+            {
+                var start = line.IndexOf("Loading [", StringComparison.Ordinal) + "Loading [".Length;
+                var end = line.IndexOf(']', start);
+                return end > start ? line[start..end] : line[start..];
+            })
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var errors = lines.Where(line => line.StartsWith("[Error", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var startupComplete = lines.Any(line => line.Contains("Chainloader startup complete", StringComparison.OrdinalIgnoreCase));
+        var typeScanWarnings = lines.Count(line => line.Contains("ReflectionTypeLoadException", StringComparison.OrdinalIgnoreCase));
+        var interopRoot = Path.Combine(root, "BepInEx", "interop");
+        var interopFileCount = Directory.Exists(interopRoot)
+            ? Directory.EnumerateFiles(interopRoot, "*.dll", SearchOption.TopDirectoryOnly).Count()
+            : 0;
+
+        return new Il2CppHealth(
+            context.LoaderState == "FOA_LOADER_IL2CPP" && context.BepInEx6Complete,
+            File.Exists(logPath),
+            startupComplete,
+            interopFileCount,
+            loadedPlugins,
+            errors,
+            typeScanWarnings,
+            logPath);
+    }
+
+    private static string BuildIl2CppHealthReport(Il2CppHealth health)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine("FoA IL2CPP Loader Diagnostics");
+        builder.AppendLine();
+        builder.AppendLine($"Loader markers: {(health.LoaderHealthy ? "complete" : "incomplete")}");
+        builder.AppendLine($"Chainloader startup: {(health.StartupComplete ? "complete" : "not complete")}");
+        builder.AppendLine($"Loaded plugins: {health.LoadedPlugins.Count}");
+        foreach (var plugin in health.LoadedPlugins)
+            builder.AppendLine($"- {plugin}");
+        builder.AppendLine($"Interop assemblies: {health.InteropFileCount}");
+        builder.AppendLine($"BepInEx errors: {health.ErrorLines.Count}");
+        builder.AppendLine($"Non-fatal Harmony type-scan warnings: {health.TypeScanWarningCount}");
+        builder.AppendLine($"Log: {health.LogPath}");
+        if (health.ErrorLines.Count > 0)
+        {
+            builder.AppendLine();
+            builder.AppendLine("Errors:");
+            foreach (var line in health.ErrorLines.Take(10))
+                builder.AppendLine(line);
+        }
+        return builder.ToString();
+    }
+
+    private sealed record Il2CppHealth(
+        bool LoaderHealthy,
+        bool LogPresent,
+        bool StartupComplete,
+        int InteropFileCount,
+        IReadOnlyList<string> LoadedPlugins,
+        IReadOnlyList<string> ErrorLines,
+        int TypeScanWarningCount,
+        string LogPath);
 
     private Task RunSupportBundleAsync()
     {
@@ -2599,6 +2714,24 @@ internal sealed class MainForm : Form
         var pluginInventory = ReadJsonObject(Path.Combine(root, "FoALoader", "reports", "plugin-inventory", "FoALoaderPluginInventory_latest.json"));
         var logDiagnostics = ReadJsonObject(Path.Combine(root, "FoALoader", "reports", "log-diagnostics", "FoALoaderLogDiagnostics_latest.json"));
         var manifest = ReadJsonObject(Path.Combine(root, "FoALoader.manifest.json"));
+
+        if (string.Equals(context.Runtime, "IL2CPP", StringComparison.OrdinalIgnoreCase))
+        {
+            var health = InspectIl2CppHealth(root);
+            UpdateLoaderCard(context, null, null);
+            UpdatePackageCard(root, _packageRoot.Text.Trim(), context, manifest, null);
+            SetHealthCard(
+                "Plugins",
+                health.StartupComplete && health.LoadedPlugins.Count > 0 ? "PASS" : "FAIL",
+                health.StartupComplete ? $"{health.LoadedPlugins.Count} IL2CPP plugins loaded successfully." : "IL2CPP chainloader startup is incomplete.");
+            SetHealthCard(
+                "Logs",
+                health.LogPresent && health.ErrorLines.Count == 0 && health.StartupComplete ? "PASS" : "FAIL",
+                health.LogPresent
+                    ? $"{health.ErrorLines.Count} errors; chainloader {(health.StartupComplete ? "complete" : "incomplete")}."
+                    : "BepInEx LogOutput.log was not found.");
+            return;
+        }
 
         UpdateLoaderCard(context, diagnostics, parsed);
         UpdatePackageCard(root, _packageRoot.Text.Trim(), context, manifest, diagnostics);
@@ -3986,7 +4119,17 @@ internal sealed record LoaderRuntimeContext(
     }
 
     public string Summary => $"{Runtime} / {LoaderState}; declared {DeclaredBackend ?? "none"}; desired {DesiredBackendDefault ?? "unknown"}; action {DefaultAction}";
-    public string DashboardDetail => $"{Runtime}; {LoaderState}; declared {DeclaredBackend ?? "none"}; action {DefaultAction}.";
+    public string DashboardDetail => LoaderState switch
+    {
+        "FOA_LOADER_IL2CPP" => "IL2CPP active; BepInEx 6 loader installed and healthy.",
+        "FOA_LOADER_MONO" => "Mono active; BepInEx 5 loader installed and healthy.",
+        "NO_LOADER" => $"{Runtime} game detected; no FoA Loader is installed.",
+        "KNOWN_STOCK_BEPINEX5" => "Mono game detected with an unmanaged BepInEx 5 installation.",
+        "KNOWN_STOCK_BEPINEX6" => "IL2CPP game detected with an unmanaged BepInEx 6 installation.",
+        "MIXED_BACKENDS" => "Conflicting Mono and IL2CPP loader files detected.",
+        "PARTIAL_OR_CORRUPT" => $"The {Runtime} loader installation is incomplete or damaged.",
+        _ => $"{Runtime} runtime detected; loader state needs attention."
+    };
 }
 
 internal static class FoALoaderContextDetector
@@ -4399,15 +4542,33 @@ internal static class ToolProcess
 {
     public static async Task<(int ExitCode, string Output, string Error)> RunAsync(string fileName, IEnumerable<string> arguments, string workingDirectory)
     {
+        var executable = fileName;
+        var isWindowsPowerShell = string.Equals(fileName, "powershell.exe", StringComparison.OrdinalIgnoreCase);
+        if (isWindowsPowerShell)
+        {
+            var systemDirectory = Environment.GetFolderPath(Environment.SpecialFolder.System);
+            var systemPowerShell = Path.Combine(systemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+            if (File.Exists(systemPowerShell))
+                executable = systemPowerShell;
+        }
+
         var startInfo = new ProcessStartInfo
         {
-            FileName = fileName,
+            FileName = executable,
             WorkingDirectory = workingDirectory,
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             CreateNoWindow = true
         };
+
+        if (isWindowsPowerShell)
+        {
+            var systemModules = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "Modules");
+            var existingModulePath = startInfo.Environment.TryGetValue("PSModulePath", out var modulePath) ? modulePath : null;
+            if (Directory.Exists(systemModules) && (string.IsNullOrWhiteSpace(existingModulePath) || !existingModulePath.Split(Path.PathSeparator).Contains(systemModules, StringComparer.OrdinalIgnoreCase)))
+                startInfo.Environment["PSModulePath"] = string.IsNullOrWhiteSpace(existingModulePath) ? systemModules : systemModules + Path.PathSeparator + existingModulePath;
+        }
 
         foreach (var argument in arguments)
             startInfo.ArgumentList.Add(argument);
