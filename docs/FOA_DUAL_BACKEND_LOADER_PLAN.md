@@ -19,7 +19,7 @@ This plan defines the route for FoA Loader support for both current FoA runtime 
 | Root repository process | `../AGENTS.md`, research-before-action, source-authority, protected-file, workflow sections | Requires researched, scoped, evidence-bound action and protected-path avoidance. | Does not prove loader behavior. |
 | Planning process | `../documents/process/planning/planning-process.md` lines 48-63 | Defines planning output fields: scope, intended paths, owner, approach, evidence, prerequisites, validation, rollback, out-of-scope, and status. | Planning only; successful planning is not implementation permission by itself. |
 | Research authority lock | `../documents/AGENTS.md`, `../documents/research/AGENTS.md` | Keeps unreviewed or inferred claims out of authoritative surfaces. | Does not restrict this explicitly named target path, but still limits authority claims. |
-| Current Mono loader docs | `docs/FOA_MONO_LOADER.md` lines 3-15 and 109-154 | Establishes the existing Mono track as BepInEx 5.4.23.5, UnityDoorstop 4.5.0, Windows x64 Unity Mono, latest documented package 1.13.0, and v5 API preservation. | Does not prove IL2CPP support or live launch state. |
+| Current Mono loader docs | `docs/FOA_MONO_LOADER.md` lines 3-15 and 109-155 | Establishes the existing Mono track as BepInEx 5.4.23.5, UnityDoorstop 4.5.0, Windows x64 Unity Mono, latest documented package 1.13.1, and v5 API preservation. | Does not prove IL2CPP support or live launch state. |
 | Current Mono build/package source | `build.cake` lines 7-10, 100-151, and 330-386 | Shows current package identity, helper scripts, diagnostics roots, installed-state fields, and Mono package layout. | Current source inspection only; no build or package validation was run for this plan. |
 | Current Mono static package gate | `scripts/foa-loader/Test-FoAMonoLoaderPackageLayout.ps1` lines 34-38, 117-128, 342-432, 508-565, 668-701 | Keeps the current lane pinned to BepInEx 5.4.23.5 and rejects mixed v6 Mono preloader markers in the v5 layout. | Mono static gate; no IL2CPP lane exists here yet. |
 | Universal loader packaging intake | `../documents/research/intake/universal-foa-loader-packaging-runtime-detection-cleaned-derivative-2026-08-27.md` lines 65-77, 277-291, 320-331, 690-708, 814-846 | Supports one offline adaptive distribution as a research hypothesis, one active payload, fail-closed states, file ownership receipts, and rejection of whole-`BepInEx/` ownership. | Intake is not product decision, release approval, or implementation authority. |
@@ -59,7 +59,7 @@ runtime: Windows x64 Unity Mono
 BepInEx: 5.4.23.5
 Doorstop: 4.5.0 official Windows verbose build
 package docs: docs/FOA_MONO_LOADER.md
-current documented package version: 1.13.0
+current documented package version: 1.13.1
 plugin API surface: BepInEx v5, BepInEx.dll, BepInPlugin, BaseUnityPlugin
 ```
 

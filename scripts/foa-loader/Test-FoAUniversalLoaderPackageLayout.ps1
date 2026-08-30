@@ -200,7 +200,7 @@ Assert-True (-not (Test-Path -LiteralPath (Join-Path $PackageRoot "$il2cppRoot\B
 $manifest = Read-Json 'FoALoader.universal.manifest.json'
 Assert-True ($manifest.schemaVersion -eq 'foa-universal-loader-manifest-v1') 'Universal manifest schemaVersion is wrong.'
 Assert-True ($manifest.package -eq 'FoA Universal Loader') 'Universal manifest package identity is wrong.'
-Assert-True ($manifest.version -eq '1.13.0') 'Universal manifest version must follow the FoA loader version.'
+Assert-True ($manifest.version -eq '1.13.1') 'Universal manifest version must follow the FoA loader version.'
 Assert-True ($manifest.activationModel -eq 'EXACTLY_ONE_BACKEND_ACTIVE') 'Universal manifest must enforce exactly-one-backend-active.'
 Assert-True ($manifest.components.Il2CppBepInEx -eq '6.0.0-be.785+6abdba4') 'Universal manifest must record the selected BepInEx6 IL2CPP version.'
 Assert-True ($manifest.components.Il2CppBepInExAssetSha256 -eq 'sha256:2a7cbf74d26abe4765c3e662db1721b923bac39849ebfef2ca5dc7de7e2d9b7f') 'Universal manifest must record the selected BepInEx6 IL2CPP zip hash.'

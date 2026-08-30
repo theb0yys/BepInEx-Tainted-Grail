@@ -8,7 +8,7 @@ const string DOORSTOP_VER = "4.5.0";
 const string DOORSTOP_WIN_FLAVOR = "verbose";
 const string FOA_LOADER_PACKAGE = "FoA Mono Loader";
 const string FOA_UNIVERSAL_LOADER_PACKAGE = "FoA Universal Loader";
-const string FOA_LOADER_VERSION = "1.13.0";
+const string FOA_LOADER_VERSION = "1.13.1";
 const string FOA_UNIVERSAL_LOADER_DISTRIBUTION = "win_x64_universal";
 const string BEPINEX6_IL2CPP_VERSION = "6.0.0-be.785+6abdba4";
 const string BEPINEX6_IL2CPP_TAG = "bepinex_be/785";
@@ -166,6 +166,8 @@ void WriteFoaLoaderManifest(DirectoryPath distArchDir, string os, string arch)
                 ["desktopToolPackaging"] = "framework-dependent-multi-file",
                 ["desktopToolRuntime"] = "Microsoft.WindowsDesktop.App 8",
                 ["scannerFriendlyPackaging"] = true,
+                ["scriptExecutionModel"] = "plain-text-files-verified-against-embedded-sha256-allowlist",
+                ["selfExtractingDesktopBundle"] = false,
                 ["desktopPaintCrashRegressionGate"] = true,
                 ["desktopToolSigningState"] = "unsigned-dev-build",
                 ["signingReadiness"] = "FoALoader\\scripts\\Test-FoALoaderSigningReadiness.ps1",
@@ -283,7 +285,9 @@ void WriteFoaUniversalLoaderManifest(DirectoryPath universalDir)
                 ["Il2CppBepInExCommit"] = BEPINEX6_IL2CPP_COMMIT,
                 ["Il2CppBepInExAsset"] = BEPINEX6_IL2CPP_ASSET_NAME,
                 ["Il2CppBepInExAssetSha256"] = "sha256:" + BEPINEX6_IL2CPP_SHA256,
-                ["Il2CppBepInExAssetUrl"] = BEPINEX6_IL2CPP_URL
+                ["Il2CppBepInExAssetUrl"] = BEPINEX6_IL2CPP_URL,
+                ["scriptExecutionModel"] = "plain-text-files-verified-against-embedded-sha256-allowlist",
+                ["selfExtractingDesktopBundle"] = false
             },
             ["backends"] = new Dictionary<string, object>[]
             {
@@ -610,6 +614,9 @@ void CreateFoaUniversalPackage(DirectoryPath distDir, string changelog)
         "The root archive is intentionally inactive. Native Doorstop files live only inside backend payload folders until a detector-backed deployment selects one backend.\r\n" +
         "The Mono backend preserves BepInEx 5.4.23.5 and UnityDoorstop 4.5.0 verbose Windows x64 behavior.\r\n" +
         "The IL2CPP backend is sourced from pinned BepInEx bleeding-edge build 785 Unity.IL2CPP win-x64, asset SHA-256 sha256:" + BEPINEX6_IL2CPP_SHA256 + ".\r\n" +
+        "FoALoader.Tools uses framework-dependent multi-file packaging and does not self-extract binaries or scripts at launch.\r\n" +
+        "PowerShell helpers remain readable files; before launch the desktop tool rejects unexpected or modified scripts using an SHA-256 allowlist embedded in FoALoader.Tools.dll.\r\n" +
+        "The helper scripts contain no encoded-command payload, dynamic Invoke-Expression, network download, or Microsoft Defender exclusion behavior.\r\n" +
         "BepInEx 5 Mono plugins are not compatible with the BepInEx 6 IL2CPP lane.\r\n" +
         "Migration over an already active opposite backend is refused until backup and rollback validation exists.\r\n");
     FileWriteText(universalDir + File("FoALoader.universal-upload-checklist.txt"),
@@ -618,7 +625,9 @@ void CreateFoaUniversalPackage(DirectoryPath distDir, string changelog)
         "2. Include FoALoader.universal-security-notes.txt in the upload description or moderator note.\r\n" +
         "3. Explain that the archive root is inactive and backend native proxy files are nested under FoALoader\\backends.\r\n" +
         "4. Verify the package with FoALoader\\scripts\\Test-FoAUniversalLoaderPackageLayout.ps1.\r\n" +
-        "5. Preserve the build 24246014 runtime receipt proving metadata 31.1 interop generation and FoA plugin loading; validate again after any FoA or BepInEx update.\r\n");
+        "5. Sign and timestamp FoALoader.Tools.exe and FoALoader.Tools.dll with the same trusted publisher identity before a public release when a certificate is available.\r\n" +
+        "6. Scan both the zip and extracted package with current Microsoft Defender definitions.\r\n" +
+        "7. Preserve the build 24246014 runtime receipt proving metadata 31.1 interop generation and FoA plugin loading; validate again after any FoA or BepInEx update.\r\n");
     FileWriteText(universalDir + File("changelog.txt"), changelog);
 
     WriteFoaIl2CppBackendManifest(il2cppBackendDir);
@@ -714,9 +723,12 @@ Task("MakeDist")
                 "The root winhttp.dll is the UnityDoorstop proxy DLL used by BepInEx to bootstrap Unity Mono games.\r\n" +
                 "FoALoader.Tools.exe is an unsigned framework-dependent .NET Windows Forms launcher/validator targeting Microsoft.WindowsDesktop.App 8.\r\n" +
                 "FoALoader.Tools.dll contains the embedded UI/logo resources; no loose UI asset directory is shipped.\r\n" +
+                "The desktop application is not a single-file or self-extracting bundle.\r\n" +
                 "README_FIRST_EXTRACT_ALL.txt explains the required multi-file desktop launch layout.\r\n" +
                 "FoALoader.Tools writes crash details to FoALoader\\logs\\tools\\FoALoader.Tools.crash.log, falls back to the user temp FoALoader\\logs\\tools folder if Windows blocks the adjacent log path, and quarantines malformed report JSON under FoALoader\\reports\\quarantine.\r\n" +
                 "FoALoader\\scripts contains plain-text PowerShell validation, repair, duplicate-plugin resolver, quarantine-manager, support-bundle, deterministic log-diagnostics, and log-organization tools.\r\n" +
+                "Before launching PowerShell, FoALoader.Tools rejects unexpected or modified helper scripts using an SHA-256 allowlist embedded in FoALoader.Tools.dll; command and encoded-command launch modes are refused.\r\n" +
+                "The packaged helper scripts contain no encoded-command payload, dynamic Invoke-Expression, network download, or Microsoft Defender exclusion behavior.\r\n" +
                 "FoALoader\\scripts\\Manage-FoAMonoLoaderPluginQuarantine.ps1 lists duplicate-plugin quarantine files, restores a selected DLL only back under BepInEx\\plugins, refuses overwrites, and exports before/after duplicate-resolution evidence to FoALoader\\reports\\quarantine-manager.\r\n" +
                 "FoALoader\\scripts\\Test-FoALoaderSigningReadiness.ps1 records current unsigned-dev or signed-release state for FoALoader.Tools.*.\r\n" +
                 "File hashes are recorded in FoALoader.manifest.json and the release zip has .sha256 and .attestation.json sidecars.\r\n");

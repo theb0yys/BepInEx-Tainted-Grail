@@ -34,7 +34,7 @@ $props = Read-RepoFile 'Directory.Build.props'
 Assert-True ($props -match '<BepInExVersionPrefix>5\.4\.23\.5</BepInExVersionPrefix>') 'BepInEx v5.4.23.5 must remain the Phase 1 FoA Mono baseline.'
 
 $build = Read-RepoFile 'build.cake'
-Assert-True ($build -match 'const string FOA_LOADER_VERSION = "1\.13\.0";') 'FoA Mono Loader product version must be 1.13.0 for latest gate-evidence shortcut workflow.'
+Assert-True ($build -match 'const string FOA_LOADER_VERSION = "1\.13\.1";') 'FoA Mono Loader product version must be 1.13.1 for the script-integrity release.'
 Assert-True ($build -match 'const string DOORSTOP_VER = "4\.5\.0";') 'UnityDoorstop 4.5.0 must remain pinned.'
 Assert-True ($build -match 'const string DOORSTOP_WIN_FLAVOR = "verbose";') 'FoA Windows packages must use the official verbose Doorstop build for native bootstrap diagnostics.'
 Assert-True ($build -match 'doorstop_win_\{DOORSTOP_WIN_FLAVOR\}_\{DOORSTOP_VER\}\.zip') 'Build must download the configured Windows Doorstop flavor.'
@@ -339,7 +339,7 @@ Assert-True ($installerIntegration -match 'quarantineManagerRestore') 'Installer
 $contractPath = Join-Path $RepositoryRoot 'scripts\foa-loader\FoALoader.vortex.contract.json'
 Assert-True (Test-Path -LiteralPath $contractPath -PathType Leaf) 'FoA Vortex/installer contract must exist.'
 $contract = Get-Content -LiteralPath $contractPath -Raw | ConvertFrom-Json
-Assert-True ($contract.version -eq '1.13.0') 'FoA Vortex/installer contract version must match the 1.13.0 latest gate-evidence shortcut release.'
+Assert-True ($contract.version -eq '1.13.1') 'FoA Vortex/installer contract version must match the 1.13.1 script-integrity release.'
 
 $releaseGatePath = Join-Path $RepositoryRoot 'scripts\foa-loader\Test-FoAMonoLoaderReleaseGate.ps1'
 Assert-True (Test-Path -LiteralPath $releaseGatePath -PathType Leaf) 'FoA release gate script must exist.'
@@ -505,11 +505,14 @@ Assert-True (Test-Path -LiteralPath $desktopToolProjectPath -PathType Leaf) 'FoA
 $desktopToolProject = Get-Content -LiteralPath $desktopToolProjectPath -Raw
 $null = [xml] $desktopToolProject
 Assert-True ($desktopToolProject -match '<TargetFramework>net8\.0-windows</TargetFramework>') 'FoA desktop tool must target net8.0-windows.'
-Assert-True ($desktopToolProject -match '<Version>1\.13\.0</Version>') 'FoA desktop tool project version must be 1.13.0.'
-Assert-True ($desktopToolProject -match '<AssemblyVersion>1\.13\.0\.0</AssemblyVersion>') 'FoA desktop tool assembly version must be 1.13.0.0.'
+Assert-True ($desktopToolProject -match '<Version>1\.13\.1</Version>') 'FoA desktop tool project version must be 1.13.1.'
+Assert-True ($desktopToolProject -match '<AssemblyVersion>1\.13\.1\.0</AssemblyVersion>') 'FoA desktop tool assembly version must be 1.13.1.0.'
 Assert-True ($desktopToolProject -match '<UseWindowsForms>true</UseWindowsForms>') 'FoA desktop tool must use Windows Forms.'
 Assert-True ($desktopToolProject -match '<SelfContained>false</SelfContained>') 'FoA desktop tool must use the installed Windows Desktop runtime.'
 Assert-True ($desktopToolProject -match '<PublishSingleFile>false</PublishSingleFile>') 'FoA desktop tool must avoid single-file packaging to reduce scanner false positives.'
+Assert-True ($desktopToolProject -match '<IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>') 'FoA desktop tool must not self-extract native libraries.'
+Assert-True ($desktopToolProject -match '<IncludeAllContentForSelfExtract>false</IncludeAllContentForSelfExtract>') 'FoA desktop tool must not self-extract scripts or other content.'
+Assert-True ($desktopToolProject -match 'TrustedScripts\.json') 'FoA desktop tool must embed the trusted-script SHA-256 allowlist.'
 Assert-True ($desktopToolProject -match '<ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>') 'FoA desktop tool must opt into PerMonitorV2 DPI handling.'
 Assert-True ($desktopToolProject -match '<EmbeddedResource') 'FoA desktop tool must embed UI assets as resources.'
 Assert-True ($desktopToolProject -match 'theB0yys_tainted_grail_teal\.png') 'FoA desktop tool must embed the provided theB0yys teal logo.'
@@ -517,6 +520,8 @@ Assert-True ($desktopToolProject -match 'theB0yys_tainted_grail_teal\.png') 'FoA
 $desktopToolProgramPath = Join-Path $RepositoryRoot 'FoALoader.Tools\Program.cs'
 Assert-True (Test-Path -LiteralPath $desktopToolProgramPath -PathType Leaf) 'FoA desktop tool program must exist.'
 $desktopToolProgram = Get-Content -LiteralPath $desktopToolProgramPath -Raw
+Assert-True ($desktopToolProgram -match 'EmbeddedScriptIntegrity\.VerifyDirectory') 'FoA desktop tool must verify helper-script integrity before launching PowerShell.'
+Assert-True ($desktopToolProgram -match 'EncodedCommand') 'FoA desktop tool must explicitly refuse encoded PowerShell command mode.'
 Assert-True ($desktopToolProgram -match 'Invoke-FoAMonoLoaderInstaller\.ps1') 'FoA desktop tool must call the installer wrapper.'
 Assert-True ($desktopToolProgram -match 'Invoke-FoAMonoLoaderDiagnostics\.ps1') 'FoA desktop tool must call the full diagnostics script.'
 Assert-True ($desktopToolProgram -match 'Verify-FoAMonoLoaderPackage\.ps1') 'FoA desktop tool must call the package verifier.'

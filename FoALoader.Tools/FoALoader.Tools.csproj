@@ -7,14 +7,25 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>FoALoader.Tools</AssemblyName>
     <RootNamespace>FoALoader.Tools</RootNamespace>
-    <Version>1.13.0</Version>
-    <AssemblyVersion>1.13.0.0</AssemblyVersion>
-    <FileVersion>1.13.0.0</FileVersion>
+    <Version>1.13.1</Version>
+    <AssemblyVersion>1.13.1.0</AssemblyVersion>
+    <FileVersion>1.13.1.0</FileVersion>
+    <AssemblyTitle>FoA Loader Tools</AssemblyTitle>
+    <Product>FoA Universal Loader</Product>
+    <Company>theB0yys</Company>
+    <Authors>theB0yys</Authors>
+    <Description>Runtime-aware BepInEx loader deployment and diagnostics for Tainted Grail: The Fall of Avalon.</Description>
+    <RepositoryUrl>https://github.com/theB0yys/Tainted-Grail-The-Fall-of-Avalon-mods</RepositoryUrl>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationVisualStyles>true</ApplicationVisualStyles>
     <PublishSingleFile>false</PublishSingleFile>
     <SelfContained>false</SelfContained>
+    <PublishTrimmed>false</PublishTrimmed>
+    <PublishReadyToRun>false</PublishReadyToRun>
+    <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
+    <IncludeAllContentForSelfExtract>false</IncludeAllContentForSelfExtract>
+    <Deterministic>true</Deterministic>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <DebugType>none</DebugType>
   </PropertyGroup>
@@ -26,5 +37,6 @@
     <EmbeddedResource Include="Assets\Embedded\icon-notification.png" LogicalName="FoALoader.Tools.Assets.DarkFantasy.Notification.png" />
     <EmbeddedResource Include="Assets\Embedded\panel.png" LogicalName="FoALoader.Tools.Assets.DarkFantasy.Panel.png" />
     <EmbeddedResource Include="Assets\Embedded\theB0yys_tainted_grail_teal.png" LogicalName="FoALoader.Tools.Assets.Logo.TheB0yys.png" />
+    <EmbeddedResource Include="TrustedScripts.json" LogicalName="FoALoader.Tools.Security.TrustedScripts.json" />
   </ItemGroup>
 </Project>

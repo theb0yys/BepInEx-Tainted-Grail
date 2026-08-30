@@ -108,13 +108,13 @@ The gate requires a release zip that preserves deployable plugin/patcher paths, 
 
 ## Phase 6 Stable Release
 
-FoA Mono Loader `1.13.0` is the latest gate-evidence shortcut release for the FoA Windows x64 Unity Mono runtime. It keeps the v1.12.0 report-page navigation regression, v1.11.0 full report-page launcher, v1.10.0 quarantine manager, v1.9.0 duplicate-plugin resolver, v1.8.9 plugin-inventory metadata accuracy, v1.8.8 live-deployment documentation tolerance, v1.8.7 expanded report page and Doorstop-backlog cleanup, v1.8.6 deterministic log diagnostics, v1.8.5 run-game loader check, diagnostic cleanup, plugin compatibility, signed-readiness, crash logging, and startup self-repair behavior, preserves the same BepInEx v5 plugin API, and does not include gameplay mods.
+FoA Mono Loader `1.13.1` is the script-integrity release for the FoA Windows x64 Unity Mono runtime. It preserves the existing v1.13.0 behavior and BepInEx v5 plugin API while adding publisher metadata, an embedded SHA-256 allowlist for plain-text helper scripts, refusal of modified or unexpected scripts, and explicit non-self-extracting desktop publish settings.
 
-The v1.13.0 package still must ship the official Doorstop `winhttp.dll` proxy and repair scripts because they are required for BepInEx bootstrap and user repair. Upload reputation is handled by `docs/FOA_LOADER_SIGNING_AND_UPLOAD.md`, packaged `FoALoader.upload-checklist.txt`, `FoALoader.security-notes.txt`, `README_FIRST_EXTRACT_ALL.txt`, manifest hashes, the `.sha256` sidecar, attestation JSON, and the signing-readiness script.
+The v1.13.1 package still must ship the official Doorstop `winhttp.dll` proxy and readable repair scripts because they are required for BepInEx bootstrap and user repair. Upload reputation is handled by `docs/FOA_LOADER_SIGNING_AND_UPLOAD.md`, packaged security notes, manifest hashes, the `.sha256` sidecar, attestation JSON, antivirus scanning, and trusted Authenticode signing when a publisher certificate is available.
 
 Stable release criteria:
 
-- Product version is `1.13.0` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
+- Product version is `1.13.1` in `build.cake`, `FoALoader.manifest.json`, `FoALoader.vortex.contract.json`, the zip filename, the `.sha256` sidecar, and `.attestation.json`.
 - Source commit in `FoALoader.manifest.json` and `.attestation.json` matches the committed source used for packaging.
 - Windows proxy is official UnityDoorstop `4.5.0` verbose build and emits `doorstop_*.log`.
 - Doorstop config has `redirect_output_log = true`, `ignore_disable_switch = true`, and `dll_search_path_override = BepInEx\core`.
@@ -129,6 +129,7 @@ Stable release criteria:
 - The desktop tool opens with a top-level health dashboard for `Loader`, `Package`, `Plugins`, and `Logs`; each card links to report details and exposes a guided action.
 - No `FoALoader.Tools.assets` directory is present in the package root.
 - All helper PowerShell scripts are under `FoALoader\scripts`; package validation fails if they are dumped into the root.
+- Before any GUI PowerShell launch, every script present in the selected helper directory must match the SHA-256 allowlist embedded in `FoALoader.Tools.dll`; unexpected scripts, changed scripts, `-Command`, and `-EncodedCommand` are refused.
 - The installer contract and desktop tool expose guided duplicate plugin resolution; preview mode does not move files, and apply mode moves only extra duplicate DLLs from `BepInEx\plugins` to `FoALoader\quarantine\plugins`.
 - The installer contract and desktop tool expose `Quarantine Manager`; list mode views quarantined duplicate plugin DLLs, restore mode moves a selected DLL only back under `BepInEx\plugins`, refuses overwrites, and writes JSON/text evidence under `FoALoader\reports\quarantine-manager`.
 - The installer contract exposes `Unblock`; release tests prove `Zone.Identifier` streams are removed.

@@ -4538,14 +4538,82 @@ internal sealed record ToolJson(
     }
 }
 
+internal static class EmbeddedScriptIntegrity
+{
+    private const string ResourceName = "FoALoader.Tools.Security.TrustedScripts.json";
+    private static readonly Lazy<IReadOnlyDictionary<string, string>> TrustedScripts = new(LoadTrustedScripts);
+
+    public static void VerifyDirectory(string invokedScriptPath)
+    {
+        var fullScriptPath = Path.GetFullPath(invokedScriptPath);
+        if (!File.Exists(fullScriptPath) || !string.Equals(Path.GetExtension(fullScriptPath), ".ps1", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"PowerShell helper is missing or is not a .ps1 file: {fullScriptPath}");
+
+        var scriptDirectory = Path.GetDirectoryName(fullScriptPath)
+            ?? throw new InvalidDataException($"PowerShell helper directory could not be resolved: {fullScriptPath}");
+        var trusted = TrustedScripts.Value;
+
+        foreach (var scriptPath in Directory.EnumerateFiles(scriptDirectory, "*.ps1", SearchOption.TopDirectoryOnly))
+        {
+            var fileName = Path.GetFileName(scriptPath);
+            if (!trusted.TryGetValue(fileName, out var expectedSha256))
+                throw new InvalidDataException($"Refusing to launch PowerShell because an unexpected helper script is present: {fileName}");
+
+            using var stream = File.Open(scriptPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var actualSha256 = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+            if (!string.Equals(actualSha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"Refusing to launch modified PowerShell helper: {fileName}. Expected SHA-256 {expectedSha256}, got {actualSha256}.");
+        }
+
+        if (!trusted.ContainsKey(Path.GetFileName(fullScriptPath)))
+            throw new InvalidDataException($"Refusing to launch untrusted PowerShell helper: {Path.GetFileName(fullScriptPath)}");
+    }
+
+    private static IReadOnlyDictionary<string, string> LoadTrustedScripts()
+    {
+        using var stream = typeof(EmbeddedScriptIntegrity).Assembly.GetManifestResourceStream(ResourceName)
+            ?? throw new InvalidDataException($"Embedded script trust manifest is missing: {ResourceName}");
+        using var document = JsonDocument.Parse(stream);
+        var root = document.RootElement;
+        if (!root.TryGetProperty("schemaVersion", out var schemaVersion) ||
+            !string.Equals(schemaVersion.GetString(), "foa-loader-trusted-scripts-v1", StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("Embedded script trust manifest schema is invalid.");
+        }
+
+        var scripts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var property in root.GetProperty("scripts").EnumerateObject())
+        {
+            var digest = property.Value.GetString();
+            if (string.IsNullOrWhiteSpace(digest) || digest.Length != 64)
+                throw new InvalidDataException($"Embedded script digest is invalid for {property.Name}.");
+            scripts.Add(property.Name, digest.ToLowerInvariant());
+        }
+
+        return scripts;
+    }
+}
+
 internal static class ToolProcess
 {
     public static async Task<(int ExitCode, string Output, string Error)> RunAsync(string fileName, IEnumerable<string> arguments, string workingDirectory)
     {
+        var argumentList = arguments.ToArray();
         var executable = fileName;
         var isWindowsPowerShell = string.Equals(fileName, "powershell.exe", StringComparison.OrdinalIgnoreCase);
         if (isWindowsPowerShell)
         {
+            if (argumentList.Any(argument => string.Equals(argument, "-Command", StringComparison.OrdinalIgnoreCase) ||
+                                             string.Equals(argument, "-EncodedCommand", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException("FoA Loader only permits file-based PowerShell helpers; command and encoded-command modes are refused.");
+            }
+
+            var fileIndex = Array.FindIndex(argumentList, argument => string.Equals(argument, "-File", StringComparison.OrdinalIgnoreCase));
+            if (fileIndex < 0 || fileIndex + 1 >= argumentList.Length)
+                throw new InvalidOperationException("FoA Loader PowerShell launches require an explicit -File helper path.");
+            EmbeddedScriptIntegrity.VerifyDirectory(argumentList[fileIndex + 1]);
+
             var systemDirectory = Environment.GetFolderPath(Environment.SpecialFolder.System);
             var systemPowerShell = Path.Combine(systemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
             if (File.Exists(systemPowerShell))
@@ -4570,7 +4638,10 @@ internal static class ToolProcess
                 startInfo.Environment["PSModulePath"] = string.IsNullOrWhiteSpace(existingModulePath) ? systemModules : systemModules + Path.PathSeparator + existingModulePath;
         }
 
-        foreach (var argument in arguments)
+        if (isWindowsPowerShell && !argumentList.Contains("-NonInteractive", StringComparer.OrdinalIgnoreCase))
+            startInfo.ArgumentList.Add("-NonInteractive");
+
+        foreach (var argument in argumentList)
             startInfo.ArgumentList.Add(argument);
 
         using var process = new Process { StartInfo = startInfo };
