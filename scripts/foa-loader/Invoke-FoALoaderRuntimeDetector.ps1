@@ -252,19 +252,26 @@ $v5RequiredMarkers = @(
 )
 $v6RequiredMarkers = @(
     'BepInEx\core\BepInEx.Core.dll',
-    'BepInEx\core\BepInEx.Unity.IL2CPP.dll',
-    'dotnet\coreclr.dll'
-)
-$v6OptionalMarkers = @(
     'BepInEx\core\BepInEx.Preloader.Core.dll',
-    'BepInEx\core\BepInEx.Unity.IL2CPP.Hook.dll'
+    'BepInEx\core\BepInEx.Unity.Common.dll',
+    'BepInEx\core\BepInEx.Unity.IL2CPP.dll',
+    'BepInEx\core\BepInEx.Unity.IL2CPP.dll.config',
+    'BepInEx\core\Cpp2IL.Core.dll',
+    'BepInEx\core\Il2CppInterop.Common.dll',
+    'BepInEx\core\Il2CppInterop.Generator.dll',
+    'BepInEx\core\Il2CppInterop.HarmonySupport.dll',
+    'BepInEx\core\Il2CppInterop.Runtime.dll',
+    'BepInEx\core\LibCpp2IL.dll',
+    'BepInEx\core\dobby.dll',
+    'dotnet\.version',
+    'dotnet\coreclr.dll',
+    'dotnet\hostpolicy.dll'
 )
+$v6OptionalMarkers = @()
 
 $v5PresentMarkers = @($v5RequiredMarkers | Where-Object { Test-RelativeLeaf $_ })
 $v6PresentMarkers = @($v6RequiredMarkers + $v6OptionalMarkers | Where-Object { Test-RelativeLeaf $_ })
-$v5Complete = $v5PresentMarkers.Count -eq $v5RequiredMarkers.Count
 $v6RequiredPresent = @($v6RequiredMarkers | Where-Object { Test-RelativeLeaf $_ })
-$v6Complete = $v6RequiredPresent.Count -eq $v6RequiredMarkers.Count
 
 $doorstopTargetsV5 = $false
 $doorstopTargetsV6 = $false
@@ -273,6 +280,9 @@ if ($null -ne $doorstopTarget) {
     $doorstopTargetsV6 = $doorstopTarget -match '(?i)^BepInEx\\core\\BepInEx\.Unity\.IL2CPP\.dll$' -or
         $doorstopTarget -match '(?i)^BepInEx\\core\\BepInEx\.Preloader\.Core\.dll$'
 }
+
+$v5Complete = $v5PresentMarkers.Count -eq $v5RequiredMarkers.Count -and $hasWinHttp -and $doorstopTargetsV5
+$v6Complete = $v6RequiredPresent.Count -eq $v6RequiredMarkers.Count -and $hasWinHttp -and $doorstopTargetsV6
 
 $hasV5Any = $v5PresentMarkers.Count -gt 0 -or $doorstopTargetsV5
 $hasV6Any = $v6PresentMarkers.Count -gt 0 -or $doorstopTargetsV6

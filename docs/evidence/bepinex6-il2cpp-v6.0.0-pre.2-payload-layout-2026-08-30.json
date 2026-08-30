@@ -1,0 +1,144 @@
+{
+  "schemaVersion": "foa-bepinex6-il2cpp-payload-layout-v1",
+  "inspectedAtUtc": "2026-08-29T23:58:00.3332741Z",
+  "source": {
+    "project": "BepInEx/BepInEx",
+    "tag": "v6.0.0-pre.2",
+    "commit": "5362580",
+    "assetName": "BepInEx-Unity.IL2CPP-win-x64-6.0.0-pre.2.zip",
+    "url": "https://github.com/BepInEx/BepInEx/releases/download/v6.0.0-pre.2/BepInEx-Unity.IL2CPP-win-x64-6.0.0-pre.2.zip",
+    "length": 34146254,
+    "sha256": "616ec7eb06cf11b2a0000e8fcef04d1b12bb58e84a2e0bdac9523234fc193ceb"
+  },
+  "extractedLayout": {
+    "fileCount": 226,
+    "directoryCount": 5,
+    "topLevelEntries": [
+      ".doorstop_version",
+      "BepInEx/",
+      "changelog.txt",
+      "doorstop_config.ini",
+      "dotnet/",
+      "winhttp.dll"
+    ],
+    "bepInExCoreFileCount": 34
+  },
+  "doorstopConfig": {
+    "sha256": "996bda4a6e4a105b2cd48a6e756bafb32178546394afd7b47ab5e199120c4052",
+    "targetAssembly": "BepInEx\\core\\BepInEx.Unity.IL2CPP.dll",
+    "redirectOutputLog": false,
+    "ignoreDisableSwitch": false,
+    "il2CppCoreClrPath": "dotnet\\coreclr.dll",
+    "il2CppCorlibDir": "dotnet"
+  },
+  "dotnetVersionFile": {
+    "path": "dotnet\\.version",
+    "sha256": "4052ab33b00d0411fc9ce103ac9d51564cf8630fddb7464d82ddcc168d4d302c",
+    "content": [
+      "0ec02c8c96e2eda06dc5b5edfdbdba0f36415082",
+      "6.0.7"
+    ]
+  },
+  "detectorRequiredMarkers": [
+    {
+      "path": "BepInEx\\core\\BepInEx.Core.dll",
+      "length": 132096,
+      "sha256": "25098c1d5d71341c0dc07184a06ce3a43f8c2398249741e31cdd7946d1ab27f2"
+    },
+    {
+      "path": "BepInEx\\core\\BepInEx.Preloader.Core.dll",
+      "length": 51712,
+      "sha256": "365c41bb7021da9305644f8ccfcecb191ea6ed7ef56ceca0549c1144451dc21e"
+    },
+    {
+      "path": "BepInEx\\core\\BepInEx.Unity.Common.dll",
+      "length": 12800,
+      "sha256": "84094e568d3941268bfb9538fcbcc3d053654476b706756da0b9e0f9d25a9c70"
+    },
+    {
+      "path": "BepInEx\\core\\BepInEx.Unity.IL2CPP.dll",
+      "length": 75776,
+      "sha256": "d77b1d354f74db1602ed4dc10b4f0ec204387e483672cd5b66a65eda223930d1"
+    },
+    {
+      "path": "BepInEx\\core\\BepInEx.Unity.IL2CPP.dll.config",
+      "length": 456,
+      "sha256": "ea4436344d4cc4c29f3382655c99828ace3df659107cb2e6b985227027e48cd6"
+    },
+    {
+      "path": "BepInEx\\core\\Cpp2IL.Core.dll",
+      "length": 333824,
+      "sha256": "fa94d38233a0096ac26443bf668b37c102b3aca431556ab9bd0eadb8633d833c"
+    },
+    {
+      "path": "BepInEx\\core\\Il2CppInterop.Common.dll",
+      "length": 40448,
+      "sha256": "6d8df18b3fe8181a4595865a1d85a52dd46ef7cc3f4dbc57a329f5c40a7a22a6"
+    },
+    {
+      "path": "BepInEx\\core\\Il2CppInterop.Generator.dll",
+      "length": 177152,
+      "sha256": "57ff05778e502592af2ff5f8890b635a358c1c75da5250a1b3a03b0a81357402"
+    },
+    {
+      "path": "BepInEx\\core\\Il2CppInterop.HarmonySupport.dll",
+      "length": 24576,
+      "sha256": "9f3456792abc175753c5b2682dc3c85a79d4a68c4ba6385a4b78966f00b0e1f2"
+    },
+    {
+      "path": "BepInEx\\core\\Il2CppInterop.Runtime.dll",
+      "length": 275456,
+      "sha256": "e4badd01da4a5e6251a040f683f96eb3635e6e4783f761946436ad04471f81f0"
+    },
+    {
+      "path": "BepInEx\\core\\LibCpp2IL.dll",
+      "length": 274432,
+      "sha256": "ce7841d374afe0138d337c366a9d63900f0f767d9e0bfd24b8fdfc48af3eecd5"
+    },
+    {
+      "path": "BepInEx\\core\\dobby.dll",
+      "length": 205312,
+      "sha256": "8015de7d867245a1095d13947a63763878e4cf5fd3d3089b63cc39200b055ded"
+    },
+    {
+      "path": "dotnet\\.version",
+      "length": 49,
+      "sha256": "4052ab33b00d0411fc9ce103ac9d51564cf8630fddb7464d82ddcc168d4d302c"
+    },
+    {
+      "path": "dotnet\\coreclr.dll",
+      "length": 5123200,
+      "sha256": "04377968c540f704aae92ecb0ec9bbfd5fddfe226dfca30aa3eeb52006a44fd8"
+    },
+    {
+      "path": "dotnet\\hostpolicy.dll",
+      "length": 392320,
+      "sha256": "3eee1bf88acdac74aedea15eb4ba2c4410d2082184266cd929c1310462115095"
+    }
+  ],
+  "commonBootstrapMarkers": [
+    {
+      "path": ".doorstop_version",
+      "length": 5,
+      "sha256": "2744735fee2ee237e29f592f88ab669dc8d478fca31e6da4caf9a4a1b3abb7f1"
+    },
+    {
+      "path": "winhttp.dll",
+      "length": 26112,
+      "sha256": "d3b62f4c9c3e2196ef82603c52d6b98c043a0d6c125c081fd33d7ca3798b41b8"
+    },
+    {
+      "path": "doorstop_config.ini",
+      "length": 1881,
+      "sha256": "996bda4a6e4a105b2cd48a6e756bafb32178546394afd7b47ab5e199120c4052"
+    }
+  ],
+  "explicitlyAbsentPlanningMarkers": [
+    "BepInEx\\core\\BepInEx.Unity.IL2CPP.Hook.dll"
+  ],
+  "claimLimits": [
+    "Pins the downloaded upstream zip identity and inspected layout.",
+    "Updates static detector markers only.",
+    "Does not prove launch, plugin load, generated interop completeness, migration, rollback, or release readiness."
+  ]
+}

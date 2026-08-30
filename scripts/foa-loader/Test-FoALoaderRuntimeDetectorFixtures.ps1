@@ -151,10 +151,20 @@ function Add-BepInEx6Il2Cpp {
     New-EmptyFixtureFile $Root 'winhttp.dll'
     Add-DoorstopIl2Cpp $Root
     New-EmptyFixtureFile $Root 'BepInEx\core\BepInEx.Core.dll'
-    New-EmptyFixtureFile $Root 'BepInEx\core\BepInEx.Unity.IL2CPP.dll'
     New-EmptyFixtureFile $Root 'BepInEx\core\BepInEx.Preloader.Core.dll'
-    New-EmptyFixtureFile $Root 'BepInEx\core\BepInEx.Unity.IL2CPP.Hook.dll'
+    New-EmptyFixtureFile $Root 'BepInEx\core\BepInEx.Unity.Common.dll'
+    New-EmptyFixtureFile $Root 'BepInEx\core\BepInEx.Unity.IL2CPP.dll'
+    New-EmptyFixtureFile $Root 'BepInEx\core\BepInEx.Unity.IL2CPP.dll.config'
+    New-EmptyFixtureFile $Root 'BepInEx\core\Cpp2IL.Core.dll'
+    New-EmptyFixtureFile $Root 'BepInEx\core\Il2CppInterop.Common.dll'
+    New-EmptyFixtureFile $Root 'BepInEx\core\Il2CppInterop.Generator.dll'
+    New-EmptyFixtureFile $Root 'BepInEx\core\Il2CppInterop.HarmonySupport.dll'
+    New-EmptyFixtureFile $Root 'BepInEx\core\Il2CppInterop.Runtime.dll'
+    New-EmptyFixtureFile $Root 'BepInEx\core\LibCpp2IL.dll'
+    New-EmptyFixtureFile $Root 'BepInEx\core\dobby.dll'
+    New-EmptyFixtureFile $Root 'dotnet\.version'
     New-EmptyFixtureFile $Root 'dotnet\coreclr.dll'
+    New-EmptyFixtureFile $Root 'dotnet\hostpolicy.dll'
     New-Item -ItemType Directory -Path (Join-Path $Root 'BepInEx\plugins') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $Root 'BepInEx\config') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $Root 'BepInEx\interop') -Force | Out-Null

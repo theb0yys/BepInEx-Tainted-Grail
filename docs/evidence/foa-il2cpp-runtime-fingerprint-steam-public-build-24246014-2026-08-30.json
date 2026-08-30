@@ -1,0 +1,139 @@
+{
+  "schemaVersion": "foa-il2cpp-runtime-fingerprint-v1",
+  "capturedAtUtc": "2026-08-29T23:53:28.2365018Z",
+  "captureHost": "owner-local-windows",
+  "distribution": "Steam",
+  "steam": {
+    "appId": "1466060",
+    "name": "Tainted Grail: The Fall of Avalon",
+    "appManifestPath": "S:\\SteamLibrary\\steamapps\\appmanifest_1466060.acf",
+    "appManifestSha256": "24e5ee5c1cdf2c1c4f42943b5e338f76b8fd2579658298372d9bd6b68a26995e",
+    "buildId": "24246014",
+    "targetBuildId": "24246014",
+    "installedDepot": "1466062",
+    "installedDepotManifest": "7923749585628793804",
+    "betaKeyUserConfig": "public",
+    "betaKeyMountedConfig": "public",
+    "installDir": "Tainted Grail FoA"
+  },
+  "gameRoot": "S:\\SteamLibrary\\steamapps\\common\\Tainted Grail FoA",
+  "runtime": {
+    "kind": "IL2CPP",
+    "dataDirectory": "Fall of Avalon_Data",
+    "executablePath": "Fall of Avalon.exe",
+    "executableSha256": "e01f1a4cfa8ebb93f7d5c9ea3925cef2883e1d230741ede76ad4f4c7d1bcd594",
+    "gameAssemblyPath": "GameAssembly.dll",
+    "gameAssemblySha256": "87174a7945c8f1cd25d3ec37f53059533b9c81a9e325225c4c9f24c1aaf233c0",
+    "globalMetadataPath": "Fall of Avalon_Data\\il2cpp_data\\Metadata\\global-metadata.dat",
+    "globalMetadataSha256": "5bd1062c152fdc069a03e3eef87d0f6aaa5e6094d921a6d4f9b54bd0ed2094d7",
+    "monoManagedAssemblyCSharpPresent": false,
+    "monoManagedAssemblyCSharpFirstpassPresent": false
+  },
+  "unityVersionEvidence": {
+    "executableProductVersion": "6000.0.41f1 (46e447368a18)",
+    "executableFileVersion": "6000.0.41.4645959",
+    "unityPlayerProductVersion": "6000.0.64f1 (5360b7cd7953)",
+    "unityPlayerFileVersion": "6000.0.64.5464247",
+    "bootConfigBuildGuid": "c3aeed062e794ca1b7c1be507d97e6b8",
+    "vcInfo": "development|6058d9b23cc59bd88a3bec15e4b1294ca0a8dc60",
+    "appInfo": [
+      "Questline",
+      "Fall of Avalon"
+    ]
+  },
+  "supportingHashes": [
+    {
+      "path": "UnityPlayer.dll",
+      "present": true,
+      "length": 33664424,
+      "lastWriteTimeUtc": "2026-08-29T23:24:16.7750169Z",
+      "sha256": "b18b328000c79f5dc1d3eb6762dfbc97cd878ae150eb8559b913dca2ea298d04"
+    },
+    {
+      "path": "Fall of Avalon_Data\\boot.config",
+      "present": true,
+      "length": 187,
+      "lastWriteTimeUtc": "2026-08-29T23:24:17.2843069Z",
+      "sha256": "12b25406ac99b5acc7f517c2fd4b8e88e847cecce4b56a0a62e3b9e8b464ce1a"
+    },
+    {
+      "path": "Fall of Avalon_Data\\app.info",
+      "present": true,
+      "length": 24,
+      "lastWriteTimeUtc": "2026-08-23T12:02:57.5839214Z",
+      "sha256": "f67bd307e3bdbe05e4eba1d185f3282d4f97400b4e12891295628f2eb01ea978"
+    },
+    {
+      "path": "Fall of Avalon_Data\\StreamingAssets\\vc.info",
+      "present": true,
+      "length": 52,
+      "lastWriteTimeUtc": "2026-08-29T23:25:43.4900468Z",
+      "sha256": "64b2e25dfec484cfd7f8a0dffe80355608f01fa9688f0f73e5f8803e1f7daae3"
+    },
+    {
+      "path": "Fall of Avalon_Data\\globalgamemanagers",
+      "present": true,
+      "length": 4826676,
+      "lastWriteTimeUtc": "2026-08-29T23:24:16.6438950Z",
+      "sha256": "bb1a55c0e30eefe157eccff3fab7a5fda87ebd45243281c9c27cf8aba90b56f4"
+    }
+  ],
+  "loaderStateBeforeMutation": {
+    "detectorVersion": "foa-loader-runtime-detector-v1",
+    "runtime": "IL2CPP",
+    "loaderState": "FOA_LOADER_MONO",
+    "declaredBackend": "Mono",
+    "desiredBackendDefault": "IL2CPP",
+    "defaultAction": "REQUIRE_CONFIRMED_MONO_TO_IL2CPP_MIGRATION",
+    "doorstopTargetAssembly": "BepInEx\\core\\BepInEx.Preloader.dll",
+    "bepinex5Complete": true,
+    "bepinex6Complete": false,
+    "foaManifestPresent": true,
+    "foaManifestBackend": "Mono",
+    "installedStatePresent": false
+  },
+  "installedMonoLoaderHashes": [
+    {
+      "path": "doorstop_config.ini",
+      "present": true,
+      "length": 1465,
+      "lastWriteTimeUtc": "2026-08-23T15:17:50.0000000Z",
+      "sha256": "d8f4793d5f73889150790421e21f7cf91fbe23c352b1e4555ab702321b6c70e5"
+    },
+    {
+      "path": "FoALoader.manifest.json",
+      "present": true,
+      "length": 11260,
+      "lastWriteTimeUtc": "2026-08-25T13:26:36.0000000Z",
+      "sha256": "1565c62eeea65b60093910a4578e9bee7494f218723552597d83e2132a6331b9"
+    },
+    {
+      "path": "winhttp.dll",
+      "present": true,
+      "length": 37376,
+      "lastWriteTimeUtc": "2026-08-25T13:26:34.0000000Z",
+      "sha256": "88527343fb10c69819be9a8eb53cc8cfea9730be0759d402dcb9c3e3f35b99ca"
+    },
+    {
+      "path": "BepInEx\\core\\BepInEx.dll",
+      "present": true,
+      "length": 128512,
+      "lastWriteTimeUtc": "2026-08-25T13:26:28.0000000Z",
+      "sha256": "0d58ad52f96e52b84b1c474d6b4eb7776bf114444a70f55fa0ba552d5c6ccd54"
+    },
+    {
+      "path": "BepInEx\\core\\BepInEx.Preloader.dll",
+      "present": true,
+      "length": 47616,
+      "lastWriteTimeUtc": "2026-08-25T13:26:28.0000000Z",
+      "sha256": "0e290ffdea80fd2a5ed084fdf8cd5b1fbce25cd20d05130b993e20de044f3192"
+    }
+  ],
+  "claimLimits": [
+    "Proves this local Steam build is an IL2CPP file layout.",
+    "Does not prove BepInEx6 IL2CPP launch.",
+    "Does not prove generated interop completeness.",
+    "Does not approve mutating the current game root.",
+    "Records a migration-candidate hazard because FoA Loader Mono remains installed against an IL2CPP runtime."
+  ]
+}

@@ -341,8 +341,8 @@ support bundle does not include raw plugin DLLs, saves, screenshots, or AppData
 
 ## Blockers Before Implementation
 
-- Exact IL2CPP FoA runtime fingerprint is not yet recorded in this repository; `docs/FOA_IL2CPP_RUNTIME_AND_BEPINEX6_SELECTION.md` defines the required fingerprint packet and records that the local Steam install found during this task is app `1466060`, build `24270691`, `BetaKey=mono`, not IL2CPP.
-- BepInEx6 IL2CPP source/build selection has an initial candidate in `docs/FOA_IL2CPP_RUNTIME_AND_BEPINEX6_SELECTION.md`: upstream BepInEx `v6.0.0-pre.2` at commit `5362580`, with payload digest/layout inspection still required before package lock.
+- Exact IL2CPP FoA runtime fingerprint is recorded in `docs/evidence/foa-il2cpp-runtime-fingerprint-steam-public-build-24246014-2026-08-30.json` for Steam app `1466060`, public build `24246014`.
+- BepInEx6 IL2CPP source/build selection has a hashed, extracted payload record in `docs/evidence/bepinex6-il2cpp-v6.0.0-pre.2-payload-layout-2026-08-30.json`: upstream BepInEx `v6.0.0-pre.2` at commit `5362580`, asset SHA-256 `616ec7eb06cf11b2a0000e8fcef04d1b12bb58e84a2e0bdac9523234fc193ceb`.
 - IL2CPP interop strategy is not accepted beyond the initial local-generation candidate.
 - Pregenerated proxy redistribution is not approved.
 - Detector fixture set is implemented as the first synthetic classification harness in `scripts/foa-loader/Test-FoALoaderRuntimeDetectorFixtures.ps1`; it does not prove runtime compatibility.
@@ -363,8 +363,8 @@ ownership_model: FILE_OR_COMPONENT_SCOPED
 whole_bepinex_swap: REJECTED_AS_DEFAULT
 runtime_claim: NOT_ESTABLISHED
 release_claim: NOT_ESTABLISHED
-detector_fixture_status: SYNTHETIC_CLASSIFICATION_HARNESS_ADDED
+detector_fixture_status: SYNTHETIC_CLASSIFICATION_HARNESS_UPDATED_FROM_INSPECTED_BEPINEX6_PAYLOAD
 ```
 
 Next researched task:
-- Switch or provide a disposable FoA Steam install on the non-`mono` IL2CPP branch, capture the immutable IL2CPP runtime fingerprint packet, download and hash the selected BepInEx6 IL2CPP zip, inspect its extracted layout, and update the detector marker set from the real upstream payload before any IL2CPP package implementation.
+- Implement the IL2CPP package manifest/install-receipt lane and migration guard on a disposable copy of the captured Steam public IL2CPP build, using the captured BepInEx6 payload marker set and refusing the live `FOA_LOADER_MONO` on IL2CPP state until rollback evidence exists.
