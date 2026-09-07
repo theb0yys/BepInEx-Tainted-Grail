@@ -259,6 +259,37 @@ Assert-True ($il2cppState.backend -eq 'IL2CPP') 'IL2CPP clean-deploy receipt mus
 $il2cppDetector = (& $detectorPath -GameRoot $il2cppDeployRoot -AsJson) | ConvertFrom-Json
 Assert-True ($il2cppDetector.loaderState -eq 'FOA_LOADER_IL2CPP') 'Detector must classify a universal IL2CPP clean deploy as FOA_LOADER_IL2CPP.'
 
+# Exercise the real distributed payload, including the Mono suite contract and
+# helpers. Marker-only detector tests cannot prove deployment health.
+Remove-Item -LiteralPath (Join-Path $il2cppDeployRoot 'GameAssembly.dll')
+$metadataFiles = @(Get-ChildItem -LiteralPath $il2cppDeployRoot -Filter 'global-metadata.dat' -File -Recurse)
+foreach ($file in $metadataFiles) { Remove-Item -LiteralPath $file.FullName }
+Add-MonoRuntime $il2cppDeployRoot
+$beforeMigration = @{}
+foreach ($file in Get-ChildItem -LiteralPath $il2cppDeployRoot -File -Recurse -Force) {
+    $beforeMigration[$file.FullName.Substring($il2cppDeployRoot.Length + 1)] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+}
+$migrationPath = Join-Path $PackageRoot 'FoALoader/scripts/Invoke-FoALoaderMigration.ps1'
+foreach ($mode in @('Backup', 'ValidateBackup', 'Migrate')) {
+    $migration = & $migrationPath -DeploymentRoot $il2cppDeployRoot -PackageRoot $PackageRoot -Mode $mode -ConfirmMigration -NoThrow
+    Assert-True ($migration.status -eq 'PASS') "Packaged migration $mode failed: $($migration.summary)"
+}
+$health = & (Join-Path $PackageRoot "$monoRoot/FoALoader/scripts/Test-FoAMonoLoaderDeployment.ps1") -DeploymentRoot $il2cppDeployRoot -NoThrow
+Assert-True ($health.status -eq 'PASS') "Migrated Mono deployment health failed: $(($health.findings.message) -join '; ')"
+$activePlan = & $installerPath -DeploymentRoot $il2cppDeployRoot -PackageRoot $PackageRoot -Mode Plan -NoThrow
+Assert-True ($activePlan.status -eq 'ALREADY_ACTIVE' -and $activePlan.selectedBackend -eq 'Mono') 'Validation must clear the migration guard after a successful Mono switch.'
+$rollback = & $migrationPath -DeploymentRoot $il2cppDeployRoot -Mode Rollback -ConfirmRollback -NoThrow
+Assert-True ($rollback.status -eq 'PASS') "Packaged rollback failed: $($rollback.summary)"
+$restored = @(Get-ChildItem -LiteralPath $il2cppDeployRoot -File -Recurse -Force | Where-Object {
+    $relative = $_.FullName.Substring($il2cppDeployRoot.Length + 1).Replace('\','/')
+    $relative -notlike 'FoALoader/backups/*' -and $relative -notlike 'FoALoader/state/FoALoader.migration.*'
+})
+Assert-True ($restored.Count -eq $beforeMigration.Count) 'Rollback must remove newly installed Mono support files.'
+foreach ($file in $restored) {
+    $relative = $file.FullName.Substring($il2cppDeployRoot.Length + 1)
+    Assert-True ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -eq $beforeMigration[$relative]) "Packaged rollback did not restore $relative"
+}
+
 $blockedMigrationRoot = Join-Path $WorkRoot 'il2cpp-with-mono-loader'
 New-Item -ItemType Directory -Path $blockedMigrationRoot -Force | Out-Null
 Add-Il2CppRuntime $blockedMigrationRoot

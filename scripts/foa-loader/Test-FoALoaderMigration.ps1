@@ -63,6 +63,11 @@ foreach ($backend in @('Mono','IL2CPP')) {
     # User paths are included in package metadata to prove migration excludes them.
     Write-File $payload 'BepInEx/plugins/.foa-loader-keep' 'keep'
     Write-File $payload 'BepInEx/config/.foa-loader-keep' 'keep'
+    if ($backend -eq 'Mono') {
+        Write-File $payload 'FoALoader/scripts/Test-FoAMonoLoaderDeployment.ps1' '# synthetic helper'
+        Write-File $payload 'FoALoader.vortex.contract.json' '{"schemaVersion":"foa-loader-vortex-contract-v1"}'
+        Write-File $payload 'BepInEx/patchers/.foa-loader-keep' 'keep'
+    }
     $rows = @(Get-ChildItem -LiteralPath $payload -File -Recurse -Force | ForEach-Object {
         @{ path = $_.FullName.Substring($payload.Length + 1).Replace('\','/'); sha256 = 'sha256:' + (Hash $_.FullName) }
     })
@@ -117,6 +122,13 @@ foreach ($from in @('IL2CPP','Mono')) {
     $expected = if ($from -eq 'Mono') { 'IL2CPP' } else { 'Mono' }
     $detected = & $detector -GameRoot $root
     Assert ($detected.declaredBackend -eq $expected) 'Wrong backend after migration.'
+    if ($expected -eq 'Mono') {
+        foreach ($path in @('FoALoader/scripts/Test-FoAMonoLoaderDeployment.ps1', 'FoALoader.vortex.contract.json', 'BepInEx/patchers/.foa-loader-keep')) {
+            Assert ((Hash (Join-Path $root $path)) -eq (Hash (Join-Path $package "FoALoader/backends/mono-bepinex5/$path"))) "Missing Mono support file: $path"
+        }
+        $receipt = Get-Content -LiteralPath (Join-Path $root 'FoALoader/state/FoALoader.installed-state.json') -Raw | ConvertFrom-Json
+        Assert (@($receipt.managedFiles | Group-Object path | Where-Object Count -gt 1).Count -eq 0) 'Receipt must not duplicate support ownership.'
+    }
     foreach ($path in @('BepInEx/plugins/user.dll','BepInEx/config/user.cfg','BepInEx/interop/user.dll','BepInEx/patchers/user.dll','BepInEx/cache/user.dat')) {
         Assert ((Hash (Join-Path $root $path)) -eq $original[$path]) "User path changed: $path"
     }
@@ -128,7 +140,7 @@ foreach ($from in @('IL2CPP','Mono')) {
     $passes.Add("$from migration, preservation, confirmation and package-independent rollback")
 }
 
-foreach ($failurePath in @('BepInEx/core/0Harmony.dll','FoALoader/state/FoALoader.installed-state.json','winhttp.dll')) {
+foreach ($failurePath in @('BepInEx/core/0Harmony.dll','FoALoader/scripts/Test-FoAMonoLoaderDeployment.ps1','FoALoader/state/FoALoader.installed-state.json','winhttp.dll')) {
     $root = New-Case ('failure-' + [IO.Path]::GetFileName($failurePath))
     $original = Snapshot $root
     Pass (Run $root 'Backup'); Pass (Run $root 'ValidateBackup')
@@ -171,6 +183,13 @@ $root = New-Case 'foreign-runtime'
 Write-File $root 'BepInEx/core/foreign.dll' 'not owned'
 Fail (Run $root 'Backup') 'Unowned runtime file'
 $passes.Add('Unowned runtime preserved and refused')
+
+$root = New-Case 'modified-suite-file'
+Write-File $root 'FoALoader/scripts/Test-FoAMonoLoaderDeployment.ps1' '# locally edited helper'
+$original = Snapshot $root
+Fail (Run $root 'Backup') 'Installed suite file differs'
+Assert-Snapshot $root $original
+$passes.Add('Existing modified suite file preserved and refused')
 
 $root = New-Case 'rollback-conflict'
 Pass (Run $root 'Backup'); Pass (Run $root 'ValidateBackup'); Pass (Run $root 'Migrate')

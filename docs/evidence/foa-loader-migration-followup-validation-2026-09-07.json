@@ -1,0 +1,182 @@
+{
+  "schemaVersion": "foa-loader-migration-followup-validation-v1",
+  "recordedAtUtc": "2026-09-07T00:35:44.5577190Z",
+  "baseCommit": "17bf786",
+  "scope": "Complete the requested Mono migration and correct missing suite support files",
+  "authority": [
+    {
+      "controls": "Diagnose and repair the attempted IL2CPP-to-Mono migration",
+      "source": "Current user request",
+      "locator": "FOLLOWED IT MIGRATED AND VALIDATION STILL SAYING THIS",
+      "limits": "No public release or game-startup claim"
+    },
+    {
+      "controls": "Loader-only changes, source inspection, local validation and commit",
+      "source": "../AGENTS.md",
+      "locator": "Repository Mutation and Pull Request Boundary; Required Workflow",
+      "limits": "Protected paths and unrelated parent changes excluded"
+    },
+    {
+      "controls": "Build, filesystem and package validation",
+      "source": "../documents/process/validation/validation-matrix.md",
+      "locator": "Levels 1-2; Proof-lane separation",
+      "limits": "Static checks do not establish in-game startup"
+    },
+    {
+      "controls": "Exact support-path allowlist, hash checks, journal and restoration",
+      "source": "scripts/foa-loader/Invoke-FoALoaderMigration.ps1",
+      "locator": "Test-SupportPath; Test-PackageMarkerPath; Read-Backup; New-Backup",
+      "limits": "Only owned runtime files, missing suite files and owned package markers"
+    },
+    {
+      "controls": "Installed Mono layout validation",
+      "source": "scripts/foa-loader/Test-FoAMonoLoaderDeployment.ps1",
+      "locator": "Required package verification and deployment-health result",
+      "limits": "DEPLOYED_VERIFIED is not startup evidence"
+    },
+    {
+      "controls": "Mono helper/contract requirements and payload hashes",
+      "source": "scripts/foa-loader/Verify-FoAMonoLoaderPackage.ps1",
+      "locator": "requiredFiles; manifest file verification",
+      "limits": "File-level proof only"
+    }
+  ],
+  "findingsBefore": [
+    "Screenshot Plan refusal matched saved BACKED_UP journals; no successful migration had been recorded.",
+    "Initial runtime-only migration omitted Mono support files required by deployment validation.",
+    "PowerShell 7 deserializes journal operation indexes as Int64; old Int32-only guard rejected rollback without changing active files."
+  ],
+  "changes": [
+    "Add missing manifest-attested Mono suite helpers, contract, desktop/docs and exact package markers to migration and rollback.",
+    "Refuse differing existing suite files; permit exact package markers only with matching receipt ownership.",
+    "Accept bounded Int32 and Int64 operation indexes.",
+    "Test actual packaged migration through deployment health, Plan and exact rollback."
+  ],
+  "sourceWorkingTreeSha256": {
+    "FoALoader.Tools/TrustedScripts.json": "36ce39f16aab1122c4c056041a75e75b2dc98cb5b8cbbdb11b509f12173e5858",
+    "scripts/foa-loader/Invoke-FoALoaderMigration.ps1": "f6972b6826f771621a4668822d465e96ab8e50b5fa48c8fa1cf5f76ea3394bdc",
+    "scripts/foa-loader/Test-FoALoaderMigration.ps1": "8d82324711d2e759a7a24f99efc1046c34bb3f7d43f4e5164198fa725a9dc40b",
+    "scripts/foa-loader/Test-FoAUniversalLoaderPackageLayout.ps1": "62a6eaae4a9b235aa3f804d8b340c2ce721755d6862e69678b6c9f06fc6db9bb"
+  },
+  "tests": {
+    "windowsPowerShellCases": {
+      "count": 19,
+      "status": "PASS",
+      "scope": "Synthetic Windows filesystem, receipts and detector; not game launch proof",
+      "cases": [
+        "IL2CPP migration, preservation, confirmation and package-independent rollback",
+        "Mono migration, preservation, confirmation and package-independent rollback",
+        "Automatic restoration after BepInEx/core/0Harmony.dll",
+        "Automatic restoration after FoALoader/scripts/Test-FoAMonoLoaderDeployment.ps1",
+        "Automatic restoration after FoALoader/state/FoALoader.installed-state.json",
+        "Automatic restoration after winhttp.dll",
+        "Corrupt backup refused without active-file mutation",
+        "Stale backup refused",
+        "New unowned files appearing after backup refused",
+        "Modified owned runtime refused",
+        "Unowned runtime preserved and refused",
+        "Existing modified suite file preserved and refused",
+        "Rollback refuses post-migration edits before restoring any files",
+        "Locked target refused",
+        "Traversal in a tampered backup refused",
+        "Interrupted transaction recovered from persisted journal",
+        "Concurrent operation refused",
+        "Ambiguous game runtime refused",
+        "Corrupt selected package payload refused"
+      ],
+      "checkedAtUtc": "2026-09-07T00:24:09.1498601Z"
+    },
+    "archiveVerifiedFiles": 303,
+    "desktopWorkflow": {
+      "status": "PASS",
+      "results": [
+        "Back Up Loader: Loader backup created at D:\\documents\\GitHub\\Tainted-Grail-The-Fall-of-Avalon-mods\\BepInEx-Tainted-Grail\\bin\\foa-loader-migration-tests\\ui-workflow\\FoALoader\\backups\\migration-e52d6507f56b40f58bd20b8b59f7ee94. Select Validate Backup next.",
+        "Validate Backup: Backup and restoration rehearsal passed. Select Migrate Backend to switch IL2CPP to Mono.",
+        "Migrate Backend: Mono loader installed and file/detector checks passed. Run Game Check next. Plugins and configuration were preserved; plugin compatibility needs a separate check.",
+        "Roll Back Loader: Original IL2CPP loader files restored and hashes verified. The game branch and user plugins are unchanged."
+      ]
+    },
+    "finalPackagedMigrationHealthRollback": "PASS",
+    "powerShell7Cases": {
+      "checkedAtUtc": "2026-09-07T00:26:00.5016547Z",
+      "scope": "Synthetic Windows filesystem, receipts and detector; not game launch proof",
+      "cases": [
+        "IL2CPP migration, preservation, confirmation and package-independent rollback",
+        "Mono migration, preservation, confirmation and package-independent rollback",
+        "Automatic restoration after BepInEx/core/0Harmony.dll",
+        "Automatic restoration after FoALoader/scripts/Test-FoAMonoLoaderDeployment.ps1",
+        "Automatic restoration after FoALoader/state/FoALoader.installed-state.json",
+        "Automatic restoration after winhttp.dll",
+        "Corrupt backup refused without active-file mutation",
+        "Stale backup refused",
+        "New unowned files appearing after backup refused",
+        "Modified owned runtime refused",
+        "Unowned runtime preserved and refused",
+        "Existing modified suite file preserved and refused",
+        "Rollback refuses post-migration edits before restoring any files",
+        "Locked target refused",
+        "Traversal in a tampered backup refused",
+        "Interrupted transaction recovered from persisted journal",
+        "Concurrent operation refused",
+        "Ambiguous game runtime refused",
+        "Corrupt selected package payload refused"
+      ],
+      "status": "PASS",
+      "count": 19
+    },
+    "gitDiffCheck": "PASS",
+    "dotnetPublish": "PASS"
+  },
+  "live": {
+    "diagnosticsFindingCount": 0,
+    "journalPath": "S:\\SteamLibrary\\steamapps\\common\\Tainted Grail FoA\\FoALoader\\state\\FoALoader.migration.json",
+    "diagnosticsPath": "S:\\SteamLibrary\\steamapps\\common\\Tainted Grail FoA\\FoALoader\\reports\\diagnostics\\FoALoaderDiagnostics_latest.json",
+    "pluginState": "HEALTHY",
+    "deploymentRoot": "S:\\SteamLibrary\\steamapps\\common\\Tainted Grail FoA",
+    "suiteUpdateFiles": 13,
+    "diagnosticsSha256": "9fd03b8be67c2fabec80ebc5908b72ab35b3d2ca0aae1a894ee841e07cc4f35c",
+    "touched": 257,
+    "entries": 257,
+    "deploymentHealth": "DEPLOYED_VERIFIED",
+    "journalState": "MIGRATED",
+    "backupRecordSha256": "6af772c59211d14632df209d473948f1b28aa9f36b233d792a4b0891405c5546",
+    "backupRoot": "S:\\SteamLibrary\\steamapps\\common\\Tainted Grail FoA\\FoALoader\\backups\\migration-1fc8cd70394d4370a0643d0d3591045b",
+    "universalPlan": "ALREADY_ACTIVE",
+    "installedToolAndHelperHashes": "Match rebuilt suite",
+    "selectedBackend": "Mono",
+    "gameLaunched": false,
+    "diagnosticsStatus": "PASS",
+    "suiteUpdateBackup": "S:\\SteamLibrary\\steamapps\\common\\Tainted Grail FoA\\FoALoader\\backups\\suite-update-067674631b064606b143c4880eaf38bd",
+    "journalSha256": "f354622dcc4ba4752ecdfbd287698e0eb3faf73cc1167d76f75e3c4bd77a0151",
+    "diagnosticsState": "DIAGNOSTICS_READY",
+    "activePluginCount": 0,
+    "entryHashMismatches": []
+  },
+  "operationalFailures": [
+    "First PowerShell 7 rollback refused Int64 indexes before mutation; corrected and both recovery test lanes passed.",
+    "First suite update could not create a replacement backup in a missing directory. All original suite hashes were restored and verified; corrected retry completed."
+  ],
+  "package": {
+    "bytes": 40940230,
+    "sha256": "f0e7d2192737b658f68426706ec3738e44a9fab0128477bfd4911cced6dbf822",
+    "path": "bin/dist/FoA_Loader_Migration_Tools_Update.zip"
+  },
+  "commands": [
+    "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/foa-loader/Test-FoALoaderMigration.ps1",
+    "pwsh.exe -NoProfile -File scripts/foa-loader/Test-FoALoaderMigration.ps1 -WorkRoot bin/foa-loader-migration-tests-ps7",
+    "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/Build-FoALoaderToolsUpdate.ps1",
+    "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/foa-loader/Test-FoAUniversalLoaderPackageLayout.ps1 -PackageRoot bin/dist/win_x64_universal_migration",
+    "Start-FoALoaderTools.cmd --migration-workflow-regression <repo-owned fixture> <fixture package> <result.json>",
+    "Live migration helper: Rollback, Backup, ValidateBackup, confirmed Migrate; each step required PASS",
+    "Installed Invoke-FoAMonoLoaderDiagnostics.ps1 -DeploymentRoot <game> -PackageRoot <game> -AsJson -NoThrow",
+    "SHA-256 check of all 257 migration entries, installed helper/tool hashes and 303 archive entries",
+    "git diff --check"
+  ],
+  "limits": [
+    "No game launch; log diagnostics reported LOG_NOT_RUN.",
+    "No active plugin DLLs were found; inventory PASS does not prove plugin compatibility.",
+    "No protected files or branch refs changed.",
+    "No public release gate or independent review claimed."
+  ],
+  "nextResearchedTask": "Run Game Check and inspect fresh Mono startup evidence."
+}

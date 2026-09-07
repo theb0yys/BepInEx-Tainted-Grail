@@ -18,10 +18,22 @@ $lockStream = $null
 $backupRoot = $null
 
 # Receipts never confer ownership of the whole BepInEx tree. In particular,
-# plugins, patchers, configuration, generated interop, caches and game files
-# cannot enter this transaction, even through a damaged receipt or manifest.
+# user plugins, patchers, configuration, interop, caches and game files cannot
+# enter this transaction. Only the exact package .foa-loader-keep markers may
+# be added or updated under plugins/patchers with matching ownership evidence.
 function Test-RuntimePath([string] $Path) {
     $Path -match '^(?i:BepInEx/core/[^:]+|dotnet/[^:]+|winhttp\.dll|doorstop_config\.ini|\.doorstop_version)$'
+}
+
+function Test-SupportPath([string] $Path) {
+    # The Mono deployment contract also requires its suite files. Only missing
+    # package-owned support files may be added; existing tools are never replaced
+    # by a backend switch (the desktop tool itself may be running).
+    $Path -match '^(?i:FoALoader/scripts/[^/]+\.ps1|FoALoader\.vortex\.contract\.json|FoALoader\.Tools\.(exe|dll|deps\.json|runtimeconfig\.json)|changelog\.txt|FoALoader\.(security-notes|upload-checklist)\.txt|README_FIRST_EXTRACT_ALL\.txt|BepInEx/(plugins|patchers)/\.foa-loader-keep)$'
+}
+
+function Test-PackageMarkerPath([string] $Path) {
+    $Path -match '^(?i:BepInEx/(plugins|patchers)/\.foa-loader-keep)$'
 }
 
 function Normalize-Relative([string] $Path) {
@@ -153,7 +165,8 @@ function Read-Backup {
     $seen = @{}
     foreach ($entry in $record.entries) {
         $relative = Normalize-Relative $entry.path
-        if (-not (Test-RuntimePath $relative) -and $relative -notin @($StateRelative, $TransactionRelative, 'FoALoader.manifest.json')) {
+        if (-not (Test-RuntimePath $relative) -and $relative -notin @($StateRelative, $TransactionRelative, 'FoALoader.manifest.json') -and
+            -not ((Test-SupportPath $relative) -and ($null -eq $entry.beforeHash -or (Test-PackageMarkerPath $relative)) -and $null -ne $entry.afterHash)) {
             throw "Backup attempts to modify a preserved path: $relative"
         }
         if ($seen.ContainsKey($relative)) { throw "Duplicate backup path: $relative" }
@@ -169,7 +182,9 @@ function Read-Backup {
     }
     $expectedIndex = 0
     foreach ($index in @($journal.touched)) {
-        if ($index -isnot [int] -or $index -lt 0 -or $index -ge @($record.entries).Count) { throw 'Invalid migration journal operation index.' }
+        # ConvertFrom-Json returns Int32 in Windows PowerShell and Int64 in
+        # PowerShell 7. Accept both integer representations, retaining bounds.
+        if (($index -isnot [int] -and $index -isnot [long]) -or $index -lt 0 -or $index -ge @($record.entries).Count) { throw 'Invalid migration journal operation index.' }
         if ($index -ne $expectedIndex) { throw 'Migration journal operations must form a contiguous write-ahead sequence.' }
         $expectedIndex++
     }
@@ -256,14 +271,27 @@ function New-Backup {
     $desired = @{}
     foreach ($file in $backendManifest.files) {
         $relative = Normalize-Relative $file.path
-        if (-not (Test-RuntimePath $relative)) { continue }
+        $runtimePath = Test-RuntimePath $relative
+        if (-not $runtimePath -and -not (Test-SupportPath $relative)) { continue }
         if ($desired.ContainsKey($relative)) { throw "Duplicate backend payload path: $relative" }
         $source = Resolve-SafePath $package ($prefix + $relative)
         $hash = Normalize-Hash $file.sha256
         if (-not $packageFiles.ContainsKey($prefix + $relative) -or $hash -ne $packageFiles[$prefix + $relative] -or (Get-Hash $source) -ne $hash) {
             throw "Package payload hash mismatch: $relative"
         }
-        if ((Test-Path -LiteralPath (Resolve-SafePath $script:root $relative)) -and -not $oldOwned.ContainsKey($relative)) {
+        $destination = Resolve-SafePath $script:root $relative
+        if (-not $runtimePath -and (Test-Path -LiteralPath $destination)) {
+            $actual = Get-Hash $destination
+            if ($actual -eq $hash) { continue }
+            $ownedMarker = @($state.managedFiles | Where-Object { (Normalize-Relative $_.path) -eq $relative })
+            if (-not (Test-PackageMarkerPath $relative) -or $ownedMarker.Count -ne 1 -or
+                $ownedMarker[0].ownerClass -notin @('MONO_OWNED','IL2CPP_OWNED','COMMON_OWNED','ADOPTED_LEGACY_OWNED') -or
+                (Normalize-Hash $ownedMarker[0].sha256) -ne $actual) {
+                throw "Installed suite file differs from the selected package: $relative. Update the suite from the complete package before backing up."
+            }
+            $oldOwned[$relative] = $actual
+        }
+        if ((Test-Path -LiteralPath $destination) -and -not $oldOwned.ContainsKey($relative)) {
             throw "Migration will not overwrite an unowned file: $relative"
         }
         $desired[$relative] = [pscustomobject]@{ source = $source; hash = $hash }
@@ -277,7 +305,7 @@ function New-Backup {
         [pscustomobject]@{ path = $_; ownerClass = if (Test-RuntimePath $_) { if ($detector.runtime -eq 'Mono') { 'MONO_OWNED' } else { 'IL2CPP_OWNED' } } else { 'COMMON_OWNED' }; sha256 = 'sha256:' + $desired[$_].hash }
     })
     # Keep ownership records for untouched files. The transaction never adopts user paths.
-    $preservedRows = @($state.managedFiles | Where-Object { -not (Test-RuntimePath (Normalize-Relative $_.path)) -and (Normalize-Relative $_.path) -notin @('FoALoader.manifest.json', $StateRelative, $TransactionRelative) })
+    $preservedRows = @($state.managedFiles | Where-Object { -not (Test-RuntimePath (Normalize-Relative $_.path)) -and -not $desired.ContainsKey((Normalize-Relative $_.path)) -and (Normalize-Relative $_.path) -notin @($StateRelative, $TransactionRelative) })
     $newState = [ordered]@{
         schemaVersion = 'foa-loader-installed-state-v1'; package = $manifest.package; version = $manifest.version
         backend = $detector.runtime; backendId = $expectedId; targetGame = $manifest.targetGame; targetRuntime = $backend.runtime
