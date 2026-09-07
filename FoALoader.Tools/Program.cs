@@ -28,6 +28,10 @@ internal static class Program
                 return UiRegressionCapture.Capture(args[1]);
             if (args.Length == 2 && string.Equals(args[0], "--paint-tiny-regression", StringComparison.OrdinalIgnoreCase))
                 return UiRegressionCapture.PaintTinyRegression(args[1]);
+            if (args.Length == 2 && string.Equals(args[0], "--migration-controls-regression", StringComparison.OrdinalIgnoreCase))
+                return UiRegressionCapture.MigrationControlsRegression(args[1]);
+            if (args.Length == 4 && string.Equals(args[0], "--migration-workflow-regression", StringComparison.OrdinalIgnoreCase))
+                return UiRegressionCapture.MigrationWorkflowRegression(args[1], args[2], args[3]);
             if (args.Length == 2 && string.Equals(args[0], "--report-page-navigation-regression", StringComparison.OrdinalIgnoreCase))
                 return UiRegressionCapture.ReportPageNavigationRegression(args[1]);
             if (args.Length == 3 && string.Equals(args[0], "--startup-self-repair", StringComparison.OrdinalIgnoreCase))
@@ -48,6 +52,81 @@ internal static class Program
 
 internal static class UiRegressionCapture
 {
+    public static int MigrationWorkflowRegression(string root, string package, string outputPath)
+    {
+        var fullOutputPath = PrepareOutputPath(outputPath);
+        var exitCode = 1;
+        using var form = new MainForm
+        {
+            StartPosition = FormStartPosition.Manual,
+            Location = new Point(-32000, -32000)
+        };
+        form.Shown += async (_, _) =>
+        {
+            try
+            {
+                var results = await form.RunMigrationWorkflowRegressionAsync(root, package);
+                File.WriteAllText(fullOutputPath, JsonSerializer.Serialize(new { status = "PASS", results }, new JsonSerializerOptions { WriteIndented = true }));
+                exitCode = 0;
+            }
+            catch (Exception ex)
+            {
+                File.WriteAllText(fullOutputPath, JsonSerializer.Serialize(new { status = "FAIL", error = ex.ToString() }, new JsonSerializerOptions { WriteIndented = true }));
+            }
+            finally { form.Close(); }
+        };
+        Application.Run(form);
+        return exitCode;
+    }
+
+    public static int MigrationControlsRegression(string outputPath)
+    {
+        var fullOutputPath = PrepareOutputPath(outputPath);
+        using var form = new MainForm
+        {
+            StartPosition = FormStartPosition.Manual,
+            Location = new Point(-32000, -32000),
+            Size = new Size(1280, 960)
+        };
+        form.Show();
+        Application.DoEvents();
+        form.PerformLayout();
+        var controls = Descendants(form).OfType<Button>().ToArray();
+        var labels = new[] { "Back Up Loader", "Validate Backup", "Migrate Backend", "Roll Back Loader" };
+        var rows = labels.Select(label =>
+        {
+            var button = controls.Single(control => control.Text == label);
+            return new { label, button.Enabled, button.Visible, button.Width, button.Height };
+        }).ToArray();
+        var last = controls.Single(control => control.Text == "Open Logs");
+        var rail = last.Parent?.Parent as ScrollableControl;
+        if (rail is null || !rail.AutoScroll) throw new InvalidOperationException("Command list must scroll.");
+        rail.ScrollControlIntoView(last);
+        Application.DoEvents();
+        var lastBounds = rail.RectangleToClient(last.RectangleToScreen(last.ClientRectangle));
+        var lastReachable = rail.ClientRectangle.IntersectsWith(lastBounds);
+        rail.ScrollControlIntoView(controls.Single(control => control.Text == "Back Up Loader"));
+        Application.DoEvents();
+        using (var bitmap = new Bitmap(form.Width, form.Height))
+        {
+            form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, form.Size));
+            bitmap.Save(fullOutputPath + ".png", System.Drawing.Imaging.ImageFormat.Png);
+        }
+        var passed = lastReachable && rows.All(row => row.Enabled && row.Visible && row.Width >= 160 && row.Height >= 38);
+        File.WriteAllText(fullOutputPath, JsonSerializer.Serialize(new { status = passed ? "PASS" : "FAIL", lastReachable, controls = rows }, new JsonSerializerOptions { WriteIndented = true }));
+        form.Close();
+        return passed ? 0 : 1;
+    }
+
+    private static IEnumerable<Control> Descendants(Control parent)
+    {
+        foreach (Control child in parent.Controls)
+        {
+            yield return child;
+            foreach (var descendant in Descendants(child)) yield return descendant;
+        }
+    }
+
     public static int Capture(string outputPath)
     {
         try
@@ -420,7 +499,7 @@ internal static class CrashLogger
 
 internal sealed class MainForm : Form
 {
-    private const int ActionButtonCount = 19;
+    private const int ActionButtonCount = 23;
     private const int SkipIntroExpectedLength = 4_826_404;
     private const int SkipIntroSplashFlagOffset = 0x53C;
     private const string SkipIntroExpectedOriginalSha256 = "4AEA695BD0E4E9950EE7EC2A389D62338D5747399B7E526883281E1A1C868836";
@@ -465,6 +544,7 @@ internal sealed class MainForm : Form
     private string? _lastSupportBundlePath;
     private ReportViewerForm? _reportViewer;
     private Control? _initialFocus;
+    private bool _migrationFixtureConfirmation;
 
     public MainForm()
     {
@@ -763,6 +843,7 @@ internal sealed class MainForm : Form
         var actions = new FantasyPanel(_assets.Panel)
         {
             Dock = DockStyle.Fill,
+            AutoScroll = true,
             Margin = new Padding(0, 0, 12, 0),
             Padding = new Padding(14, 14, 14, 12)
         };
@@ -787,20 +868,24 @@ internal sealed class MainForm : Form
         actionGrid.Controls.Add(ActionButton("Validate", () => RunInstallerModeAsync("Check")), 0, 2);
         actionGrid.Controls.Add(ActionButton("Repair", () => RunInstallerModeAsync("Repair")), 0, 3);
         actionGrid.Controls.Add(ActionButton("Deploy", () => RunInstallerModeAsync("Deploy")), 0, 4);
-        actionGrid.Controls.Add(ActionButton("Unblock", () => RunInstallerModeAsync("Unblock")), 0, 5);
-        actionGrid.Controls.Add(ActionButton("Verify Package", RunPackageVerifyAsync), 0, 6);
-        actionGrid.Controls.Add(ActionButton("Plugin Inventory", RunPluginInventoryAsync), 0, 7);
-        actionGrid.Controls.Add(ActionButton("Resolve Duplicates", RunDuplicateResolverAsync), 0, 8);
-        actionGrid.Controls.Add(ActionButton("Quarantine Manager", RunQuarantineManagerAsync), 0, 9);
-        actionGrid.Controls.Add(ActionButton("Log Diagnostics", RunLogDiagnosticsAsync), 0, 10);
-        actionGrid.Controls.Add(ActionButton("Support Bundle", RunSupportBundleAsync), 0, 11);
-        actionGrid.Controls.Add(ActionButton("Clean Diagnostics", () => RunInstallerModeAsync("CleanDiagnostics")), 0, 12);
-        actionGrid.Controls.Add(ActionButton("Organize Logs", () => RunInstallerModeAsync("OrganizeLogs")), 0, 13);
-        actionGrid.Controls.Add(ActionButton("Skip Intro Patch", RunSkipIntroPatchAsync), 0, 14);
-        actionGrid.Controls.Add(ActionButton("Signing Status", RunSigningReadinessAsync), 0, 15);
-        actionGrid.Controls.Add(ActionButton("Open Reports", OpenReportFolder), 0, 16);
-        actionGrid.Controls.Add(ActionButton("Open Bundles", OpenSupportBundleFolder), 0, 17);
-        actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 18);
+        actionGrid.Controls.Add(ActionButton("Back Up Loader", () => RunMigrationModeAsync("Backup")), 0, 5);
+        actionGrid.Controls.Add(ActionButton("Validate Backup", () => RunMigrationModeAsync("ValidateBackup")), 0, 6);
+        actionGrid.Controls.Add(ActionButton("Migrate Backend", () => RunMigrationModeAsync("Migrate")), 0, 7);
+        actionGrid.Controls.Add(ActionButton("Roll Back Loader", () => RunMigrationModeAsync("Rollback")), 0, 8);
+        actionGrid.Controls.Add(ActionButton("Unblock", () => RunInstallerModeAsync("Unblock")), 0, 9);
+        actionGrid.Controls.Add(ActionButton("Verify Package", RunPackageVerifyAsync), 0, 10);
+        actionGrid.Controls.Add(ActionButton("Plugin Inventory", RunPluginInventoryAsync), 0, 11);
+        actionGrid.Controls.Add(ActionButton("Resolve Duplicates", RunDuplicateResolverAsync), 0, 12);
+        actionGrid.Controls.Add(ActionButton("Quarantine Manager", RunQuarantineManagerAsync), 0, 13);
+        actionGrid.Controls.Add(ActionButton("Log Diagnostics", RunLogDiagnosticsAsync), 0, 14);
+        actionGrid.Controls.Add(ActionButton("Support Bundle", RunSupportBundleAsync), 0, 15);
+        actionGrid.Controls.Add(ActionButton("Clean Diagnostics", () => RunInstallerModeAsync("CleanDiagnostics")), 0, 16);
+        actionGrid.Controls.Add(ActionButton("Organize Logs", () => RunInstallerModeAsync("OrganizeLogs")), 0, 17);
+        actionGrid.Controls.Add(ActionButton("Skip Intro Patch", RunSkipIntroPatchAsync), 0, 18);
+        actionGrid.Controls.Add(ActionButton("Signing Status", RunSigningReadinessAsync), 0, 19);
+        actionGrid.Controls.Add(ActionButton("Open Reports", OpenReportFolder), 0, 20);
+        actionGrid.Controls.Add(ActionButton("Open Bundles", OpenSupportBundleFolder), 0, 21);
+        actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 22);
 
         var status = new FantasyPanel(_assets.Panel)
         {
@@ -1041,7 +1126,7 @@ internal sealed class MainForm : Form
         _packageRoot.Text = _appRoot;
 
         var manifest = Path.Combine(_appRoot, "FoALoader.manifest.json");
-        if (!File.Exists(manifest))
+        if (!File.Exists(manifest) && !IsUniversalPackageRoot(_appRoot))
         {
             var repoDist = FindRepoDist();
             if (repoDist is not null)
@@ -1116,6 +1201,72 @@ internal sealed class MainForm : Form
         }
 
         await RunToolAsync(mode, "powershell.exe", args).ConfigureAwait(true);
+    }
+
+    private async Task RunMigrationModeAsync(string mode)
+    {
+        var deploymentRoot = _deploymentRoot.Text.Trim();
+        var packageRoot = _packageRoot.Text.Trim();
+        if (mode == "Migrate" || mode == "Rollback")
+        {
+            var message = mode == "Migrate"
+                ? $"Switch the loader to match the detected game runtime?\n\nGame root: {deploymentRoot}\n\nA validated backup is required. Plugins and configuration are preserved. The game must be closed."
+                : $"Restore the loader files from the most recent migration backup?\n\nGame root: {deploymentRoot}\n\nThis restores the previous loader only. It does not change the game branch or restore user plugins. The game must be closed.";
+            if (!_migrationFixtureConfirmation && MessageBox.Show(this, message, mode == "Migrate" ? "Migrate Backend" : "Roll Back Loader",
+                    MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK)
+                return;
+        }
+
+        var script = ResolveToolScript(packageRoot, "Invoke-FoALoaderMigration.ps1");
+        var args = new List<string>
+        {
+            "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
+            "-DeploymentRoot", deploymentRoot, "-Mode", mode, "-AsJson", "-NoThrow"
+        };
+        if (mode == "Backup") { args.Add("-PackageRoot"); args.Add(packageRoot); }
+        if (mode == "Migrate") args.Add("-ConfirmMigration");
+        if (mode == "Rollback") args.Add("-ConfirmRollback");
+        await RunToolAsync(mode, "powershell.exe", args).ConfigureAwait(true);
+    }
+
+    internal async Task<IReadOnlyList<string>> RunMigrationWorkflowRegressionAsync(string root, string package)
+    {
+        // This CLI regression may only auto-confirm our non-executable fixture
+        // inside the source checkout. It cannot be pointed at an installed game.
+        var cursor = new DirectoryInfo(_appRoot);
+        while (cursor is not null && !File.Exists(Path.Combine(cursor.FullName, "scripts", "foa-loader", "Test-FoALoaderMigration.ps1")))
+            cursor = cursor.Parent;
+        var fixtureRoot = cursor is null ? null : Path.Combine(cursor.FullName, "bin", "foa-loader-migration-tests") + Path.DirectorySeparatorChar;
+        var fullRoot = Path.GetFullPath(root);
+        if (fixtureRoot is null || !fullRoot.StartsWith(fixtureRoot, StringComparison.OrdinalIgnoreCase) ||
+            File.ReadAllText(Path.Combine(fullRoot, "Fall of Avalon.exe")) != "fixture only; never executable")
+            throw new InvalidOperationException("The migration UI regression requires its repository-owned synthetic fixture.");
+        for (var directory = new DirectoryInfo(fullRoot); directory is not null; directory = directory.Parent)
+            if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidOperationException("The migration UI fixture cannot use reparse points.");
+
+        _deploymentRoot.Text = fullRoot;
+        _packageRoot.Text = Path.GetFullPath(package);
+        var results = new List<string>();
+        _migrationFixtureConfirmation = true;
+        try
+        {
+            foreach (var label in new[] { "Back Up Loader", "Validate Backup", "Migrate Backend", "Roll Back Loader" })
+            {
+                var button = _actionButtons.Single(candidate => candidate.Text == label);
+                if (button.Parent?.Parent is ScrollableControl rail) rail.ScrollControlIntoView(button);
+                button.PerformClick();
+                var deadline = DateTime.UtcNow.AddMinutes(2);
+                while (UseWaitCursor && DateTime.UtcNow < deadline) await Task.Delay(25);
+                if (UseWaitCursor || !_state.Text.StartsWith("PASS /", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"{label}: {_state.Text}: {_summary.Text}");
+                if (string.IsNullOrWhiteSpace(_summary.Text) || _summary.Text.Contains("with 0 findings", StringComparison.Ordinal))
+                    throw new InvalidOperationException("Migration guidance was lost by the result parser.");
+                results.Add($"{label}: {_summary.Text}");
+            }
+        }
+        finally { _migrationFixtureConfirmation = false; }
+        return results;
     }
 
     private Task RunPackageVerifyAsync()
@@ -3811,6 +3962,7 @@ internal static class StartupSelfRepair
 
     private static readonly string[] RequiredUniversalScripts =
     {
+        "Invoke-FoALoaderMigration.ps1",
         "Invoke-FoALoaderRuntimeDetector.ps1",
         "Invoke-FoAUniversalLoaderInstaller.ps1",
         "Test-FoAUniversalLoaderPackageLayout.ps1",
@@ -4475,7 +4627,7 @@ internal sealed record ToolJson(
         var jsonReportPath = ReadNullableString(obj, "jsonReportPath") ?? ReadNullableString(obj, "pluginJsonReportPath") ?? ReadNullableString(obj, "logDiagnosticsJsonReportPath");
         var csvReportPath = ReadNullableString(obj, "csvReportPath") ?? ReadNullableString(obj, "pluginCsvReportPath");
         var actionCount = obj["actions"] is JsonArray actions ? actions.Count : 0;
-        var summary = BuildSummary(status, healthState, diagnosticsState, pluginState, duplicateResolverState, quarantineManagerState, logDiagnosticsState, bundleState, releaseState, bundlePath ?? supportBundlePath, reportPath ?? latestReportPath, summaryTextPath ?? latestSummaryTextPath, jsonReportPath, csvReportPath, findings.Count, actionCount);
+        var summary = ReadNullableString(obj, "summary") ?? BuildSummary(status, healthState, diagnosticsState, pluginState, duplicateResolverState, quarantineManagerState, logDiagnosticsState, bundleState, releaseState, bundlePath ?? supportBundlePath, reportPath ?? latestReportPath, summaryTextPath ?? latestSummaryTextPath, jsonReportPath, csvReportPath, findings.Count, actionCount);
 
         return new ToolJson(status, healthState, diagnosticsState, pluginState, duplicateResolverState, quarantineManagerState, logDiagnosticsState, bundleState, releaseState, mode, bundlePath, supportBundlePath, reportPath, latestReportPath, summaryTextPath, latestSummaryTextPath, jsonReportPath, csvReportPath, summary, findings);
     }

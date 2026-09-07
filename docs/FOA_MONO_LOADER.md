@@ -185,6 +185,26 @@ Later stages are `NOT_RUN` when an earlier stage fails.
 | `UPD-001` | Update | Unknown FoA build invalidates the loader manifest. |
 | `UPD-002` | Update | Branch switch invalidated loader files. |
 
+## Switching an existing FoA loader between Mono and IL2CPP
+
+The universal suite exposes **Back Up Loader**, **Validate Backup**, **Migrate Backend**, and **Roll Back Loader** immediately below Deploy. The command list scrolls on smaller windows. Deploy continues to refuse an opposite active backend and directs the user to these controls.
+
+The tools update includes `Start-FoALoaderTools.cmd`, which launches the same `FoALoader.Tools.dll` through the installed Microsoft .NET runtime. Use it when the standalone apphost cannot write files in the local environment. Both launchers use the same UI and verified PowerShell helpers.
+
+Close the game, select its folder under **Game root**, and select the fully extracted universal distribution under **Package**. After changing the game branch, use Back Up Loader, Validate Backup, then Migrate Backend. The installed game must already identify unambiguously as the desired runtime; the suite does not change the Steam branch or convert the game itself.
+
+The migration helper snapshots receipt-owned runtime files and stages the manifest-verified target payload under `FoALoader/backups/migration-<id>`. Validate Backup checks hashes and rehearses copying the original files back on the same volume. Migration requires explicit confirmation, a validated backup, unchanged original files, and matching runtime identity. It removes old owned backend files, installs the selected runtime, updates the ownership records and checks the resulting detector state. It does not modify plugins, patchers, user configuration, generated interop, caches, saves or game files. Unowned or modified files in runtime-only directories stop migration for review.
+
+`FoALoader/state/FoALoader.migration.json` is a durable write-ahead journal. A failed migration attempts to restore each touched file and verifies the original hashes. If interrupted or unable to finish restoration, Roll Back Loader resumes from the journal. Rollback requires confirmation and does not require the original package; run the new suite from its extracted folder and retain its helper scripts. It refuses to overwrite files edited after migration. Backups remain on disk, and empty directories created during migration may remain after rollback. Restoring a loader does not restore the game branch or make incompatible plugins compatible.
+
+CLI equivalents use `Invoke-FoALoaderMigration.ps1 -DeploymentRoot <game> -PackageRoot <universal-package> -Mode Backup`, followed by `-Mode ValidateBackup`, `-Mode Migrate -ConfirmMigration`, or `-Mode Rollback -ConfirmRollback`. Only Backup needs PackageRoot. The universal installer also forwards those four modes with `-Backend Auto`.
+
+Implementation evidence is in `scripts/foa-loader/Invoke-FoALoaderMigration.ps1` and `FoALoader.Tools/Program.cs` (`RunMigrationModeAsync`). Windows filesystem replacement follows the existing Mono transaction approach and [Microsoft File.Replace semantics](https://learn.microsoft.com/en-us/dotnet/api/system.io.file.replace). Separate runtime families remain as documented by [BepInEx installation guidance](https://docs.bepinex.dev/master/articles/user_guide/installation/). Neither source establishes FoA startup or plugin compatibility after migration.
+
+Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/foa-loader/Test-FoALoaderMigration.ps1` for synthetic Windows migration, preservation, failure and restoration cases. Results stay under `bin/foa-loader-migration-tests/results.json`. Run the built tool with `--migration-controls-regression <output.json>` to verify visible controls and scroll access and capture a PNG. These checks do not substitute for a real game launch.
+
+For a tools-only rebuild with an existing universal distribution, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/Build-FoALoaderToolsUpdate.ps1`. It updates the trusted-script hashes, rebuilds the desktop tool, and refreshes both backend manifests plus the universal manifest in `bin/dist/win_x64_universal_migration`. It preserves the original distribution and records the original manifest hash and changed source hashes. The ZIP and SHA-256 sidecar are written under `bin/dist`; `-SkipArchive` produces just the runnable directory. Backend runtime payloads are reused, so this command does not establish new runtime readiness.
+
 ## Validation
 
 Static Windows package-layout gate:

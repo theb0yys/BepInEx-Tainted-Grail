@@ -5,11 +5,15 @@ param(
 
     [string] $PackageRoot,
 
-    [ValidateSet('Plan', 'Deploy')]
+    [ValidateSet('Plan', 'Deploy', 'Backup', 'ValidateBackup', 'Migrate', 'Rollback')]
     [string] $Mode = 'Plan',
 
     [ValidateSet('Auto', 'Mono', 'IL2CPP')]
     [string] $Backend = 'Auto',
+
+    [switch] $ConfirmMigration,
+
+    [switch] $ConfirmRollback,
 
     [switch] $AsJson,
 
@@ -21,6 +25,12 @@ $ErrorActionPreference = 'Stop'
 $UniversalManifestRelativePath = 'FoALoader.universal.manifest.json'
 $InstalledStateRelativePath = 'FoALoader\state\FoALoader.installed-state.json'
 $LastTransactionRelativePath = 'FoALoader\state\FoALoader.last-transaction.json'
+
+if ($Mode -in @('Backup', 'ValidateBackup', 'Migrate', 'Rollback')) {
+    if ($Backend -ne 'Auto') { throw 'Migration selects the backend from the detected game runtime. Use -Backend Auto.' }
+    & (Join-Path $PSScriptRoot 'Invoke-FoALoaderMigration.ps1') -DeploymentRoot $DeploymentRoot -PackageRoot $PackageRoot -Mode $Mode -ConfirmMigration:$ConfirmMigration -ConfirmRollback:$ConfirmRollback -AsJson:$AsJson -NoThrow:$NoThrow
+    return
+}
 
 function New-UniversalFinding {
     param(
@@ -311,7 +321,7 @@ function Invoke-CleanBackendDeploy {
             completedAtUtc = [DateTime]::UtcNow.ToString('o')
             detectorBefore = $DetectorBefore
             copiedFileCount = $copiedFiles.Count
-            rollbackPolicy = 'clean deploy copied no pre-existing files; migration rollback is not implemented and is refused'
+            rollbackPolicy = 'clean deploy copied no pre-existing files; use the separate verified-backup migration workflow to switch backends'
         }
 
         $installedState | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $statePath -Encoding UTF8
@@ -427,7 +437,7 @@ try {
     } elseif ($detector.loaderState -eq 'FOA_LOADER_MONO' -or $detector.loaderState -eq 'FOA_LOADER_IL2CPP') {
         $status = 'MIGRATION_GUARD_REFUSED'
         $action = 'REQUIRE_CONFIRMED_MIGRATION_WITH_ROLLBACK'
-        $reason = 'An opposite FoA Loader backend is already active. Migration is refused until backup and rollback validation exists.'
+        $reason = 'An opposite FoA Loader backend is active. Select Back Up Loader, then Validate Backup, then Migrate Backend. Deploy does not switch backends.'
         $findings.Add((New-UniversalFinding 'UNI-004' 'migration-guard' 'Error' $reason 'FoALoader/state'))
     } elseif ($detector.loaderState -eq 'KNOWN_STOCK_BEPINEX5' -or $detector.loaderState -eq 'KNOWN_STOCK_BEPINEX6') {
         $status = 'ADOPTION_GUARD_REFUSED'

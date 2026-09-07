@@ -2,23 +2,25 @@
   "schemaVersion": "foa-loader-trusted-scripts-v1",
   "algorithm": "SHA256",
   "scripts": {
+    "Invoke-FoALoaderMigration.ps1": "e842dc7ab3147ac2da1092b18b0f303370945185b68923b040d8c8fd0f0dffbe",
     "Invoke-FoALoaderRuntimeDetector.ps1": "e62e7b0336a2e1baff9ef1a1c39c6fe0b5f20a24c71668040b01d0f5faa381d3",
     "Invoke-FoAMonoLoaderDiagnostics.ps1": "edc29d2449357ee4032745c8a0725adf85ce1705117bda7be68dfd4b416f09ee",
     "Invoke-FoAMonoLoaderInstaller.ps1": "5f73c8c097d25cf4b84d246803e48219c6b1bacc0feae609a6c398c20c2facfc",
-    "Invoke-FoAUniversalLoaderInstaller.ps1": "5db1c1cba5f4279b675884c244fc20e1e9288e68c520001adabb4056440203de",
+    "Invoke-FoAUniversalLoaderInstaller.ps1": "5b847d5981e14adbbe87978952fc54e9d7866c1d9d487af5c175d1211646ae94",
     "Manage-FoAMonoLoaderPluginQuarantine.ps1": "6f8e0bf7652cf2ceda5f27359d8919c12a014a161abbc842a5445c9cb1268465",
     "New-FoAMonoLoaderSupportBundle.ps1": "a32f96b002bd1d8a8b4357b7ec129a059390b3c442f6707c1bbffb93ac4f0072",
     "Resolve-FoAMonoLoaderDuplicatePlugins.ps1": "a458457e7c0e459f0713d166d8afecea343eea8652d52d9a6d878aa94426488b",
+    "Test-FoALoaderMigration.ps1": "cb4ec55b74a6aa95498b386cecf640e10c020e37a41ef2b25871ed1fbca69d65",
     "Test-FoALoaderRuntimeDetectorFixtures.ps1": "aacd4b3b2ec20a2300ceaf72753fc49f7df058a546d170e78a7945a6a93bea39",
     "Test-FoALoaderSigningReadiness.ps1": "01d303836a07f28d808eadb6e27dc903812224ca0a54d9303facf14dc8293bdf",
     "Test-FoAMonoLoaderDeployment.ps1": "515bfee05cd19e37af24ea65d662eb11ce29bc772495938ed185b04dfe78fd70",
     "Test-FoAMonoLoaderFailureInjection.ps1": "81422471939a0d4eb8470cd5e9e2dd0a269c9feb408a49f46f54beae808d5dc8",
     "Test-FoAMonoLoaderInstallerIntegration.ps1": "1cc7734b9892763fd6ed84bc4579f48e3903d3c8eab62cd38f67f421215c97c8",
     "Test-FoAMonoLoaderLogDiagnostics.ps1": "0f68f38667cfdeea5e9b09fdeef4f378ab4ad6f32cef4cf8167a0f0dfda82952",
-    "Test-FoAMonoLoaderPackageLayout.ps1": "d792bb36cd1eb0150fe5871091507b61aa4851eb45e1e577b057eb8b465d3cda",
+    "Test-FoAMonoLoaderPackageLayout.ps1": "076153354387c22cd609500d619252c74f86e9c7334000c7940685a53dfd931e",
     "Test-FoAMonoLoaderPlugins.ps1": "3e8fb5eb970e516042290500680dcda8ac199e665b8e69831057e8dcb7f5cafb",
     "Test-FoAMonoLoaderReleaseGate.ps1": "29ecf3214af2ff16fb32e839c70155888edda74fe127de44c173f30a0e58cd0d",
-    "Test-FoAUniversalLoaderPackageLayout.ps1": "a26658099998ae83c12a1822e52808cabaaa6c6a7b7158bf8e9fc5f318fa7701",
+    "Test-FoAUniversalLoaderPackageLayout.ps1": "3c3df0ebc5366d675e84e0b8b23a8bd3374a3de454ed8a46cad1125771a09911",
     "Verify-FoAMonoLoaderPackage.ps1": "b2d5e125a6eacd865213136a362bb7142ac79fcdc49d2e2cc2ca4f497d2be173"
   }
 }

@@ -1,0 +1,90 @@
+{
+  "schemaVersion": "foa-loader-migration-validation-v1",
+  "recordedAtUtc": "2026-09-07T00:01:25.6674857Z",
+  "scope": "FoA Loader Tools backup, validation, migration, rollback and packaging",
+  "status": "PASSED_FOR_SYNTHETIC_WINDOWS_AND_GUI_LANES",
+  "baseCommit": "04b420115d61f7877aa3d6ffc2f33b16ce49b3e4",
+  "checkout": "codex/foa-v5-loader-framework",
+  "authority": [
+    {
+      "source": "Current user request",
+      "locator": "YES PROCEED THEN ADD IN THE MISING FUCITONALITYT INTO THE SUITE",
+      "controls": "Implementation plus waiver of failed repository routing checks for this loader fix",
+      "limits": "No live game migration, plugin compatibility or public release claim"
+    },
+    {
+      "source": "../AGENTS.md",
+      "locator": "Repository Mutation and Pull Request Boundary; Required Workflow",
+      "controls": "Scope, source inspection, validation, local commit",
+      "limits": "No protected-file edits or branch changes"
+    },
+    {
+      "source": "../documents/process/validation/validation-matrix.md",
+      "locator": "Levels 1-2; Proof-lane separation",
+      "controls": "Build, tooling, filesystem and package proof",
+      "limits": "Build/synthetic proof does not establish game runtime correctness"
+    }
+  ],
+  "sourceWorkingTreeSha256": {
+    "FoALoader.Tools/Program.cs": "dfa32660a0033e380eebb0f17a42405c6e60ed04f45b311b96c1a61f7c391691",
+    "FoALoader.Tools/TrustedScripts.json": "408c928e62634262e20a2b6a02c9887fda34ae46a1d2b9764b8d806de686dfcc",
+    "build.cake": "ad2f09cae0e4df8edb2ca9ae4d455d393749b55a133c8ce425d63b3d3d1048e2",
+    "scripts/Build-FoALoaderToolsUpdate.ps1": "3782ff88a31565f2de6be9523af40f3929a741c569f2d7f5da4d33215e15bee6",
+    "scripts/foa-loader/Invoke-FoALoaderMigration.ps1": "e842dc7ab3147ac2da1092b18b0f303370945185b68923b040d8c8fd0f0dffbe",
+    "scripts/foa-loader/Invoke-FoAUniversalLoaderInstaller.ps1": "5b847d5981e14adbbe87978952fc54e9d7866c1d9d487af5c175d1211646ae94",
+    "scripts/foa-loader/Start-FoALoaderTools.cmd": "49dff52cec9df39eaf7ac18074aa70ed428bf5ea7933403714682766a4747cb6",
+    "scripts/foa-loader/Test-FoALoaderMigration.ps1": "cb4ec55b74a6aa95498b386cecf640e10c020e37a41ef2b25871ed1fbca69d65",
+    "scripts/foa-loader/Test-FoAMonoLoaderPackageLayout.ps1": "076153354387c22cd609500d619252c74f86e9c7334000c7940685a53dfd931e",
+    "scripts/foa-loader/Test-FoAUniversalLoaderPackageLayout.ps1": "3c3df0ebc5366d675e84e0b8b23a8bd3374a3de454ed8a46cad1125771a09911"
+  },
+  "commands": [
+    "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/foa-loader/Test-FoALoaderMigration.ps1",
+    "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/Build-FoALoaderToolsUpdate.ps1",
+    "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/foa-loader/Test-FoAMonoLoaderPackageLayout.ps1",
+    "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/foa-loader/Test-FoAUniversalLoaderPackageLayout.ps1 -PackageRoot bin/dist/win_x64_universal_migration",
+    "Start-FoALoaderTools.cmd --migration-workflow-regression <repository-bin-fixture> <fixture-package> <output.json>",
+    "Start-FoALoaderTools.cmd --migration-controls-regression <output.json>",
+    "Start-FoALoaderTools.cmd --paint-tiny-regression <output.txt>",
+    "ZIP entry SHA-256 comparison against packaged universal manifest: 303 files",
+    "git diff --check"
+  ],
+  "artifacts": {
+    "results.json": {
+      "sha256": "00e974dc121414cd457ca0d668829dd81651a3dead016670812d8016ad57a6bf",
+      "contents": "{\r\n    \"count\":  17,\r\n    \"status\":  \"PASS\",\r\n    \"scope\":  \"Synthetic Windows filesystem, receipts and detector; not game launch proof\",\r\n    \"cases\":  [\r\n                  \"IL2CPP migration, preservation, confirmation and package-independent rollback\",\r\n                  \"Mono migration, preservation, confirmation and package-independent rollback\",\r\n                  \"Automatic restoration after BepInEx/core/0Harmony.dll\",\r\n                  \"Automatic restoration after FoALoader/state/FoALoader.installed-state.json\",\r\n                  \"Automatic restoration after winhttp.dll\",\r\n                  \"Corrupt backup refused without active-file mutation\",\r\n                  \"Stale backup refused\",\r\n                  \"New unowned files appearing after backup refused\",\r\n                  \"Modified owned runtime refused\",\r\n                  \"Unowned runtime preserved and refused\",\r\n                  \"Rollback refuses post-migration edits before restoring any files\",\r\n                  \"Locked target refused\",\r\n                  \"Traversal in a tampered backup refused\",\r\n                  \"Interrupted transaction recovered from persisted journal\",\r\n                  \"Concurrent operation refused\",\r\n                  \"Ambiguous game runtime refused\",\r\n                  \"Corrupt selected package payload refused\"\r\n              ],\r\n    \"checkedAtUtc\":  \"2026-09-06T23:52:00.4895582Z\"\r\n}"
+    },
+    "ui-workflow-results.json": {
+      "sha256": "bd6a404c4e919511dac0efa0c8202f57f90f91af4115d3b02536efca9ec1d3a8",
+      "contents": "{\r\n  \"status\": \"PASS\",\r\n  \"results\": [\r\n    \"Back Up Loader: Loader backup created at D:\\\\documents\\\\GitHub\\\\Tainted-Grail-The-Fall-of-Avalon-mods\\\\BepInEx-Tainted-Grail\\\\bin\\\\foa-loader-migration-tests\\\\ui-workflow\\\\FoALoader\\\\backups\\\\migration-bee168b9692e44f589317df5c13cac04. Select Validate Backup next.\",\r\n    \"Validate Backup: Backup and restoration rehearsal passed. Select Migrate Backend to switch IL2CPP to Mono.\",\r\n    \"Migrate Backend: Mono loader installed and file/detector checks passed. Run Game Check next. Plugins and configuration were preserved; plugin compatibility needs a separate check.\",\r\n    \"Roll Back Loader: Original IL2CPP loader files restored and hashes verified. The game branch and user plugins are unchanged.\"\r\n  ]\r\n}"
+    },
+    "ui-restore-verification.json": {
+      "sha256": "583592549993cb483be9a1f1653e9e4ee18e296c9e4c9da1645c269e434fcbeb",
+      "contents": "{\r\n  \"status\": \"PASS\",\r\n  \"restoredFileCount\": 31,\r\n  \"mismatches\": []\r\n}\r\n"
+    },
+    "migration-controls.json": {
+      "sha256": "35a84849467bf80ed983479aa01c941805ca3e9c0108177d6290bc144ea575f0",
+      "contents": "{\r\n  \"status\": \"PASS\",\r\n  \"lastReachable\": true,\r\n  \"controls\": [\r\n    {\r\n      \"label\": \"Back Up Loader\",\r\n      \"Enabled\": true,\r\n      \"Visible\": true,\r\n      \"Width\": 392,\r\n      \"Height\": 68\r\n    },\r\n    {\r\n      \"label\": \"Validate Backup\",\r\n      \"Enabled\": true,\r\n      \"Visible\": true,\r\n      \"Width\": 392,\r\n      \"Height\": 68\r\n    },\r\n    {\r\n      \"label\": \"Migrate Backend\",\r\n      \"Enabled\": true,\r\n      \"Visible\": true,\r\n      \"Width\": 392,\r\n      \"Height\": 68\r\n    },\r\n    {\r\n      \"label\": \"Roll Back Loader\",\r\n      \"Enabled\": true,\r\n      \"Visible\": true,\r\n      \"Width\": 392,\r\n      \"Height\": 68\r\n    }\r\n  ]\r\n}"
+    },
+    "tiny-paint.txt": {
+      "sha256": "8f85b7f6039586fe0325968ab23f0ac591c0a806bce337eebb04d1e90c2e69e1",
+      "contents": "PASS: tiny FantasyPanel paint regression completed."
+    },
+    "archive-verification.json": {
+      "sha256": "2f62c276d31dc104c786bf21e1ea2d4660c223655b0b92df6347d2da4ea49bb9",
+      "contents": "{\r\n  \"status\": \"PASS\",\r\n  \"verifiedManifestFiles\": 303,\r\n  \"archiveSha256\": \"bd66b3eaabbb40fe56617da6ea2900cdd2095daee67d05e78301cdeec491146c\",\r\n  \"archiveBytes\": 40937115\r\n}\r\n"
+    }
+  },
+  "package": {
+    "sha256": "bd66b3eaabbb40fe56617da6ea2900cdd2095daee67d05e78301cdeec491146c",
+    "path": "bin/dist/FoA_Loader_Migration_Tools_Update.zip"
+  },
+  "limits": [
+    "Synthetic fixtures contain non-executable marker bytes; no game was launched or migrated.",
+    "User installation was inspected read-only; 227 runtime-owned files matched receipt hashes.",
+    "Independent review and public release gate are not claimed.",
+    "Cake runner failed during activation; the repeatable PowerShell build path passed.",
+    "Direct apphost executable test writes failed with FileNotFoundException in this environment, including outside the sandbox. The included .NET launcher passed the full workflow and UI tests.",
+    "Generated validation output remains under repository bin; this record preserves hashes and command results."
+  ],
+  "nextResearchedTask": "Use the rebuilt suite to migrate the intended game installation, then collect Mono startup and plugin compatibility evidence under separately authorized live scope."
+}

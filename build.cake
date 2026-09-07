@@ -317,7 +317,7 @@ void WriteFoaUniversalLoaderManifest(DirectoryPath universalDir)
                 ["safeCleanStates"] = new [] { "NO_LOADER" },
                 ["alreadyActiveStates"] = new [] { "FOA_LOADER_MONO", "FOA_LOADER_IL2CPP" },
                 ["refusedStates"] = new [] { "CUSTOM_BEPINEX", "PARTIAL_OR_CORRUPT", "MIXED_BACKENDS", "UNKNOWN_LOADER" },
-                ["migrationGuard"] = "FOA_LOADER_MONO on IL2CPP and FOA_LOADER_IL2CPP on Mono are refused until rollback implementation is proven."
+                ["migrationGuard"] = "Deploy never switches backends. Use Backup, ValidateBackup and confirmed Migrate; Rollback restores the persisted backup."
             },
             ["ownershipModel"] = new [] { "COMMON_OWNED", "MONO_OWNED", "IL2CPP_OWNED", "GENERATED_OWNED", "ADOPTED_LEGACY_OWNED", "PRESERVED_USER_PATH", "FOREIGN_OBSERVED", "UNKNOWN_OBSERVED", "MIXED_CONFIGURABLE_PATH" },
             ["evidence"] = new Dictionary<string, object>
@@ -331,7 +331,7 @@ void WriteFoaUniversalLoaderManifest(DirectoryPath universalDir)
                 "This package lays out both backend payloads but activates none from the archive root.",
                 "Mono/BepInEx5 remains the stable v5 plugin API lane.",
                 "IL2CPP/BepInEx6 is packaged from the inspected upstream payload; FoA launch, plugin load, and interop generation still require runtime validation.",
-                "Migration between active backends is guarded and refused until backup and rollback evidence exists."
+                "Backend migration requires a verified backup and explicit confirmation; runtime and plugin compatibility require separate validation."
             },
             ["generatedAtUtc"] = DateTime.UtcNow.ToString("o"),
             ["directories"] = directories,
@@ -589,6 +589,7 @@ void CreateFoaUniversalPackage(DirectoryPath distDir, string changelog)
 
     CopyUniversalScript(File("./scripts/foa-loader/Invoke-FoALoaderRuntimeDetector.ps1"), universalScriptDir, il2cppScriptDir);
     CopyUniversalScript(File("./scripts/foa-loader/Invoke-FoAUniversalLoaderInstaller.ps1"), universalScriptDir, il2cppScriptDir);
+    CopyUniversalScript(File("./scripts/foa-loader/Invoke-FoALoaderMigration.ps1"), universalScriptDir, il2cppScriptDir);
     CopyUniversalScript(File("./scripts/foa-loader/Test-FoAUniversalLoaderPackageLayout.ps1"), universalScriptDir, il2cppScriptDir);
     CopyUniversalScript(File("./scripts/foa-loader/Test-FoALoaderRuntimeDetectorFixtures.ps1"), universalScriptDir, il2cppScriptDir);
 
@@ -598,6 +599,7 @@ void CreateFoaUniversalPackage(DirectoryPath distDir, string changelog)
     CopyFileToDirectory(File("./docs/evidence/bepinex6-il2cpp-be785-payload-layout-and-runtime-2026-08-30.json"), universalEvidenceDir);
 
     CopyFileToDirectory(File("./bin/foa-tools/FoALoader.Tools.exe"), universalDir);
+    CopyFileToDirectory(File("./scripts/foa-loader/Start-FoALoaderTools.cmd"), universalDir);
     CopyFiles("./bin/foa-tools/*.json", universalDir);
     CopyFiles("./bin/foa-tools/*.dll", universalDir);
 
@@ -618,7 +620,7 @@ void CreateFoaUniversalPackage(DirectoryPath distDir, string changelog)
         "PowerShell helpers remain readable files; before launch the desktop tool rejects unexpected or modified scripts using an SHA-256 allowlist embedded in FoALoader.Tools.dll.\r\n" +
         "The helper scripts contain no encoded-command payload, dynamic Invoke-Expression, network download, or Microsoft Defender exclusion behavior.\r\n" +
         "BepInEx 5 Mono plugins are not compatible with the BepInEx 6 IL2CPP lane.\r\n" +
-        "Migration over an already active opposite backend is refused until backup and rollback validation exists.\r\n");
+        "To switch an existing FoA loader: Back Up Loader, Validate Backup, then Migrate Backend. Roll Back Loader restores the previous loader from the local backup without requiring the package.\r\n");
     FileWriteText(universalDir + File("FoALoader.universal-upload-checklist.txt"),
         "FoA Universal Loader upload checklist\r\n\r\n" +
         "1. Upload the universal zip, .sha256 sidecar, and .attestation.json together.\r\n" +
@@ -692,6 +694,7 @@ Task("MakeDist")
             CopyFileToDirectory(File("./scripts/foa-loader/Test-FoAMonoLoaderPlugins.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Invoke-FoALoaderRuntimeDetector.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Invoke-FoAUniversalLoaderInstaller.ps1"), foaScriptDir);
+            CopyFileToDirectory(File("./scripts/foa-loader/Invoke-FoALoaderMigration.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Test-FoALoaderSigningReadiness.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Verify-FoAMonoLoaderPackage.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./bin/foa-tools/FoALoader.Tools.exe"), distArchDir);
