@@ -590,6 +590,9 @@ void CreateFoaUniversalPackage(DirectoryPath distDir, string changelog)
     CopyUniversalScript(File("./scripts/foa-loader/Invoke-FoALoaderRuntimeDetector.ps1"), universalScriptDir, il2cppScriptDir);
     CopyUniversalScript(File("./scripts/foa-loader/Invoke-FoAUniversalLoaderInstaller.ps1"), universalScriptDir, il2cppScriptDir);
     CopyUniversalScript(File("./scripts/foa-loader/Invoke-FoALoaderMigration.ps1"), universalScriptDir, il2cppScriptDir);
+    CopyUniversalScript(File("./scripts/foa-loader/FoALoader.Vortex.cs"), universalScriptDir, il2cppScriptDir);
+    CopyUniversalScript(File("./scripts/foa-loader/Import-FoALoaderVortex.ps1"), universalScriptDir, il2cppScriptDir);
+    CopyUniversalScript(File("./scripts/foa-loader/Get-FoALoaderVortexState.ps1"), universalScriptDir, il2cppScriptDir);
     CopyUniversalScript(File("./scripts/foa-loader/Test-FoAUniversalLoaderPackageLayout.ps1"), universalScriptDir, il2cppScriptDir);
     CopyUniversalScript(File("./scripts/foa-loader/Test-FoALoaderRuntimeDetectorFixtures.ps1"), universalScriptDir, il2cppScriptDir);
 
@@ -695,6 +698,9 @@ Task("MakeDist")
             CopyFileToDirectory(File("./scripts/foa-loader/Invoke-FoALoaderRuntimeDetector.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Invoke-FoAUniversalLoaderInstaller.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Invoke-FoALoaderMigration.ps1"), foaScriptDir);
+            CopyFileToDirectory(File("./scripts/foa-loader/FoALoader.Vortex.cs"), foaScriptDir);
+            CopyFileToDirectory(File("./scripts/foa-loader/Import-FoALoaderVortex.ps1"), foaScriptDir);
+            CopyFileToDirectory(File("./scripts/foa-loader/Get-FoALoaderVortexState.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Test-FoALoaderSigningReadiness.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./scripts/foa-loader/Verify-FoAMonoLoaderPackage.ps1"), foaScriptDir);
             CopyFileToDirectory(File("./bin/foa-tools/FoALoader.Tools.exe"), distArchDir);

@@ -50,7 +50,7 @@ foreach ($file in $baseManifest.files) {
 # The desktop tool must trust exactly the final source bytes it will launch.
 $trustedPath = Join-Path $RepositoryRoot 'FoALoader.Tools/TrustedScripts.json'
 $trusted = Get-Content -LiteralPath $trustedPath -Raw | ConvertFrom-Json
-foreach ($script in Get-ChildItem -LiteralPath $sourceScripts -File -Filter '*.ps1') {
+foreach ($script in Get-ChildItem -LiteralPath $sourceScripts -File | Where-Object { $_.Extension -eq '.ps1' -or $_.Name -eq 'FoALoader.Vortex.cs' }) {
     $trusted.scripts | Add-Member -NotePropertyName $script.Name -NotePropertyValue (Hash $script.FullName) -Force
 }
 $trustedLines = New-Object System.Collections.Generic.List[string]
@@ -84,12 +84,16 @@ foreach ($directory in $scriptDirectories) {
         Copy-Item -LiteralPath (Join-Path $sourceScripts $script.Name) -Destination $script.FullName -Force
     }
     Copy-Item -LiteralPath (Join-Path $sourceScripts 'Invoke-FoALoaderMigration.ps1') -Destination $directory -Force
+    foreach ($helper in @('FoALoader.Vortex.cs','Import-FoALoaderVortex.ps1','Get-FoALoaderVortexState.ps1')) {
+        Copy-Item -LiteralPath (Join-Path $sourceScripts $helper) -Destination $directory -Force
+    }
 }
 foreach ($directory in @($output, (Join-Path $output 'FoALoader/backends/mono-bepinex5'))) {
     Get-ChildItem -LiteralPath $publish -File -Filter 'FoALoader.Tools.*' | Copy-Item -Destination $directory -Force
 }
 Copy-Item -LiteralPath (Join-Path $sourceScripts 'Start-FoALoaderTools.cmd') -Destination $output -Force
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'docs/FOA_MONO_LOADER.md') -Destination (Join-Path $output 'FoALoader/docs/FOA_MONO_LOADER.md') -Force
+Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'docs/FOA_VORTEX_INTEGRATION.md') -Destination (Join-Path $output 'FoALoader/docs/FOA_VORTEX_INTEGRATION.md') -Force
 [IO.File]::WriteAllText((Join-Path $output 'README_MIGRATION.txt'), @'
 FoA Loader migration tools update
 
@@ -97,6 +101,8 @@ Run Start-FoALoaderTools.cmd from this fully extracted folder.
 It runs the same suite through the installed Microsoft .NET desktop runtime.
 FoALoader.Tools.exe is also included for normal apphost launch.
 Set Game root to the game installation. Keep Package set to this folder.
+Select Vortex & Links to inspect Vortex deployment ownership and Windows links.
+Resolve Vortex-owned loader conflicts in Vortex before changing the loader here.
 Close the game, then select:
   1. Back Up Loader
   2. Validate Backup
@@ -124,7 +130,7 @@ $manifest = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
 $manifest.stateMachine.migrationGuard = 'Deploy does not switch backends. Use Backup, ValidateBackup, confirmed Migrate and confirmed Rollback.'
 $manifest.limits = @($manifest.limits | Where-Object { $_ -notlike 'Migration between active backends*' }) + @('Migration requires verified backup and confirmation. Windows filesystem tests do not establish live game or plugin compatibility.')
 $sourceHashes = [ordered]@{}
-foreach ($relative in @('FoALoader.Tools/Program.cs','FoALoader.Tools/TrustedScripts.json','scripts/Build-FoALoaderToolsUpdate.ps1','scripts/foa-loader/Invoke-FoALoaderMigration.ps1','scripts/foa-loader/Invoke-FoAUniversalLoaderInstaller.ps1','scripts/foa-loader/Test-FoALoaderMigration.ps1','scripts/foa-loader/Start-FoALoaderTools.cmd')) {
+foreach ($relative in @('FoALoader.Tools/Program.cs','FoALoader.Tools/TrustedScripts.json','scripts/Build-FoALoaderToolsUpdate.ps1','scripts/foa-loader/FoALoader.Vortex.cs','scripts/foa-loader/Import-FoALoaderVortex.ps1','scripts/foa-loader/Get-FoALoaderVortexState.ps1','scripts/foa-loader/Invoke-FoAMonoLoaderInstaller.ps1','scripts/foa-loader/Invoke-FoALoaderRuntimeDetector.ps1','scripts/foa-loader/Invoke-FoALoaderMigration.ps1','scripts/foa-loader/Invoke-FoAUniversalLoaderInstaller.ps1','scripts/foa-loader/Test-FoALoaderMigration.ps1','scripts/foa-loader/Start-FoALoaderTools.cmd')) {
     $sourceHashes[$relative] = Hash (Join-Path $RepositoryRoot $relative)
 }
 $manifest | Add-Member -NotePropertyName toolsUpdate -NotePropertyValue ([ordered]@{

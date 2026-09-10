@@ -18,6 +18,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Import-FoALoaderVortex.ps1')
+$script:vortexGuard = $null
 
 $FoALogRootRelativePath = 'FoALoader\logs'
 $FoADiagnosticArchiveRootRelativePath = 'FoALoader\archives\diagnostics'
@@ -113,6 +115,7 @@ function Write-InstallerLog {
     )
 
     $logPath = Join-Path $Root $InstallerLogRelativePath
+    $script:vortexGuard.AssertPath($logPath)
     $logDirectory = Split-Path -Parent $logPath
     if (-not (Test-Path -LiteralPath $logDirectory -PathType Container)) {
         New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
@@ -199,6 +202,7 @@ function New-InstallerTransaction {
 
     $transactionId = "{0}-{1}" -f ([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmssfff')), ([Guid]::NewGuid().ToString('N').Substring(0, 8))
     $transactionRoot = Join-Path (Join-Path $Root $FoAStateRootRelativePath) "transactions\$transactionId"
+    $script:vortexGuard.AssertPath($transactionRoot)
     $tempRoot = Join-Path $transactionRoot 'staged'
     $backupRoot = Join-Path $transactionRoot 'backup'
     New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
@@ -239,6 +243,7 @@ function Get-UniqueLogDestination {
     )
 
     $logDirectory = Join-Path (Join-Path $Root $FoALogRootRelativePath) $Category
+    $script:vortexGuard.AssertPath($logDirectory)
     if (-not (Test-Path -LiteralPath $logDirectory -PathType Container)) {
         New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
     }
@@ -276,11 +281,13 @@ function Move-FoALoaderLogs {
     foreach ($set in $knownLogSets) {
         $files = @(Get-ChildItem -LiteralPath $Root -Filter $set.Filter -File -ErrorAction SilentlyContinue)
         foreach ($file in $files) {
+            $script:vortexGuard.AssertPath($file.FullName)
             $destination = Get-UniqueLogDestination -Root $Root -Category $set.Category -Source $file
             if ([string]::Equals($file.FullName, $destination, [StringComparison]::OrdinalIgnoreCase)) {
                 continue
             }
 
+            $script:vortexGuard.AssertPath($destination)
             Move-Item -LiteralPath $file.FullName -Destination $destination -Force
             $actions.Add([pscustomobject]@{
                 action = 'organized-log'
@@ -306,6 +313,7 @@ function New-DiagnosticArchiveRoot {
         $index++
     }
 
+    $script:vortexGuard.AssertPath($candidate)
     New-Item -ItemType Directory -Path $candidate -Force | Out-Null
     $candidate
 }
@@ -320,6 +328,7 @@ function Get-UniqueDiagnosticArchiveDestination {
     $safeRelativePath = (Normalize-InstallerRelativePath $RelativePath) -replace '/', [System.IO.Path]::DirectorySeparatorChar
     $candidate = Join-Path (Join-Path $ArchiveRoot $Category) $safeRelativePath
     $destinationDirectory = Split-Path -Parent $candidate
+    $script:vortexGuard.AssertPath($destinationDirectory)
     if (-not (Test-Path -LiteralPath $destinationDirectory -PathType Container)) {
         New-Item -ItemType Directory -Path $destinationDirectory -Force | Out-Null
     }
@@ -354,7 +363,9 @@ function Move-DiagnosticArtifact {
     }
 
     $relativePath = Get-RelativeInstallerPath $Root $File.FullName
+    $script:vortexGuard.AssertPath($File.FullName)
     $destination = Get-UniqueDiagnosticArchiveDestination -ArchiveRoot $ArchiveRoot -Category $Category -RelativePath $relativePath
+    $script:vortexGuard.AssertPath($destination)
     Move-Item -LiteralPath $File.FullName -Destination $destination -Force
     $Actions.Add([pscustomobject]@{
         action = 'archived-diagnostic'
@@ -423,7 +434,7 @@ function Invoke-CleanDiagnosticState {
     if (Test-Path -LiteralPath $reportRoot -PathType Container) {
         $quarantineRoot = Join-Path $reportRoot 'quarantine'
         $quarantinePrefix = [System.IO.Path]::GetFullPath($quarantineRoot).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
-        $staleReports = @(Get-ChildItem -LiteralPath $reportRoot -Recurse -File -Include '*.json', '*.csv', '*.txt' -ErrorAction SilentlyContinue |
+        $staleReports = @([FoALoader.Integration.WindowsLinks]::EnumeratePhysicalFiles($reportRoot) | ForEach-Object { Get-Item -LiteralPath $_ } | Where-Object { $_.Extension -in @('.json','.csv','.txt') } |
             Where-Object {
                 $fullPath = [System.IO.Path]::GetFullPath($_.FullName)
                 -not $fullPath.StartsWith($quarantinePrefix, [StringComparison]::OrdinalIgnoreCase) -and
@@ -454,6 +465,7 @@ function Write-InstallerTransactionRecord {
     )
 
     $recordPath = Resolve-InstallerRelativePath $Root $LastTransactionRelativePath
+    $script:vortexGuard.AssertPath($recordPath)
     $recordDirectory = Split-Path -Parent $recordPath
     if (-not (Test-Path -LiteralPath $recordDirectory -PathType Container)) {
         New-Item -ItemType Directory -Path $recordDirectory -Force | Out-Null
@@ -471,6 +483,7 @@ function Write-InstalledState {
     )
 
     $statePath = Resolve-InstallerRelativePath $Root $InstalledStateRelativePath
+    $script:vortexGuard.AssertPath($statePath)
     $stateDirectory = Split-Path -Parent $statePath
     if (-not (Test-Path -LiteralPath $stateDirectory -PathType Container)) {
         New-Item -ItemType Directory -Path $stateDirectory -Force | Out-Null
@@ -526,6 +539,7 @@ function Invoke-InstallerTransactionRollback {
     for ($index = $Transaction.operations.Count - 1; $index -ge 0; $index--) {
         $operation = $Transaction.operations[$index]
         try {
+            $script:vortexGuard.AssertPath($operation.target)
             if ($operation.kind -eq 'created-file') {
                 if (Test-Path -LiteralPath $operation.target -PathType Leaf) {
                     Remove-Item -LiteralPath $operation.target -Force
@@ -605,6 +619,7 @@ function Copy-TransactionalFile {
     $normalizedPath = Normalize-InstallerRelativePath $RelativePath
     $sourcePath = Resolve-InstallerRelativePath $SourceRoot $normalizedPath
     $targetPath = Resolve-InstallerRelativePath $TargetRoot $normalizedPath
+    $script:vortexGuard.AssertPath($targetPath)
 
     if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
         return [pscustomobject]@{
@@ -688,6 +703,9 @@ function Copy-ManifestFiles {
     $actions = New-Object System.Collections.Generic.List[object]
     $findings = New-Object System.Collections.Generic.List[object]
     $transactionMode = if ($OnlyWhenMissingOrMismatched) { 'Repair' } else { 'Deploy' }
+    foreach ($path in @('FoALoader.manifest.json', $InstalledStateRelativePath, $LastTransactionRelativePath) + @($Manifest.files | ForEach-Object { $_.path })) {
+        $script:vortexGuard.AssertPath((Resolve-InstallerRelativePath $TargetRoot $path))
+    }
     $transaction = New-InstallerTransaction -Root $TargetRoot -Mode $transactionMode
 
     try {
@@ -705,6 +723,7 @@ function Copy-ManifestFiles {
             $targetPath = Resolve-InstallerRelativePath $TargetRoot $normalizedPath
             $needsCreate = -not (Test-Path -LiteralPath $targetPath -PathType Container)
             if ($needsCreate) {
+                $script:vortexGuard.AssertPath($targetPath)
                 New-Item -ItemType Directory -Path $targetPath -Force | Out-Null
                 $transaction.operations.Add([pscustomobject]@{
                     kind = 'created-directory'
@@ -749,6 +768,7 @@ function Copy-ManifestFiles {
         }) | Out-Null
 
         if (Test-Path -LiteralPath $transaction.root -PathType Container) {
+            $script:vortexGuard.AssertTree($transaction.root)
             Remove-Item -LiteralPath $transaction.root -Recurse -Force
         }
     } catch {
@@ -777,6 +797,7 @@ function Copy-ManifestFiles {
         }) | Out-Null
 
         if (Test-Path -LiteralPath $transaction.root -PathType Container) {
+            $script:vortexGuard.AssertTree($transaction.root)
             Remove-Item -LiteralPath $transaction.root -Recurse -Force
         }
 
@@ -815,6 +836,7 @@ function Invoke-ManagedUninstall {
         }
     }
 
+    foreach ($file in @($state.managedFiles)) { $script:vortexGuard.AssertPath((Resolve-InstallerRelativePath $Root $file.path)) }
     foreach ($file in @($state.managedFiles) | Sort-Object { ([string] $_.path).Length } -Descending) {
         $relativePath = Normalize-InstallerRelativePath $file.path
         $targetPath = Resolve-InstallerRelativePath $Root $relativePath
@@ -838,6 +860,7 @@ function Invoke-ManagedUninstall {
             continue
         }
 
+        $script:vortexGuard.AssertPath($targetPath)
         Remove-Item -LiteralPath $targetPath -Force
         $actions.Add([pscustomobject]@{
             action = 'removed-owned-file'
@@ -855,6 +878,7 @@ function Invoke-ManagedUninstall {
 
         $children = @(Get-ChildItem -LiteralPath $targetPath -Force -ErrorAction SilentlyContinue)
         if ($children.Count -eq 0) {
+            $script:vortexGuard.AssertPath($targetPath)
             Remove-Item -LiteralPath $targetPath -Force
             $actions.Add([pscustomobject]@{
                 action = 'removed-empty-owned-directory'
@@ -871,6 +895,7 @@ function Invoke-ManagedUninstall {
     }
 
     if (Test-Path -LiteralPath $statePath -PathType Leaf) {
+        $script:vortexGuard.AssertPath($statePath)
         Remove-Item -LiteralPath $statePath -Force
         $actions.Add([pscustomobject]@{
             action = 'removed-installed-state'
@@ -899,9 +924,11 @@ function Clear-ZoneIdentifierStreams {
 
     $actions = New-Object System.Collections.Generic.List[object]
     try {
-        $streams = Get-ChildItem -LiteralPath $Root -Recurse -File |
+        $streams = [FoALoader.Integration.WindowsLinks]::EnumeratePhysicalFiles($Root) |
             ForEach-Object {
-                Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue
+                # A Zone.Identifier belongs to the shared file too; never read or
+                # remove it through a linked target or a Vortex ownership claim.
+                try { $script:vortexGuard.AssertPath($_); Get-Item -LiteralPath $_ -Stream Zone.Identifier -ErrorAction SilentlyContinue } catch { }
             }
 
         foreach ($stream in @($streams)) {
@@ -910,6 +937,11 @@ function Clear-ZoneIdentifierStreams {
             }
 
             $relativePath = $stream.FileName.Substring($Root.Length).TrimStart([char[]] @('\', '/')).Replace('\', '/')
+            try { $script:vortexGuard.AssertPath($stream.FileName) }
+            catch {
+                $actions.Add([pscustomobject]@{ action='preserved-managed-or-linked'; path=$relativePath; copied=$false; message=$_.Exception.Message })
+                continue
+            }
             Remove-Item -LiteralPath $stream.FileName -Stream Zone.Identifier -Force
             $actions.Add([pscustomobject]@{
                 action = 'unblocked'
@@ -969,6 +1001,15 @@ if (-not (Test-Path -LiteralPath $deployment -PathType Container)) {
 }
 
 $deployment = (Resolve-Path -LiteralPath $deployment).Path
+try {
+    $script:vortexGuard = New-Object FoALoader.Integration.DeploymentGuard($deployment)
+    $script:vortexGuard.AssertPath((Join-Path $deployment $InstallerLogRelativePath))
+} catch {
+    $result = [pscustomobject]@{ status='FAIL'; mode=$Mode; healthState='DEPLOYMENT_OWNERSHIP_REVIEW'; deploymentRoot=$deployment; actions=@(); findings=@((New-InstallerFinding 'VTX-001' 'deployment-ownership' 'Error' $_.Exception.Message $deployment)) }
+    if ($AsJson) { $result | ConvertTo-Json -Depth 10 } else { $result }
+    if (-not $NoThrow) { throw }
+    return
+}
 $healthScript = Resolve-HealthScriptPath $deployment
 $findings = New-Object System.Collections.Generic.List[object]
 $actions = @()
@@ -1081,6 +1122,7 @@ $result = [pscustomobject]@{
     logRoot = (Join-Path $deployment $FoALogRootRelativePath)
     checkedAtUtc = [DateTime]::UtcNow.ToString('o')
     before = $before
+    vortex = $script:vortexGuard.State
     after = $after
     actions = @($actions)
     findings = $findings.ToArray()
@@ -1090,7 +1132,7 @@ if ($AsJson) {
     $result | ConvertTo-Json -Depth 10
 } else {
     Write-Host "FoA Mono Loader installer $Mode status=$status healthState=$healthState"
-    foreach ($finding in @($findings)) {
+    foreach ($finding in $findings.ToArray()) {
         Write-Host "[$($finding.severity)] $($finding.code) $($finding.stage) $($finding.path): $($finding.message)"
     }
     $result

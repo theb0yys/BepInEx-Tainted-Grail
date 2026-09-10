@@ -30,6 +30,8 @@ internal static class Program
                 return UiRegressionCapture.PaintTinyRegression(args[1]);
             if (args.Length == 2 && string.Equals(args[0], "--migration-controls-regression", StringComparison.OrdinalIgnoreCase))
                 return UiRegressionCapture.MigrationControlsRegression(args[1]);
+            if (args.Length == 3 && string.Equals(args[0], "--vortex-report-regression", StringComparison.OrdinalIgnoreCase))
+                return UiRegressionCapture.VortexReportRegression(args[1], args[2]);
             if (args.Length == 4 && string.Equals(args[0], "--migration-workflow-regression", StringComparison.OrdinalIgnoreCase))
                 return UiRegressionCapture.MigrationWorkflowRegression(args[1], args[2], args[3]);
             if (args.Length == 2 && string.Equals(args[0], "--report-page-navigation-regression", StringComparison.OrdinalIgnoreCase))
@@ -52,6 +54,26 @@ internal static class Program
 
 internal static class UiRegressionCapture
 {
+    public static int VortexReportRegression(string root, string outputPath)
+    {
+        var fullOutputPath = PrepareOutputPath(outputPath);
+        var exitCode = 1;
+        using var form = new MainForm { StartPosition = FormStartPosition.Manual, Location = new Point(-32000, -32000) };
+        form.Shown += async (_, _) =>
+        {
+            try
+            {
+                var report = await form.RunVortexReportRegressionAsync(root, fullOutputPath + ".png");
+                File.WriteAllText(fullOutputPath, JsonSerializer.Serialize(new { status = "PASS", report }, new JsonSerializerOptions { WriteIndented = true }));
+                exitCode = 0;
+            }
+            catch (Exception ex) { File.WriteAllText(fullOutputPath, JsonSerializer.Serialize(new { status = "FAIL", error = ex.ToString() })); }
+            finally { form.Close(); }
+        };
+        Application.Run(form);
+        return exitCode;
+    }
+
     public static int MigrationWorkflowRegression(string root, string package, string outputPath)
     {
         var fullOutputPath = PrepareOutputPath(outputPath);
@@ -92,19 +114,24 @@ internal static class UiRegressionCapture
         Application.DoEvents();
         form.PerformLayout();
         var controls = Descendants(form).OfType<Button>().ToArray();
-        var labels = new[] { "Back Up Loader", "Validate Backup", "Migrate Backend", "Roll Back Loader" };
+        var labels = new[] { "Back Up Loader", "Validate Backup", "Migrate Backend", "Roll Back Loader", "Vortex & Links" };
         var rows = labels.Select(label =>
         {
             var button = controls.Single(control => control.Text == label);
             return new { label, button.Enabled, button.Visible, button.Width, button.Height };
         }).ToArray();
-        var last = controls.Single(control => control.Text == "Open Logs");
+        var last = controls.Single(control => control.Text == "Vortex & Links");
         var rail = last.Parent?.Parent as ScrollableControl;
         if (rail is null || !rail.AutoScroll) throw new InvalidOperationException("Command list must scroll.");
         rail.ScrollControlIntoView(last);
         Application.DoEvents();
         var lastBounds = rail.RectangleToClient(last.RectangleToScreen(last.ClientRectangle));
         var lastReachable = rail.ClientRectangle.IntersectsWith(lastBounds);
+        using (var bitmap = new Bitmap(form.Width, form.Height))
+        {
+            form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, form.Size));
+            bitmap.Save(fullOutputPath + ".vortex.png", System.Drawing.Imaging.ImageFormat.Png);
+        }
         rail.ScrollControlIntoView(controls.Single(control => control.Text == "Back Up Loader"));
         Application.DoEvents();
         using (var bitmap = new Bitmap(form.Width, form.Height))
@@ -465,6 +492,9 @@ internal static class CrashLogger
     {
         try
         {
+            FoALoader.Integration.WindowsLinks.AssertPrivatePath(path);
+            if (path.StartsWith(AppContext.BaseDirectory, StringComparison.OrdinalIgnoreCase))
+                new FoALoader.Integration.DeploymentGuard(AppContext.BaseDirectory).AssertPath(path);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             lock (SyncRoot)
                 File.AppendAllText(path, text);
@@ -499,7 +529,7 @@ internal static class CrashLogger
 
 internal sealed class MainForm : Form
 {
-    private const int ActionButtonCount = 23;
+    private const int ActionButtonCount = 24;
     private const int SkipIntroExpectedLength = 4_826_404;
     private const int SkipIntroSplashFlagOffset = 0x53C;
     private const string SkipIntroExpectedOriginalSha256 = "4AEA695BD0E4E9950EE7EC2A389D62338D5747399B7E526883281E1A1C868836";
@@ -886,6 +916,7 @@ internal sealed class MainForm : Form
         actionGrid.Controls.Add(ActionButton("Open Reports", OpenReportFolder), 0, 20);
         actionGrid.Controls.Add(ActionButton("Open Bundles", OpenSupportBundleFolder), 0, 21);
         actionGrid.Controls.Add(ActionButton("Open Logs", OpenLogFolder), 0, 22);
+        actionGrid.Controls.Add(ActionButton("Vortex & Links", RunVortexCheckAsync), 0, 23);
 
         var status = new FantasyPanel(_assets.Panel)
         {
@@ -1711,6 +1742,42 @@ internal sealed class MainForm : Form
         });
     }
 
+    internal async Task<string> RunVortexReportRegressionAsync(string root, string screenshot)
+    {
+        _deploymentRoot.Text = root;
+        var button = _actionButtons.Single(item => item.Text == "Vortex & Links");
+        button.PerformClick();
+        var started = Stopwatch.StartNew();
+        while (UseWaitCursor && started.Elapsed < TimeSpan.FromSeconds(30)) await Task.Delay(50);
+        if (UseWaitCursor || _reportViewer is null || _reportViewer.SelectedTitle != "Command Output")
+            throw new InvalidOperationException("Vortex command did not complete and open its report.");
+        var report = _reportViewer.GetReportText("Command Output") ?? string.Empty;
+        if (!report.Contains("Vortex deployment and Windows links", StringComparison.Ordinal) || !report.Contains("Vortex file:", StringComparison.Ordinal))
+            throw new InvalidOperationException("Vortex command did not render the fixture deployment evidence.");
+        _reportViewer.Location = new Point(-32000, -32000);
+        using var bitmap = new Bitmap(_reportViewer.Width, _reportViewer.Height);
+        _reportViewer.DrawToBitmap(bitmap, new Rectangle(Point.Empty, _reportViewer.Size));
+        bitmap.Save(screenshot, System.Drawing.Imaging.ImageFormat.Png);
+        _reportViewer.Close();
+        return report;
+    }
+
+    private async Task RunVortexCheckAsync()
+    {
+        SetBusy(true);
+        try
+        {
+            var root = _deploymentRoot.Text.Trim();
+            var state = await Task.Run(() => FoALoader.Integration.VortexDeployment.Inspect(root));
+            var findings = state.Findings.Select(message => new Finding("Warning", "VTX-001", "vortex-deployment", root, message)).ToArray();
+            SetResult(findings.Length > 0 ? "WARN" : "PASS", state.State, state.Summary, findings,
+                FoALoader.Integration.VortexDeployment.Report(state));
+            OpenReportPage("Command Output");
+        }
+        catch (Exception ex) { SetResult("FAIL", "VORTEX_CHECK_FAILED", ex.Message, Array.Empty<Finding>(), ex.ToString()); }
+        finally { SetBusy(false); }
+    }
+
     private Task RunSigningReadinessAsync()
     {
         var packageRoot = _packageRoot.Text.Trim();
@@ -1826,6 +1893,8 @@ internal sealed class MainForm : Form
             return BuildSkipIntroPatchResult("FAIL", "GAME_RUNNING", "Skip Intro patch not applied.", fullRoot, fullPackageRoot, managersPath, backupPath, pluginSource, pluginDestination, currentSha, currentByte, actions, findings);
         }
 
+        var vortexGuard = new FoALoader.Integration.DeploymentGuard(fullRoot);
+        vortexGuard.AssertPaths(new[] { pluginDestination, managersPath, backupPath });
         if (File.Exists(pluginSource))
         {
             if (PathsEqual(pluginSource, pluginDestination))
@@ -1834,6 +1903,7 @@ internal sealed class MainForm : Form
             }
             else
             {
+                vortexGuard.AssertPath(pluginDestination);
                 Directory.CreateDirectory(Path.GetDirectoryName(pluginDestination) ?? fullRoot);
                 File.Copy(pluginSource, pluginDestination, overwrite: true);
                 actions.Add($"Installed SkipIntro.dll to {GetRelativeDisplayPath(fullRoot, pluginDestination)}.");
@@ -1889,10 +1959,12 @@ internal sealed class MainForm : Form
         }
         else
         {
+            vortexGuard.AssertPath(backupPath);
             File.Copy(managersPath, backupPath);
             actions.Add($"Created original backup at {GetRelativeDisplayPath(fullRoot, backupPath)}.");
         }
 
+        vortexGuard.AssertPath(managersPath);
         WriteByteAtOffset(managersPath, SkipIntroSplashFlagOffset, 0);
         actions.Add($"Patched globalgamemanagers byte 0x{SkipIntroSplashFlagOffset:X} from 01 to 00.");
 
@@ -2861,6 +2933,11 @@ internal sealed class MainForm : Form
         }
 
         var context = FoALoaderContextDetector.Detect(root);
+        _summary.AccessibleDescription = context.Vortex?.Summary;
+        foreach (var button in _actionButtons.Where(button => button.Text == "Vortex & Links"))
+            button.AccessibleDescription = context.Vortex?.Summary;
+        if (context.Vortex?.Manifests.Count > 0 && !_summary.Text.Contains("Vortex:", StringComparison.Ordinal))
+            _summary.Text += " Vortex: deployment detected; see Vortex & Links.";
         var diagnostics = ReadJsonObject(Path.Combine(root, "FoALoader", "reports", "diagnostics", "FoALoaderDiagnostics_latest.json"));
         var pluginInventory = ReadJsonObject(Path.Combine(root, "FoALoader", "reports", "plugin-inventory", "FoALoaderPluginInventory_latest.json"));
         var logDiagnostics = ReadJsonObject(Path.Combine(root, "FoALoader", "reports", "log-diagnostics", "FoALoaderLogDiagnostics_latest.json"));
@@ -3948,6 +4025,9 @@ internal static class StartupSelfRepair
 
     private static readonly string[] RequiredMonoScripts =
     {
+        "FoALoader.Vortex.cs",
+        "Import-FoALoaderVortex.ps1",
+        "Get-FoALoaderVortexState.ps1",
         "Invoke-FoAMonoLoaderDiagnostics.ps1",
         "Invoke-FoAMonoLoaderInstaller.ps1",
         "Manage-FoAMonoLoaderPluginQuarantine.ps1",
@@ -3962,6 +4042,9 @@ internal static class StartupSelfRepair
 
     private static readonly string[] RequiredUniversalScripts =
     {
+        "FoALoader.Vortex.cs",
+        "Import-FoALoaderVortex.ps1",
+        "Get-FoALoaderVortexState.ps1",
         "Invoke-FoALoaderMigration.ps1",
         "Invoke-FoALoaderRuntimeDetector.ps1",
         "Invoke-FoAUniversalLoaderInstaller.ps1",
@@ -3978,6 +4061,9 @@ internal static class StartupSelfRepair
         {
             var fullRoot = Path.GetFullPath(root);
             var context = FoALoaderContextDetector.Detect(fullRoot);
+            var guard = new FoALoader.Integration.DeploymentGuard(fullRoot);
+            guard.AssertTree(Path.Combine(fullRoot, "FoALoader", "reports"));
+            guard.AssertTree(Path.Combine(fullRoot, "FoALoader", "logs", "tools"));
             EnsureOwnedDirectories(fullRoot, actions, findings);
             VerifyPackageLayout(fullRoot, context, findings);
             if (context.RequiresConfirmedMigration)
@@ -4252,7 +4338,8 @@ internal sealed record LoaderRuntimeContext(
     bool BepInEx5Complete,
     bool BepInEx6Complete,
     string PackageKind,
-    IReadOnlyList<Finding> Findings)
+    IReadOnlyList<Finding> Findings,
+    FoALoader.Integration.DeploymentState? Vortex = null)
 {
     public bool HasErrors => Findings.Any(finding => string.Equals(finding.Severity, "Error", StringComparison.OrdinalIgnoreCase));
     public bool HasWarnings => Findings.Any(finding => string.Equals(finding.Severity, "Warning", StringComparison.OrdinalIgnoreCase));
@@ -4371,7 +4458,9 @@ internal static class FoALoaderContextDetector
             var v6Complete = v6PresentMarkers == V6RequiredMarkers.Length && hasWinHttp && doorstopTargetsV6;
             var hasV5Any = v5PresentMarkers > 0 || doorstopTargetsV5;
             var hasV6Any = v6PresentMarkers > 0 || doorstopTargetsV6;
-            var hasAnyLoaderSignal = hasWinHttp || hasBepInExDirectory || hasBepInExCoreDirectory || !string.IsNullOrWhiteSpace(doorstopTarget) || hasV5Any || hasV6Any;
+            var vortex = FoALoader.Integration.VortexDeployment.Inspect(fullRoot);
+            var pluginOnly = FoALoader.Integration.VortexDeployment.HasOnlyVortexPlugins(vortex);
+            var hasAnyLoaderSignal = hasWinHttp || (hasBepInExDirectory && !pluginOnly) || hasBepInExCoreDirectory || !string.IsNullOrWhiteSpace(doorstopTarget) || hasV5Any || hasV6Any;
 
             var manifest = ReadRecord(fullRoot, "FoALoader.manifest.json", "foa-loader-manifest-v1", "OWN-001", findings);
             var installedState = ReadRecord(fullRoot, Path.Combine("FoALoader", "state", "FoALoader.installed-state.json"), "foa-loader-installed-state-v1", "OWN-002", findings);
@@ -4439,7 +4528,8 @@ internal static class FoALoaderContextDetector
             };
             var defaultAction = GetDefaultAction(loaderState, runtime);
             var packageKind = DeterminePackageKind(fullRoot, manifest.Present, installedState.Present, hasAnyLoaderSignal);
-            return new LoaderRuntimeContext(runtime, loaderState, declaredBackend, desiredBackend, defaultAction, doorstopTarget, v5Complete, v6Complete, packageKind, findings);
+            return new LoaderRuntimeContext(runtime, loaderState, declaredBackend, desiredBackend, defaultAction, doorstopTarget, v5Complete, v6Complete, packageKind, findings,
+                vortex);
         }
         catch (Exception ex)
         {
@@ -4705,7 +4795,9 @@ internal static class EmbeddedScriptIntegrity
             ?? throw new InvalidDataException($"PowerShell helper directory could not be resolved: {fullScriptPath}");
         var trusted = TrustedScripts.Value;
 
-        foreach (var scriptPath in Directory.EnumerateFiles(scriptDirectory, "*.ps1", SearchOption.TopDirectoryOnly))
+        var sharedSource = Path.Combine(scriptDirectory, "FoALoader.Vortex.cs");
+        if (!File.Exists(sharedSource)) throw new InvalidDataException("Shared Vortex/link inspector is missing from the helper directory.");
+        foreach (var scriptPath in Directory.EnumerateFiles(scriptDirectory, "*.ps1", SearchOption.TopDirectoryOnly).Append(sharedSource))
         {
             var fileName = Path.GetFileName(scriptPath);
             if (!trusted.TryGetValue(fileName, out var expectedSha256))

@@ -15,6 +15,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Import-FoALoaderVortex.ps1')
 
 function New-Finding {
     param(
@@ -286,6 +287,7 @@ $result = $null
 
 try {
     $root = (Resolve-Path -LiteralPath $DeploymentRoot).Path
+    $vortexGuard = New-Object FoALoader.Integration.DeploymentGuard($root)
     $reportRoot = if ([string]::IsNullOrWhiteSpace($OutputRoot)) { Join-Path $root 'FoALoader\reports\duplicate-resolver' } else { [System.IO.Path]::GetFullPath($OutputRoot) }
     $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmssfffZ')
     $quarantineRoot = Join-Path $root (Join-Path 'FoALoader\quarantine\plugins' $stamp)
@@ -333,6 +335,11 @@ try {
         })
 
     if ($Apply -and $actions.Count -gt 0) {
+        foreach ($action in $actions) {
+            $vortexGuard.AssertPath($action.sourcePath)
+            $vortexGuard.AssertPath($action.destinationPath)
+        }
+        $vortexGuard.AssertPath($quarantineRoot)
         New-DirectorySafe $quarantineRoot
         foreach ($action in $actions) {
             try {
@@ -341,6 +348,8 @@ try {
                     continue
                 }
 
+                $vortexGuard.AssertPath($action.sourcePath)
+                $vortexGuard.AssertPath($action.destinationPath)
                 New-DirectorySafe (Split-Path -Parent $action.destinationPath)
                 Move-Item -LiteralPath $action.sourcePath -Destination $action.destinationPath -Force
                 $action.moved = (Test-Path -LiteralPath $action.destinationPath -PathType Leaf) -and -not (Test-Path -LiteralPath $action.sourcePath -PathType Leaf)
@@ -422,6 +431,12 @@ try {
     }
 
     if ($WriteReport) {
+        # Reports must not overwrite shared data either. Custom output locations
+        # keep their existing contract, with their own deployment/link guard.
+        $reportScope = Split-Path -Parent $reportRoot
+        while (-not (Test-Path -LiteralPath $reportScope -PathType Container)) { $reportScope = Split-Path -Parent $reportScope }
+        $reportGuard = if ((ConvertTo-RelativeDisplayPath $root $reportRoot) -ne $reportRoot.Replace('\','/')) { $vortexGuard } else { New-Object FoALoader.Integration.DeploymentGuard($reportScope) }
+        $reportGuard.AssertTree($reportRoot)
         New-DirectorySafe $reportRoot
         $jsonReportPath = Join-Path $reportRoot "FoALoaderDuplicateResolver_$stamp.json"
         $textReportPath = Join-Path $reportRoot "FoALoaderDuplicateResolver_$stamp.txt"

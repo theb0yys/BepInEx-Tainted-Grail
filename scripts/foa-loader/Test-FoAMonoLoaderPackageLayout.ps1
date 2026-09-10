@@ -525,7 +525,8 @@ Assert-True ($desktopToolProgram -match 'EncodedCommand') 'FoA desktop tool must
 Assert-True ($desktopToolProgram -match 'Invoke-FoAMonoLoaderInstaller\.ps1') 'FoA desktop tool must call the installer wrapper.'
 Assert-True ($desktopToolProgram -match 'Invoke-FoAMonoLoaderDiagnostics\.ps1') 'FoA desktop tool must call the full diagnostics script.'
 Assert-True ($desktopToolProgram -match 'Verify-FoAMonoLoaderPackage\.ps1') 'FoA desktop tool must call the package verifier.'
-Assert-True ($desktopToolProgram -match 'ActionButtonCount = 23') 'FoA desktop tool must reserve layout space for all twenty-three action buttons.'
+Assert-True ($desktopToolProgram -match 'ActionButtonCount = 24') 'FoA desktop tool must reserve layout space for all twenty-four action buttons.'
+Assert-True ($desktopToolProgram.Contains('ActionButton("Vortex & Links", RunVortexCheckAsync)')) 'FoA desktop tool must wire the Vortex report action.'
 foreach ($label in @('Back Up Loader', 'Validate Backup', 'Migrate Backend', 'Roll Back Loader')) {
     Assert-True ($desktopToolProgram.Contains($label)) "FoA desktop tool must expose $label."
 }

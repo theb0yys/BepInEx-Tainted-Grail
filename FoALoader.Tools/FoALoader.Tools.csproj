@@ -30,6 +30,7 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\scripts\foa-loader\FoALoader.Vortex.cs" Link="FoALoader.Vortex.cs" />
     <EmbeddedResource Include="Assets\Embedded\banner.png" LogicalName="FoALoader.Tools.Assets.DarkFantasy.Banner.png" />
     <EmbeddedResource Include="Assets\Embedded\button-hover.png" LogicalName="FoALoader.Tools.Assets.DarkFantasy.ButtonHover.png" />
     <EmbeddedResource Include="Assets\Embedded\button.png" LogicalName="FoALoader.Tools.Assets.DarkFantasy.Button.png" />

@@ -11,6 +11,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Import-FoALoaderVortex.ps1')
+$script:vortexGuard = $null
 $StateRelative = 'FoALoader/state/FoALoader.installed-state.json'
 $TransactionRelative = 'FoALoader/state/FoALoader.last-transaction.json'
 $JournalRelative = 'FoALoader/state/FoALoader.migration.json'
@@ -29,7 +31,7 @@ function Test-SupportPath([string] $Path) {
     # The Mono deployment contract also requires its suite files. Only missing
     # package-owned support files may be added; existing tools are never replaced
     # by a backend switch (the desktop tool itself may be running).
-    $Path -match '^(?i:FoALoader/scripts/[^/]+\.ps1|FoALoader\.vortex\.contract\.json|FoALoader\.Tools\.(exe|dll|deps\.json|runtimeconfig\.json)|changelog\.txt|FoALoader\.(security-notes|upload-checklist)\.txt|README_FIRST_EXTRACT_ALL\.txt|BepInEx/(plugins|patchers)/\.foa-loader-keep)$'
+    $Path -match '^(?i:FoALoader/scripts/[^/]+\.ps1|FoALoader/scripts/FoALoader\.Vortex\.cs|FoALoader\.vortex\.contract\.json|FoALoader\.Tools\.(exe|dll|deps\.json|runtimeconfig\.json)|changelog\.txt|FoALoader\.(security-notes|upload-checklist)\.txt|README_FIRST_EXTRACT_ALL\.txt|BepInEx/(plugins|patchers)/\.foa-loader-keep)$'
 }
 
 function Test-PackageMarkerPath([string] $Path) {
@@ -87,9 +89,12 @@ function Normalize-Hash([string] $Hash) {
 }
 
 function Write-DurableJson([string] $Path, [object] $Value) {
+    $script:vortexGuard.AssertPath($Path)
     $directory = Split-Path -Parent $Path
     [IO.Directory]::CreateDirectory($directory) | Out-Null
     $pending = Join-Path $directory (([IO.Path]::GetFileName($Path)) + '.' + [Guid]::NewGuid().ToString('N') + '.pending')
+    $script:vortexGuard.AssertPath($pending)
+    $script:vortexGuard.AssertPath($pending + '.previous')
     $bytes = [Text.Encoding]::UTF8.GetBytes(($Value | ConvertTo-Json -Depth 20))
     $stream = [IO.File]::Open($pending, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
     try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
@@ -106,6 +111,7 @@ function Assert-GameStopped {
 function Assert-Unlocked([object[]] $Entries) {
     foreach ($entry in $Entries) {
         $path = Resolve-SafePath $script:root $entry.path
+        $script:vortexGuard.AssertPath($path)
         if (Test-Path -LiteralPath $path -PathType Leaf) {
             $handle = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
             $handle.Dispose()
@@ -299,6 +305,7 @@ function New-Backup {
     if (-not $desired.ContainsKey('winhttp.dll') -or -not $desired.ContainsKey('doorstop_config.ini')) { throw 'Incomplete target runtime payload.' }
     $id = [Guid]::NewGuid().ToString('N')
     $script:backupRoot = Resolve-SafePath $script:root "FoALoader/backups/migration-$id"
+    $script:vortexGuard.AssertPath($script:backupRoot)
     [IO.Directory]::CreateDirectory($script:backupRoot) | Out-Null
     $desired['FoALoader.manifest.json'] = [pscustomobject]@{ source = $backendManifestPath; hash = Get-Hash $backendManifestPath }
     $ownedRows = @($desired.Keys | Sort-Object | ForEach-Object {
@@ -329,6 +336,7 @@ function New-Backup {
     $paths = @(@($oldOwned.Keys) + @($desired.Keys) | Sort-Object -Unique | Where-Object { $_ -ne 'winhttp.dll' }) + @('winhttp.dll')
     $entries = @($paths | ForEach-Object {
         $target = Resolve-SafePath $script:root $_
+        $script:vortexGuard.AssertPath($target)
         [pscustomobject]@{ path = $_; beforeHash = Get-Hash $target; afterHash = if ($desired.ContainsKey($_)) { $desired[$_].hash } else { $null } }
     })
     Assert-Unlocked $entries
@@ -336,6 +344,7 @@ function New-Backup {
         foreach ($side in @('before', 'after')) {
             if ($null -eq $entry.($side + 'Hash')) { continue }
             $destination = Resolve-SafePath $script:backupRoot "$side/$($entry.path)"
+            $script:vortexGuard.AssertPath($destination)
             $source = if ($side -eq 'before') { Resolve-SafePath $script:root $entry.path } else { $desired[$entry.path].source }
             [IO.Directory]::CreateDirectory((Split-Path -Parent $destination)) | Out-Null
             if ($source -ine $destination) { [IO.File]::Copy($source, $destination, $false) }
@@ -361,12 +370,15 @@ function New-Backup {
 
 function Set-EntryBytes([object] $Entry, [string] $Side) {
     $target = Resolve-SafePath $script:root $Entry.path
+    $script:vortexGuard.AssertPath($target)
     $hash = $Entry.($Side + 'Hash')
     if ($null -eq $hash) {
         if (Test-Path -LiteralPath $target -PathType Leaf) { [IO.File]::Delete($target) }
     } elseif ((Get-Hash $target) -ne $hash) {
         $source = Resolve-SafePath $script:backupRoot "$Side/$($Entry.path)"
         $work = Resolve-SafePath $script:backupRoot ('work/' + [Guid]::NewGuid().ToString('N'))
+        $script:vortexGuard.AssertPath($work)
+        $script:vortexGuard.AssertPath($work + '.previous')
         [IO.Directory]::CreateDirectory((Split-Path -Parent $work)) | Out-Null
         [IO.Directory]::CreateDirectory((Split-Path -Parent $target)) | Out-Null
         [IO.File]::Copy($source, $work, $false)
@@ -402,6 +414,15 @@ function Restore-Backup([object] $Backup) {
 
 try {
     $script:root = (Resolve-Path -LiteralPath $DeploymentRoot).Path.TrimEnd('\', '/')
+    $script:vortexGuard = New-Object FoALoader.Integration.DeploymentGuard($script:root)
+    # Validate the complete mutation footprint before creating a lock or backup.
+    $guardPaths = @($StateRelative, $TransactionRelative, $JournalRelative, 'FoALoader/state/FoALoader.migration.lock')
+    $receiptPath = Join-Path $script:root $StateRelative
+    if (Test-Path -LiteralPath $receiptPath -PathType Leaf) {
+        $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
+        $guardPaths += @($receipt.managedFiles | Where-Object { (Test-RuntimePath $_.path) -or (Test-SupportPath $_.path) } | ForEach-Object { $_.path })
+    }
+    foreach ($path in $guardPaths) { $script:vortexGuard.AssertPath((Resolve-SafePath $script:root $path)) }
     Assert-GameStopped
     $lockPath = Resolve-SafePath $script:root 'FoALoader/state/FoALoader.migration.lock'
     [IO.Directory]::CreateDirectory((Split-Path -Parent $lockPath)) | Out-Null
@@ -420,6 +441,7 @@ try {
             foreach ($entry in $backup.record.entries) {
                 if ($null -eq $entry.beforeHash) { continue }
                 $destination = Resolve-SafePath $script:backupRoot ('rehearsal/' + $entry.path)
+                $script:vortexGuard.AssertPath($destination)
                 [IO.Directory]::CreateDirectory((Split-Path -Parent $destination)) | Out-Null
                 [IO.File]::Copy((Resolve-SafePath $script:backupRoot ('before/' + $entry.path)), $destination, $true)
                 if ((Get-Hash $destination) -ne $entry.beforeHash) { throw "Rollback rehearsal failed: $($entry.path)" }
@@ -469,7 +491,7 @@ try {
             }
         }
     }
-    $result = [pscustomobject]@{ status = 'PASS'; mode = $Mode; summary = $summary; backupPath = $script:backupRoot; findings = @() }
+    $result = [pscustomobject]@{ status = 'PASS'; mode = $Mode; summary = $summary; backupPath = $script:backupRoot; vortex = $script:vortexGuard.State; findings = @() }
 } catch {
     $message = $_.Exception.Message
     $result = [pscustomobject]@{

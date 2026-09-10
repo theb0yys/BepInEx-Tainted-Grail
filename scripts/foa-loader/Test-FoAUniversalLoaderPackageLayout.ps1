@@ -149,6 +149,12 @@ Assert-Directory 'FoALoader\backends\il2cpp-bepinex6'
 $monoRoot = 'FoALoader\backends\mono-bepinex5'
 $il2cppRoot = 'FoALoader\backends\il2cpp-bepinex6'
 
+foreach ($scriptRoot in @('FoALoader/scripts', "$monoRoot/FoALoader/scripts", "$il2cppRoot/FoALoader/scripts")) {
+    foreach ($helper in @('FoALoader.Vortex.cs','Import-FoALoaderVortex.ps1','Get-FoALoaderVortexState.ps1')) {
+        Assert-File "$scriptRoot/$helper"
+    }
+}
+
 foreach ($relativePath in @(
     "$monoRoot\winhttp.dll",
     "$monoRoot\doorstop_config.ini",

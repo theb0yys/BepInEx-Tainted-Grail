@@ -6,6 +6,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Import-FoALoaderVortex.ps1')
 
 $root = (Resolve-Path -LiteralPath $GameRoot).Path
 $findings = New-Object System.Collections.Generic.List[object]
@@ -286,7 +287,9 @@ $v6Complete = $v6RequiredPresent.Count -eq $v6RequiredMarkers.Count -and $hasWin
 
 $hasV5Any = $v5PresentMarkers.Count -gt 0 -or $doorstopTargetsV5
 $hasV6Any = $v6PresentMarkers.Count -gt 0 -or $doorstopTargetsV6
-$hasAnyLoaderSignal = $hasWinHttp -or $hasBepInExDirectory -or $hasBepInExCoreDirectory -or
+$vortex = [FoALoader.Integration.VortexDeployment]::Inspect($root)
+$pluginOnly = [FoALoader.Integration.VortexDeployment]::HasOnlyVortexPlugins($vortex)
+$hasAnyLoaderSignal = $hasWinHttp -or ($hasBepInExDirectory -and -not $pluginOnly) -or $hasBepInExCoreDirectory -or
     $null -ne $doorstopTarget -or $hasV5Any -or $hasV6Any
 
 $manifest = Read-JsonRecord 'FoALoader.manifest.json' 'foa-loader-manifest-v1' 'OWN-001'
@@ -352,6 +355,7 @@ $result = [pscustomobject]@{
     schemaVersion = 'foa-loader-runtime-detector-v1'
     checkedAtUtc = [DateTime]::UtcNow.ToString('o')
     gameRoot = $root
+    vortex = $vortex
     runtime = $runtime
     loaderState = $loaderState
     declaredBackend = $declaredBackend

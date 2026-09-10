@@ -21,6 +21,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Import-FoALoaderVortex.ps1')
+$script:vortexGuard = $null
 
 $UniversalManifestRelativePath = 'FoALoader.universal.manifest.json'
 $InstalledStateRelativePath = 'FoALoader\state\FoALoader.installed-state.json'
@@ -117,6 +119,7 @@ function Get-Sha256 {
 function Remove-ZoneIdentifier {
     param([string] $Path)
 
+    $script:vortexGuard.AssertPath($Path)
     $zonePath = "$Path`:Zone.Identifier"
     try {
         if (Test-Path -LiteralPath $zonePath -PathType Leaf) {
@@ -168,7 +171,9 @@ function Ensure-Directory {
         [System.Collections.Generic.List[string]] $CreatedDirectories
     )
 
+    [FoALoader.Integration.WindowsLinks]::AssertPrivatePath($Path)
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
+        $script:vortexGuard.AssertPath($Path)
         New-Item -ItemType Directory -Path $Path -Force | Out-Null
         $CreatedDirectories.Add([System.IO.Path]::GetFullPath($Path))
     }
@@ -183,6 +188,7 @@ function Undo-CleanDeployFiles {
     for ($i = $CopiedFiles.Count - 1; $i -ge 0; $i--) {
         try {
             if ([System.IO.File]::Exists($CopiedFiles[$i])) {
+                $script:vortexGuard.AssertPath($CopiedFiles[$i])
                 [System.IO.File]::Delete($CopiedFiles[$i])
             }
         } catch {
@@ -193,6 +199,7 @@ function Undo-CleanDeployFiles {
         try {
             if ([System.IO.Directory]::Exists($CreatedDirectories[$i]) -and
                 [System.IO.Directory]::GetFileSystemEntries($CreatedDirectories[$i]).Count -eq 0) {
+                $script:vortexGuard.AssertPath($CreatedDirectories[$i])
                 [System.IO.Directory]::Delete($CreatedDirectories[$i], $false)
             }
         } catch {
@@ -224,6 +231,7 @@ function Invoke-CleanBackendDeploy {
     foreach ($file in $sourceFiles) {
         $relativePath = Get-RelativePath $SourceRoot $file.FullName
         $targetPath = Resolve-RelativePath $TargetRoot $relativePath
+        $script:vortexGuard.AssertPath($targetPath)
         if (Test-Path -LiteralPath $targetPath) {
             $collisions.Add((New-UniversalFinding 'UNI-003' 'clean-deploy-preflight' 'Error' 'Target file already exists; clean deploy will not overwrite files.' $relativePath))
         }
@@ -231,6 +239,7 @@ function Invoke-CleanBackendDeploy {
 
     foreach ($relativePath in @($InstalledStateRelativePath, $LastTransactionRelativePath)) {
         $targetPath = Resolve-RelativePath $TargetRoot $relativePath
+        $script:vortexGuard.AssertPath($targetPath)
         if (Test-Path -LiteralPath $targetPath) {
             $collisions.Add((New-UniversalFinding 'UNI-003' 'clean-deploy-preflight' 'Error' 'Target ownership record already exists; clean deploy will not overwrite receipts.' $relativePath))
         }
@@ -269,6 +278,7 @@ function Invoke-CleanBackendDeploy {
         foreach ($file in $sourceFiles) {
             $relativePath = Get-RelativePath $SourceRoot $file.FullName
             $targetPath = Resolve-RelativePath $TargetRoot $relativePath
+            $script:vortexGuard.AssertPath($targetPath)
             Ensure-Directory -Path (Split-Path -Parent $targetPath) -CreatedDirectories $createdDirectories
             Copy-Item -LiteralPath $file.FullName -Destination $targetPath
             Remove-ZoneIdentifier $targetPath
@@ -324,6 +334,8 @@ function Invoke-CleanBackendDeploy {
             rollbackPolicy = 'clean deploy copied no pre-existing files; use the separate verified-backup migration workflow to switch backends'
         }
 
+        $script:vortexGuard.AssertPath($statePath)
+        $script:vortexGuard.AssertPath($transactionPath)
         $installedState | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $statePath -Encoding UTF8
         $lastTransaction | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $transactionPath -Encoding UTF8
 
@@ -381,6 +393,8 @@ $throwMessage = $null
 
 try {
     $deploymentRootPath = (Resolve-Path -LiteralPath $DeploymentRoot).Path
+    $vortexState = [FoALoader.Integration.VortexDeployment]::Inspect($deploymentRootPath)
+    $script:vortexGuard = New-Object FoALoader.Integration.DeploymentGuard($deploymentRootPath)
     if ([string]::IsNullOrWhiteSpace($PackageRoot)) {
         $PackageRoot = Resolve-PackageRootFromScriptRoot
     }
@@ -450,6 +464,19 @@ try {
     }
 
     $deployResult = $null
+    if ($canDeploy) {
+        # A read-only plan must not advertise readiness for a linked destination
+        # or a missing file that Vortex still owns according to its manifest.
+        $planRoot = Resolve-RelativePath $packageRootPath "FoALoader/backends/$($backendRecord.id)"
+        foreach ($file in Get-ChildItem -LiteralPath $planRoot -File -Recurse) {
+            $relative = Get-RelativePath $planRoot $file.FullName
+            if ($relative -eq 'changelog.txt' -or $relative -like 'FoALoader/scripts/*') { continue }
+            $script:vortexGuard.AssertPath((Resolve-RelativePath $deploymentRootPath $relative))
+        }
+        foreach ($relative in @($InstalledStateRelativePath,$LastTransactionRelativePath)) {
+            $script:vortexGuard.AssertPath((Resolve-RelativePath $deploymentRootPath $relative))
+        }
+    }
     if ($Mode -eq 'Deploy') {
         if (-not $canDeploy) {
             $shouldThrow = $true
@@ -482,6 +509,7 @@ try {
     }
 
     $result = New-OperationResult -Status $status -Action $action -Reason $reason -CanDeploy $canDeploy -DeploymentRootPath $deploymentRootPath -PackageRootPath $packageRootPath -BackendId $backendId -BackendRecord $backendRecord -Detector $detector -Findings $findings.ToArray() -DeployResult $deployResult
+    $result | Add-Member -NotePropertyName vortex -NotePropertyValue $vortexState
 } catch {
     $result = [pscustomobject]@{
         schemaVersion = 'foa-universal-loader-operation-v1'

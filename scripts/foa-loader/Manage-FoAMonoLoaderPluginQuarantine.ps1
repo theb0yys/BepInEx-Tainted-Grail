@@ -18,6 +18,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Import-FoALoaderVortex.ps1')
 
 function New-Finding {
     param(
@@ -319,6 +320,7 @@ $result = $null
 
 try {
     $root = (Resolve-Path -LiteralPath $DeploymentRoot).Path
+    $vortexGuard = New-Object FoALoader.Integration.DeploymentGuard($root)
     $quarantineRoot = Join-Path $root 'FoALoader\quarantine\plugins'
     $reportRoot = if ([string]::IsNullOrWhiteSpace($OutputRoot)) { Join-Path $root 'FoALoader\reports\quarantine-manager' } else { [System.IO.Path]::GetFullPath($OutputRoot) }
     $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmssfffZ')
@@ -333,12 +335,16 @@ try {
             $sourcePath = Resolve-QuarantineSourcePath -Root $root -QuarantineRoot $quarantineRoot -RequestedPath $QuarantinePath
             $restoreRelativePath = Get-RestoreRelativePath -Root $root -QuarantineRoot $quarantineRoot -SourcePath $sourcePath
             $targetPath = Join-Path $root ($restoreRelativePath.Replace('/', '\'))
+            $vortexGuard.AssertPath($sourcePath)
+            $vortexGuard.AssertPath($targetPath)
             $sourceSha256 = Get-Sha256 $sourcePath
             $sourceRelative = ConvertTo-RelativeDisplayPath -Root $root -Path $sourcePath
 
             if (Test-Path -LiteralPath $targetPath -PathType Leaf) {
                 $findings.Add((New-Finding 'PLG-002' 'plugin-restore' 'Error' 'Restore target already exists; refusing to overwrite an active plugin DLL.' $restoreRelativePath))
             } else {
+                $vortexGuard.AssertPath($sourcePath)
+                $vortexGuard.AssertPath($targetPath)
                 New-DirectorySafe (Split-Path -Parent $targetPath)
                 Move-Item -LiteralPath $sourcePath -Destination $targetPath
                 $moved = (Test-Path -LiteralPath $targetPath -PathType Leaf) -and -not (Test-Path -LiteralPath $sourcePath -PathType Leaf)
@@ -415,6 +421,10 @@ try {
     }
 
     if ($WriteReport) {
+        $reportScope = Split-Path -Parent $reportRoot
+        while (-not (Test-Path -LiteralPath $reportScope -PathType Container)) { $reportScope = Split-Path -Parent $reportScope }
+        $reportGuard = if (Test-PathInside -Child $reportRoot -Parent $root) { $vortexGuard } else { New-Object FoALoader.Integration.DeploymentGuard($reportScope) }
+        $reportGuard.AssertTree($reportRoot)
         New-DirectorySafe $reportRoot
         $jsonReportPath = Join-Path $reportRoot "FoALoaderQuarantineManager_$stamp.json"
         $textReportPath = Join-Path $reportRoot "FoALoaderQuarantineManager_$stamp.txt"

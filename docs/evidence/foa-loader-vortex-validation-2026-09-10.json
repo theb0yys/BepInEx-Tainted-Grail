@@ -1,0 +1,368 @@
+{
+  "schemaVersion": "foa-loader-vortex-validation-v1",
+  "recordedAtUtc": "2026-09-10T00:58:33.284446+00:00",
+  "scope": "Vortex deployment recognition and linked-file preservation in FoA Loader Tools",
+  "status": "PASSED_AVAILABLE_WINDOWS_LANES_WITH_SYMLINK_TESTS_SKIPPED",
+  "baseCommit": "b5b50bc01e1c385923b8c0b84ee3d8eaebb6ff8e",
+  "checkout": "codex/foa-v5-loader-framework",
+  "authority": [
+    {
+      "source": "Current user request",
+      "locator": "recognise Vortex; account for its symlinks; what get on with it",
+      "controls": "Implement in existing nested checkout; proceed past the previously reported parent routing mismatch",
+      "limits": "No main mutation, branch changes, merge, live game mutation or protected project edits"
+    },
+    {
+      "source": "../AGENTS.md",
+      "locator": "Repository Mutation and Pull Request Boundary; Required Workflow",
+      "controls": "Scoped inspection, implementation, validation and local commit",
+      "limits": "No compatibility claim from branch name or process"
+    },
+    {
+      "source": "../documents/process/validation/validation-matrix.md",
+      "locator": "Levels 1-2; proof-lane separation",
+      "controls": "Build, filesystem, package and UI evidence",
+      "limits": "Synthetic Windows fixtures do not prove live game behaviour"
+    }
+  ],
+  "sourceLedger": "docs/FOA_VORTEX_INTEGRATION.md#evidence-and-scope-ledger",
+  "sourceWorkingTreeSha256": {
+    "FoALoader.Tools/FoALoader.Tools.csproj": "0537a3e1b7abd6b3a20aabf6e50b193aa57f92a8d9a3de14f72d0ea99662435f",
+    "FoALoader.Tools/Program.cs": "a37a8a61ad7c7f18796645f7af4cf91033b2fa408569caf9ad014aadb66a061f",
+    "FoALoader.Tools/TrustedScripts.json": "28bd54ce12e3dd6deb5f6975bef9df63049d3935a239ec834786d67610bdcff7",
+    "build.cake": "dba2cb51568b305ae809459a470194966cbf3c1988bc3856e4b46ef1900acbc9",
+    "docs/FOA_MONO_LOADER.md": "2b7ff89ce692135bf2523c7216f66dfb9b8583702970e0dc59efd0c73b1583da",
+    "docs/FOA_VORTEX_INTEGRATION.md": "e23d2fa5c194e49f3b2994c23a0fe968b91d8b5263d27492bb879065ceb82f17",
+    "scripts/Build-FoALoaderToolsUpdate.ps1": "1a7e8fdfa4cf764060a4ab6dc4c6eb0d532bdf102e4a3876b650478d33ac1730",
+    "scripts/foa-loader/FoALoader.Vortex.cs": "45bc1f1f74dcce5c05e267b65b47285297b32a03e34c751692462e65d7ef64b3",
+    "scripts/foa-loader/Get-FoALoaderVortexState.ps1": "ee15a0b42bf4630883c409a726265479e19a238105df813d73b7c01c6347b52c",
+    "scripts/foa-loader/Import-FoALoaderVortex.ps1": "5019a1321c7e28da1661c661d4e6097df250c6bda1e3f418cbb663d04a7b4db3",
+    "scripts/foa-loader/Invoke-FoALoaderMigration.ps1": "610f13b08707cccdea276e7adbec8a5d1d924006f9a8c78855342ae4f3ff2d7c",
+    "scripts/foa-loader/Invoke-FoALoaderRuntimeDetector.ps1": "2ccb22ecaf00a7e6d07b0573a1c8919f31509bf865b11c58f9b9313a0115ebd6",
+    "scripts/foa-loader/Invoke-FoAMonoLoaderInstaller.ps1": "75f1e7f4b549e4d82f4c67861ae319c28214d9975bc91c00e121706122c94799",
+    "scripts/foa-loader/Invoke-FoAUniversalLoaderInstaller.ps1": "aa1f196d6f50461b439c6f6f627fa49a9bf76c7606a1dbb0974008f2031d2176",
+    "scripts/foa-loader/Manage-FoAMonoLoaderPluginQuarantine.ps1": "94d6d15c24491e89859d3f2f39c6b2a0e834ddf99b2592f05b82a8d58b7a5c2d",
+    "scripts/foa-loader/Resolve-FoAMonoLoaderDuplicatePlugins.ps1": "c1b4c8cd831f271a0b08385a5c1b2001b88fa79d079c69b0620d817e74984250",
+    "scripts/foa-loader/Test-FoALoaderVortex.ps1": "126a31bf51643baa609f5f21129800959e67a64652249d8537c81420f127ca5c",
+    "scripts/foa-loader/Test-FoAMonoLoaderPackageLayout.ps1": "6bbe2dbe772016f268c4a5090abbee0277e417ccf19375056bebd2a66b513f41",
+    "scripts/foa-loader/Test-FoAUniversalLoaderPackageLayout.ps1": "afe54946e7ac9e2e86aba9b09af21150e18dd249c7a01b331ff025607a2d5fbb"
+  },
+  "commands": [
+    {
+      "command": "dotnet build FoALoader.Tools/FoALoader.Tools.csproj -c Release --no-restore -v quiet",
+      "status": "PASS",
+      "result": "0 warnings; 0 errors"
+    },
+    {
+      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/foa-loader/Test-FoALoaderVortex.ps1 -SkipSymbolicLinks",
+      "status": "PASS_WITH_SKIPS",
+      "cases": 15
+    },
+    {
+      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/foa-loader/Test-FoALoaderMigration.ps1 -WorkRoot bin/foa-loader-migration-vortex-20260910",
+      "status": "PASS",
+      "cases": 19
+    },
+    {
+      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/foa-loader/Test-FoALoaderRuntimeDetectorFixtures.ps1 -WorkRoot bin/foa-loader-detector-vortex-20260910",
+      "status": "PASS",
+      "cases": 10
+    },
+    {
+      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/Build-FoALoaderToolsUpdate.ps1",
+      "status": "PASS",
+      "note": "Sandbox compiler-output write denied; scoped unsandboxed build passed."
+    },
+    {
+      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/foa-loader/Test-FoAMonoLoaderPackageLayout.ps1 -PackageRoot bin/dist/win_x64_universal_migration/FoALoader/backends/mono-bepinex5",
+      "status": "PASS",
+      "note": "Updated existing 23-command assertion to 24 for the new button."
+    },
+    {
+      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/foa-loader/Test-FoAUniversalLoaderPackageLayout.ps1 -PackageRoot bin/dist/win_x64_universal_migration -WorkRoot bin/foa-universal-vortex-package-20260910",
+      "status": "PASS",
+      "note": "Both backend deploys, packaged migration, health and rollback. Later changes limited to report formatting, custom report guard and targeted tests; final archive and helper hashes verified separately."
+    },
+    {
+      "command": "dotnet bin/dist/win_x64_universal_migration/FoALoader.Tools.dll --vortex-report-regression bin/foa-loader-vortex-tests/20260910-005344-d2d43c53/plugin-coexistence bin/foa-loader-vortex-tests/20260910-005344-d2d43c53/report.json",
+      "status": "PASS",
+      "note": "Actual button click, async inspection, selected report and rendered evidence."
+    },
+    {
+      "command": "dotnet bin/dist/win_x64_universal_migration/FoALoader.Tools.dll --migration-controls-regression bin/foa-loader-vortex-tests/20260910-005344-d2d43c53/controls.json",
+      "status": "PASS"
+    },
+    {
+      "command": "Read embedded TrustedScripts resource; compare packaged PowerShell and shared C# SHA-256 across all three helper directories",
+      "status": "PASS",
+      "verifiedFiles": 32
+    },
+    {
+      "command": "Python zipfile/hashlib comparison of every universal-manifest entry and ZIP sidecar",
+      "status": "PASS",
+      "verifiedFiles": 313
+    },
+    {
+      "command": "git diff --check",
+      "status": "PASS"
+    }
+  ],
+  "artifacts": {
+    "bin/foa-loader-vortex-tests/20260910-005344-d2d43c53/results.json": {
+      "sha256": "ae5f3abbf732fee94e161447e7528066e436a7be33fc75c7268d3175488c2ebd",
+      "result": {
+        "workRoot": "D:\\documents\\GitHub\\Tainted-Grail-The-Fall-of-Avalon-mods\\BepInEx-Tainted-Grail\\bin\\foa-loader-vortex-tests\\20260910-005344-d2d43c53",
+        "cases": [
+          "Recognizes Vortex hardlink identity and preserves both directory entries and bytes",
+          "Missing manifest does not make a hardlink safe to overwrite",
+          "Does not traverse or mutate a junction target",
+          "Preserves manifest-recorded files even after their link identity changes",
+          "Malformed root manifests prevent unproven ownership changes",
+          "Detects deployment or purge after operation preflight",
+          "Default manifests, UTF-8 BOM, target subdirectories and missing move-deployed files retain ownership",
+          "Rejects traversal and alternate-data-stream paths in deployment metadata",
+          "Plugin-only Vortex ownership does not block unrelated private loader files",
+          "Universal detector, plan and deploy accept a Vortex plugin-only layout and preserve the deployed plugin",
+          "Universal plan and deploy refuse missing files still owned by a Vortex move deployment",
+          "Quarantine restore preserves missing Vortex-owned plugin destinations",
+          "Actual Mono deploy/repair preserve Vortex plugins; repair/uninstall refuse Vortex-owned loader files",
+          "All four migration entry points enforce ownership before creating a lock or backup",
+          "Real duplicate inventory discovers linked duplicates; quarantine preserves them; fresh custom reports remain supported"
+        ],
+        "checkedAtUtc": "2026-09-10T00:53:46.6632909Z",
+        "sourceSha256": "45BC1F1F74DCCE5C05E267B65B47285297B32A03E34C751692462E65D7EF64B3",
+        "skipped": [
+          "Real symlink and broken-symlink fixtures: explicitly skipped; Windows returned ERROR_PRIVILEGE_NOT_HELD (1314). Rerun without -SkipSymbolicLinks on a host permitted to create them."
+        ],
+        "status": "PASS_WITH_SKIPS"
+      }
+    },
+    "bin/foa-loader-vortex-tests/20260910-005344-d2d43c53/report.json": {
+      "sha256": "ca0068323e290bb2bceb000ee57965bbf40c08a342bd2689331f1097e93d7d92",
+      "result": {
+        "status": "PASS",
+        "report": "Vortex deployment and Windows links\nVortex: 2 recorded files; hardlink_activator. 1 linked or unreadable paths detected.\nGame root: D:\\documents\\GitHub\\Tainted-Grail-The-Fall-of-Avalon-mods\\BepInEx-Tainted-Grail\\bin\\foa-loader-vortex-tests\\20260910-005344-d2d43c53\\plugin-coexistence\nManage Vortex-owned loader files in Vortex before repair, migration or uninstall.\nKeep Vortex deployment, purge and profile switching idle during these operations.\n\nManifest: vortex.deployment.bepinex.json\n  Method: hardlink_activator | instance: test-instance\n  Staging: D:\\documents\\GitHub\\Tainted-Grail-The-Fall-of-Avalon-mods\\BepInEx-Tainted-Grail\\bin\\foa-loader-vortex-tests\\20260910-005344-d2d43c53\\staging\n\nManifest: BepInEx\\plugins\\vortex.deployment.bepinex.json\n  Method: hardlink_activator | instance: test-instance\n  Staging: D:\\documents\\GitHub\\Tainted-Grail-The-Fall-of-Avalon-mods\\BepInEx-Tainted-Grail\\bin\\foa-loader-vortex-tests\\20260910-005344-d2d43c53\\staging\n\nVortex file: winhttp.dll\n  Mod: ExampleMod | type: File\n  Evidence: LinkIdentityMismatch\n\nVortex file: BepInEx\\plugins\\Example.dll\n  Mod: ExampleMod | type: Hardlink\n  Evidence: HardlinkIdentityMatched\n\nLink: BepInEx\\plugins\\Example.dll\n  Type: Hardlink | link count: 2\n"
+      }
+    },
+    "bin/foa-loader-vortex-tests/20260910-005344-d2d43c53/controls.json": {
+      "sha256": "620d6fbbb24d8775b163c55e71202d8785275484f976fc7ba2f3b199e3ae6e22",
+      "result": {
+        "status": "PASS",
+        "lastReachable": true,
+        "controls": [
+          {
+            "label": "Back Up Loader",
+            "Enabled": true,
+            "Visible": true,
+            "Width": 392,
+            "Height": 68
+          },
+          {
+            "label": "Validate Backup",
+            "Enabled": true,
+            "Visible": true,
+            "Width": 392,
+            "Height": 68
+          },
+          {
+            "label": "Migrate Backend",
+            "Enabled": true,
+            "Visible": true,
+            "Width": 392,
+            "Height": 68
+          },
+          {
+            "label": "Roll Back Loader",
+            "Enabled": true,
+            "Visible": true,
+            "Width": 392,
+            "Height": 68
+          },
+          {
+            "label": "Vortex & Links",
+            "Enabled": true,
+            "Visible": true,
+            "Width": 392,
+            "Height": 68
+          }
+        ]
+      }
+    },
+    "bin/foa-loader-vortex-tests/20260910-005344-d2d43c53/embedded-trust.json": {
+      "sha256": "91765e636569d77bc04ed32c7b201bed9906d464f9bded4fa874d295e365a989",
+      "result": {
+        "status": "PASS",
+        "embeddedHelperHashesVerified": 32
+      }
+    },
+    "bin/foa-loader-migration-vortex-20260910/results.json": {
+      "sha256": "a94b725d35fa73535bb31b98115017d2aa8c49d9afc707f0bcc2add58fbeaa78",
+      "result": {
+        "count": 19,
+        "status": "PASS",
+        "scope": "Synthetic Windows filesystem, receipts and detector; not game launch proof",
+        "cases": [
+          "IL2CPP migration, preservation, confirmation and package-independent rollback",
+          "Mono migration, preservation, confirmation and package-independent rollback",
+          "Automatic restoration after BepInEx/core/0Harmony.dll",
+          "Automatic restoration after FoALoader/scripts/Test-FoAMonoLoaderDeployment.ps1",
+          "Automatic restoration after FoALoader/state/FoALoader.installed-state.json",
+          "Automatic restoration after winhttp.dll",
+          "Corrupt backup refused without active-file mutation",
+          "Stale backup refused",
+          "New unowned files appearing after backup refused",
+          "Modified owned runtime refused",
+          "Unowned runtime preserved and refused",
+          "Existing modified suite file preserved and refused",
+          "Rollback refuses post-migration edits before restoring any files",
+          "Locked target refused",
+          "Traversal in a tampered backup refused",
+          "Interrupted transaction recovered from persisted journal",
+          "Concurrent operation refused",
+          "Ambiguous game runtime refused",
+          "Corrupt selected package payload refused"
+        ],
+        "checkedAtUtc": "2026-09-10T00:43:40.5157634Z"
+      }
+    },
+    "bin/foa-loader-detector-vortex-20260910/FoALoaderRuntimeDetectorFixtures.summary.json": {
+      "sha256": "2333244256d683f68c87ec1a999ac899d6af80a98a12a3d83491f1e2da8fc101",
+      "result": {
+        "schemaVersion": "foa-loader-runtime-detector-fixtures-v1",
+        "checkedAtUtc": "2026-09-10T00:45:22.0064119Z",
+        "detector": "D:\\documents\\GitHub\\Tainted-Grail-The-Fall-of-Avalon-mods\\BepInEx-Tainted-Grail\\scripts\\foa-loader\\Invoke-FoALoaderRuntimeDetector.ps1",
+        "workRoot": "D:\\documents\\GitHub\\Tainted-Grail-The-Fall-of-Avalon-mods\\BepInEx-Tainted-Grail\\bin\\foa-loader-detector-vortex-20260910",
+        "passed": 10,
+        "failed": 0,
+        "cases": [
+          {
+            "name": "no-loader-mono",
+            "expectedRuntime": "Mono",
+            "actualRuntime": "Mono",
+            "expectedState": "NO_LOADER",
+            "actualState": "NO_LOADER",
+            "defaultAction": "DEPLOY_MONO_CANDIDATE",
+            "findingCodes": []
+          },
+          {
+            "name": "no-loader-il2cpp",
+            "expectedRuntime": "IL2CPP",
+            "actualRuntime": "IL2CPP",
+            "expectedState": "NO_LOADER",
+            "actualState": "NO_LOADER",
+            "defaultAction": "DEPLOY_IL2CPP_CANDIDATE",
+            "findingCodes": []
+          },
+          {
+            "name": "foa-loader-mono",
+            "expectedRuntime": "Mono",
+            "actualRuntime": "Mono",
+            "expectedState": "FOA_LOADER_MONO",
+            "actualState": "FOA_LOADER_MONO",
+            "defaultAction": "VALIDATE_OR_REPAIR_MONO_ONLY",
+            "findingCodes": []
+          },
+          {
+            "name": "foa-loader-il2cpp",
+            "expectedRuntime": "IL2CPP",
+            "actualRuntime": "IL2CPP",
+            "expectedState": "FOA_LOADER_IL2CPP",
+            "actualState": "FOA_LOADER_IL2CPP",
+            "defaultAction": "VALIDATE_OR_REPAIR_IL2CPP_ONLY",
+            "findingCodes": []
+          },
+          {
+            "name": "stock-bepinex5-mono",
+            "expectedRuntime": "Mono",
+            "actualRuntime": "Mono",
+            "expectedState": "KNOWN_STOCK_BEPINEX5",
+            "actualState": "KNOWN_STOCK_BEPINEX5",
+            "defaultAction": "REQUIRE_CONFIRMED_STOCK_BEPINEX5_ADOPTION",
+            "findingCodes": []
+          },
+          {
+            "name": "stock-bepinex6-il2cpp",
+            "expectedRuntime": "IL2CPP",
+            "actualRuntime": "IL2CPP",
+            "expectedState": "KNOWN_STOCK_BEPINEX6",
+            "actualState": "KNOWN_STOCK_BEPINEX6",
+            "defaultAction": "REQUIRE_CONFIRMED_STOCK_BEPINEX6_ADOPTION",
+            "findingCodes": []
+          },
+          {
+            "name": "custom-bepinex-il2cpp",
+            "expectedRuntime": "IL2CPP",
+            "actualRuntime": "IL2CPP",
+            "expectedState": "CUSTOM_BEPINEX",
+            "actualState": "CUSTOM_BEPINEX",
+            "defaultAction": "REFUSE_BY_DEFAULT_EXPERT_WORKFLOW_ONLY",
+            "findingCodes": [
+              "LDR-006"
+            ]
+          },
+          {
+            "name": "partial-or-corrupt-mono",
+            "expectedRuntime": "Mono",
+            "actualRuntime": "Mono",
+            "expectedState": "PARTIAL_OR_CORRUPT",
+            "actualState": "PARTIAL_OR_CORRUPT",
+            "defaultAction": "DIAGNOSE_AND_RECOVER_FROM_RECEIPT_OR_JOURNAL",
+            "findingCodes": [
+              "LDR-002"
+            ]
+          },
+          {
+            "name": "mixed-backends-il2cpp",
+            "expectedRuntime": "IL2CPP",
+            "actualRuntime": "IL2CPP",
+            "expectedState": "MIXED_BACKENDS",
+            "actualState": "MIXED_BACKENDS",
+            "defaultAction": "REFUSE_ACTIVATION_REQUIRE_GUIDED_CLEANUP",
+            "findingCodes": [
+              "LDR-004"
+            ]
+          },
+          {
+            "name": "unknown-loader",
+            "expectedRuntime": "Unknown",
+            "actualRuntime": "Unknown",
+            "expectedState": "UNKNOWN_LOADER",
+            "actualState": "UNKNOWN_LOADER",
+            "defaultAction": "REFUSE_MUTATION",
+            "findingCodes": [
+              "RT-001"
+            ]
+          }
+        ]
+      }
+    },
+    "bin/foa-loader-vortex-tests/20260910-005344-d2d43c53/report.json.png": {
+      "sha256": "4069b7d5571de131dd59ccf0c70450487e2d6e750bc29019066e10cb11592ead",
+      "bytes": 307528,
+      "review": "Inspected: command reachable; report displays relative paths, ownership and link identity."
+    },
+    "bin/foa-loader-vortex-tests/20260910-005344-d2d43c53/controls.json.vortex.png": {
+      "sha256": "a21c20c773316b1db1887c7048e12bf1bf364e773cecbc5628c2a220297f6ff6",
+      "bytes": 598211,
+      "review": "Inspected: command reachable; report displays relative paths, ownership and link identity."
+    }
+  },
+  "archive": {
+    "path": "bin/dist/FoA_Loader_Migration_Tools_Update.zip",
+    "sha256": "195fa386f655ac4125885005ffb3789b4c17f814bd15b7b1766f73e35e7811f8",
+    "bytes": 40993115,
+    "manifestFilesVerified": 313
+  },
+  "notProven": [
+    "Actual symlink and broken-symlink fixtures: CreateSymbolicLinkW returned Windows error 1314 both inside and outside sandbox. No host privilege or settings changed.",
+    "Live Vortex deploy/purge/profile switching, game launch and plugin compatibility.",
+    "Independent reviewer approval or public release readiness."
+  ],
+  "review": {
+    "type": "Author diff review and source/fixture verification",
+    "scope": "Manifest path mapping, Win32 identity, mutation guards, plugin coexistence, trust, packaging and UI action path",
+    "limits": "Not independent approval. Filesystem rechecks cannot eliminate all races with concurrent Vortex operations."
+  },
+  "protectedFiles": "None touched; all changed paths belong to the nested BepInEx-Tainted-Grail project.",
+  "nextResearchedTask": "Run Test-FoALoaderVortex.ps1 without -SkipSymbolicLinks on a Windows host with symlink creation privilege; exercise actual Vortex deploy/purge/profile changes on a disposable game installation."
+}

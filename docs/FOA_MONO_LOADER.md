@@ -43,6 +43,12 @@ The current FoA Mono mod ecosystem expects the v5 assembly surface, especially `
 
 ## Phase 3 Installer Health
 
+The desktop **Vortex & Links** action now reads Vortex deployment records and
+reports hardlinks, symlinks and junctions. Loader mutations preserve linked or
+Vortex-owned files; unrelated Vortex plugins can coexist with a private loader.
+See [Vortex deployment recognition](FOA_VORTEX_INTEGRATION.md) for ownership
+conflicts, supported operations, source references and validation limits.
+
 `FoALoader\scripts\Test-FoAMonoLoaderDeployment.ps1` is packaged with `win_x64` and is the installer/Vortex health entry point. It reads `FoALoader.manifest.json`, verifies deployed file hashes through `FoALoader\scripts\Verify-FoAMonoLoaderPackage.ps1`, allows expected runtime-generated logs/configs, and reports `healthState` as structured JSON.
 
 `FoALoader.vortex.contract.json` describes the installer contract. It explicitly marks `BepInEx-directory-presence` as a disallowed health signal; installers must treat the manifest/hash/doorstop/proxy checks as the deploy signal instead.
